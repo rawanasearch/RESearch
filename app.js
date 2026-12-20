@@ -1383,7 +1383,7 @@ function rsWikiAllowed(q){
   if(/\b(inurl|filetype|after|before):/i.test(q))return false;
   return true;
 }
-let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
+let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;let WEB_SECS=0;
 /* Speed/mobile (web.dev INP): rendering up to 80 result cards in one innerHTML
    is a long task on phones - taps/scroll freeze until it finishes. First 8 cards
    paint immediately; the rest append in chunks of 8, yielding via rsYield
@@ -1405,7 +1405,7 @@ function rsChunkCards(box,items,mapFn){
 }
 function renderWebPage(box){
   const total=WEB_RS.length;
-  const stats=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`;
+  const stats=`<div class="stats">${esc(rsStatsText(total,WEB_HAS_MORE))}</div>`;
   const ent=window.WEB_ENTITY;
   if(!ent||!WEB_RS.length){box.innerHTML=stats+WEB_RS.slice(0,8).map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");rsChunkCards(box,WEB_RS.slice(8),x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x));return;}
   /* Google-style entity SERP (Madusara's screenshot order):
@@ -2150,15 +2150,121 @@ function analyzeUrl(u){
 }
 const SHIELD_LABEL={safe:"🟢 Safe",check:"🟡 Check",risk:"🔴 Risky",blocked:"⛔ Blocked"};
 function trustOf(u){const r=analyzeUrl(u);return[r.level==="safe"?"safe":r.level==="risk"?"risk":"check",SHIELD_LABEL[r.level]||"🟡 Check"];}
+/*RS_SERP14_START*/
+/* RS_SERP14 (robot 4 run 14): Google result-card identity lines.
+   Before (live res-v229): site names were the first host label capitalised
+   ("En" for en.wikipedia.org, "Ssec", "Bbc", "Rwphysics", "Youtube",
+   "Srilankacricket"), breadcrumbs were raw slugs
+   ("livescience.com > 51720-photosynthesis.html",
+   "bbc.co.uk > bitesize > guides > z2vjp4j > revision > 1"), dates were
+   raw ISO ("2026-09-15", sliced to 10 chars so "December 16, 2026" broke),
+   sitelinks repeated the site suffix ("Classes List | Roshan ...") and
+   could duplicate ("Live | ..." + "Live - ..."), load-more cards passed
+   the engine tag as the site (host "bing"), and the stats line had no
+   Google-style "(0.42 seconds)". Now: real site name (known brands, then
+   the title part that matches the host, then the registrable label),
+   readable breadcrumb (no file extension / hash / numeric-id segments),
+   en-GB or relative date, short deduped sitelinks, and the stats line
+   carries the measured web-fetch time. Frontend only; main screen and
+   Worker untouched. */
+function rsHostParts(url,site){
+  let host="";
+  try{host=new URL(url).hostname.replace(/^www\./,"");}catch(e){}
+  const siteHost=/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(site||"").trim())?String(site).trim().toLowerCase().replace(/^www\./,""):"";
+  return{host:siteHost||host,favHost:host||siteHost};
+}
+function rsRootLabel(host){
+  const labels=String(host||"").toLowerCase().split(".").filter(Boolean);
+  if(!labels.length)return"";
+  const twoLevel=new Set(["co.lk","ac.lk","gov.lk","com.lk","org.lk","sch.lk","co.uk","org.uk","ac.uk","com.au","co.nz","co.in","com.sg"]);
+  let i=labels.length-2;
+  if(labels.length>=3&&twoLevel.has(labels.slice(-2).join(".")))i=labels.length-3;
+  if(i<0)i=0;
+  return labels[i]||labels[0];
+}
+function rsSiteName(title,url,site){
+  const{host}=rsHostParts(url,site);
+  const root=rsRootLabel(host);
+  const known={"youtube.com":"YouTube","youtu.be":"YouTube","facebook.com":"Facebook","instagram.com":"Instagram","tiktok.com":"TikTok","wikipedia.org":"Wikipedia","wikimedia.org":"Wikimedia","bbc.co.uk":"BBC","bbc.com":"BBC","rwphysics.com":"RW Physics","echem.lk":"Echem.lk","srilankacricket.lk":"Sri Lanka Cricket","github.com":"GitHub","linkedin.com":"LinkedIn","x.com":"X","twitter.com":"X","arxiv.org":"arXiv","sciencenotes.org":"Science Notes","livescience.com":"Live Science","nationalgeographic.org":"National Geographic","nationalgeographic.com":"National Geographic","ssec.si.edu":"SSEC","si.edu":"Smithsonian"};
+  for(const k in known){if(host===k||host.endsWith("."+k))return known[k];}
+  /* a real publisher name passed as site (papers/Q&A sections), not an
+     engine tag from load-more ("bing", "official-page", ...) */
+  const s=String(site||"").trim();
+  const engineTag=/^(bing|brave|searxng|commons|curated-lk|lk-index|research-index|official-(site|page|social|image)|page-image|wikipedia(-image)?|youtube)$/i;
+  if(s&&!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(s)&&!engineTag.test(s)&&s.length<=40)return s;
+  const compact=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const rootC=compact(root);
+  if(rootC.length>=3){
+    const parts=String(title||"").split(/\s+[|\u2013\u2014]\s+|\s+-\s+/).map(x=>x.trim()).filter(Boolean);
+    for(const part of[parts[parts.length-1],parts[0]]){
+      if(!part||part.length>42)continue;
+      const pc=compact(part);
+      if(pc===rootC||(pc.startsWith(rootC)&&pc.length<=rootC.length+3))return part;
+    }
+  }
+  if(!root)return host;
+  return root.split(/[-_]+/).filter(Boolean).map(w=>(w.length<=3||(w.length<=4&&!/[aeiou]/i.test(w)))?w.toUpperCase():w.charAt(0).toUpperCase()+w.slice(1)).join(" ");
+}
+function rsCrumb(url,host){
+  let parts=[];
+  try{parts=new URL(url).pathname.split("/").filter(Boolean);}catch(e){}
+  const clean=parts.map(x=>{
+    let seg=x;try{seg=decodeURIComponent(x);}catch(e){}
+    seg=seg.replace(/\.(html?|php|aspx?|jsp)$/i,"").replace(/^\d{5,}[-_]/,"");
+    if(/^[a-z0-9]{6,}$/i.test(seg)&&/\d/.test(seg)&&/[a-z]/i.test(seg))return""; /* hash/id segment */
+    if(/^\d+$/.test(seg))return"";
+    seg=seg.replace(/[-_+]+/g," ").replace(/\s+/g," ").trim();
+    const words=seg.split(" ");
+    if(words.length>5)seg=words.slice(0,5).join(" ")+"\u2026";
+    return seg;
+  }).filter(Boolean).slice(0,3);
+  return host+(clean.length?" \u203a "+clean.join(" \u203a "):"");
+}
+function rsResultDate(raw,now){
+  const s=String(raw||"").trim();
+  if(!s)return"";
+  if(/\b(ago|yesterday|today)\b/i.test(s))return s.slice(0,24);
+  const t=Date.parse(s);
+  if(!isNaN(t)&&/\d{4}/.test(s)){
+    const days=Math.floor((now||Date.now())/86400000)-Math.floor(t/86400000);
+    if(days===0)return"Today";
+    if(days===1)return"Yesterday";
+    if(days>1&&days<=30)return days+" days ago";
+    return new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric"}).format(new Date(t));
+  }
+  return s.slice(0,24);
+}
+function rsSitelinks(list,siteName){
+  const seen=new Set(),out=[];
+  for(const x of(list||[])){
+    if(!x||!x.url)continue;
+    let t=String(x.title||x.url).trim();
+    const parts=t.split(/\s+[|\u2013\u2014]\s+/).map(y=>y.trim()).filter(Boolean);
+    if(parts.length>1&&parts[0].length>=3)t=parts[0];
+    if(siteName&&t.toLowerCase().endsWith(" - "+String(siteName).toLowerCase()))t=t.slice(0,t.length-siteName.length-3).trim();
+    t=t.replace(/\s+/g," ").trim();
+    const key=t.toLowerCase();
+    if(!t||seen.has(key))continue;
+    seen.add(key);out.push({title:t,url:x.url});
+    if(out.length>=6)break;
+  }
+  return out;
+}
+function rsStatsText(total,hasMore){
+  const secs=(typeof WEB_SECS!=="undefined"&&WEB_SECS>0)?" ("+(WEB_SECS<10?WEB_SECS.toFixed(2):WEB_SECS.toFixed(1))+" seconds)":"";
+  const fresh=(typeof FRESH!=="undefined"&&FRESH)?" \u00b7 "+({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]:"";
+  return tx("about")+" "+total+(hasMore?"+":"")+" "+tx("results")+secs+fresh;
+}
+/*RS_SERP14_END*/
 function rcard(title,url,snip,site,extra){
-  const[c,l]=trustOf(url);let host=site,crumb="";
-  try{const u=new URL(url);host=site||u.hostname.replace(/^www\./,"");
-    const parts=u.pathname.split("/").filter(Boolean).slice(0,3).map(x=>{try{return decodeURIComponent(x)}catch(e){return x}});
-    crumb=host+(parts.length?" › "+parts.join(" › "):"");}catch(e){host=site||"";crumb=host;}
-  const siteName=host.split(".")[0].replace(/[-_]/g," ").replace(/\b\w/g,ch=>ch.toUpperCase());
-  const date=extra&&extra.date?String(extra.date).slice(0,10):"";
-  const sitelinks=extra&&extra.sitelinks&&extra.sitelinks.length?`<div class="rc-sitelinks">${extra.sitelinks.map(x=>`<a href="${esc(x.url)}">${esc(x.title)}</a>`).join("")}</div>`:"";
-  return `<article class="rc"><div class="rc-src"><img loading="lazy" decoding="async" width="18" height="18" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
+  const[c,l]=trustOf(url);
+  const{host,favHost}=rsHostParts(url,site);
+  const crumb=rsCrumb(url,host);
+  const siteName=rsSiteName(title,url,site);
+  const date=extra&&extra.date?rsResultDate(extra.date):"";
+  const sl=rsSitelinks(extra&&extra.sitelinks,siteName);
+  const sitelinks=sl.length?`<div class="rc-sitelinks">${sl.map(x=>`<a href="${esc(x.url)}">${esc(x.title)}</a>`).join("")}</div>`:"";
+  return `<article class="rc"><div class="rc-src"><img loading="lazy" decoding="async" width="18" height="18" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(favHost)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
 function aiCard(q){
   const el=document.createElement("div");el.className="card aio";
@@ -2238,7 +2344,7 @@ async function webRes(w,q){
   document.dispatchEvent(new CustomEvent("rs:results",{detail:{q,box:qaBox}}));
   const webBox=document.createElement("div");webBox.className="web-results";webBox.setAttribute("aria-busy","true");webBox.innerHTML='<div class="rs-skel" role="status" aria-label="Searching"><div class="mu" style="margin:8px 0">සොයමින්… Searching…</div>'+'<div class="sk" style="height:74px"></div><div class="sk" style="height:74px;width:92%"></div><div class="sk" style="height:74px;width:84%"></div></div>';w.appendChild(webBox);let webDone=null;
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
-    webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(async d=>{
+    const rsT0=performance.now();webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(async d=>{WEB_SECS=(performance.now()-rsT0)/1000;
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);await window.rsYield();if(k!==Q)return;webBox.removeAttribute("aria-busy");if(!rs.length)webBox.innerHTML="";
       if(rs.length){WEB_RS=sortWeb(rsDedupeResults(rs),q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
       /* Google spelling banner: results are for the corrected query, with
@@ -2268,7 +2374,7 @@ applySafety();
         const bar=webBox.querySelector(".rs-pages,.rsr-loadmore,.rsbot-bar");
         if(bar)bar.insertAdjacentHTML("beforebegin",html);else webBox.insertAdjacentHTML("beforeend",html);
         const st=webBox.querySelector(".stats");
-        if(st)st.textContent=`${tx("about")} ${WEB_RS.length+take.length}${WEB_HAS_MORE?"+":""} ${tx("results")}`;
+        if(st)st.textContent=rsStatsText(WEB_RS.length+take.length,WEB_HAS_MORE);
       }else w.insertAdjacentHTML("beforeend",html);
     }else if(!document.querySelector(".web-results .rc")&&!document.querySelector(".rs-nohits")){
       w.insertAdjacentHTML("beforeend",`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`);
@@ -6201,9 +6307,7 @@ td,th{overflow-wrap:anywhere}
         <div class="tt-editrow" style="max-width:none;margin-top:14px">
           <input id="ttCaption" placeholder="Add a caption…" maxlength="300" aria-label="Caption">
           <div class="tt-progress" id="ttUpProg" style="display:none"><i></i></div>
-          <button type="button" class="tt-redbtn" data-full="upload-drive">📁 Gmail Drive ekata upload</button>
-          <p style="color:#aaa;font-size:12px;line-height:1.5;margin:8px 2px">Video eka save wenne <b>oyage ma Google Drive</b> eke (oyage free 15GB eken). Link eka public wenawa anith ayata balanna. Drive eken delete kaloth Shorts eketh nathi wenawa.</p>
-          <button type="button" class="tt-greybtn" data-full="upload-post">Post (RESearch storage)</button>
+          <button type="button" class="tt-redbtn" data-full="upload-post">Post</button>
         </div>`);
     });
     inp.click();
@@ -6241,127 +6345,6 @@ td,th{overflow-wrap:anywhere}
     };
     xhr.onerror=()=>toast("Upload වුණේ නැහැ (internet).");
     xhr.send(f);
-  }
-  // ---- Gmail Drive upload (RS_DRIVE1): file eka user ge OWN Google Drive
-  // ekata yanawa, Madusara ge storage eke newei. Access token eka browser
-  // memory eke witharai; register verify karanna witharak Worker ekata yanawa.
-  let driveToken=null,driveTokenExp=0,driveName="";
-  function loadGis(){
-    return new Promise((res,rej)=>{
-      if(window.google&&google.accounts&&google.accounts.oauth2)return res();
-      const s=document.createElement("script");
-      s.src="https://accounts.google.com/gsi/client";s.async=true;s.defer=true;
-      s.onload=()=>res();s.onerror=()=>rej(new Error("gis"));
-      document.head.appendChild(s);
-    });
-  }
-  async function driveAccessToken(){
-    if(driveToken&&Date.now()<driveTokenExp-60000)return driveToken;
-    const clientId=(window.RS_CONFIG||{}).googleClientId||"";
-    if(!clientId)throw new Error("Google login setup karala na.");
-    await loadGis();
-    return new Promise((res,rej)=>{
-      const tc=google.accounts.oauth2.initTokenClient({
-        client_id:clientId,
-        scope:"openid email profile https://www.googleapis.com/auth/drive.file",
-        callback:r=>{
-          if(r&&r.access_token){driveToken=r.access_token;driveTokenExp=Date.now()+(Number(r.expires_in)||3600)*1000;res(driveToken);}
-          else rej(new Error("Google login eka cancel una."));
-        },
-        error_callback:()=>rej(new Error("Google login eka wada kale na. Aye try karanna.")),
-      });
-      tc.requestAccessToken({prompt:driveToken?"":"consent"});
-    });
-  }
-  async function driveApi(tok,path,opts){
-    const r=await fetch("https://www.googleapis.com"+path,{...(opts||{}),headers:{Authorization:"Bearer "+tok,...((opts||{}).headers||{})}});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok){
-      const msg=(d.error&&d.error.message)||"";
-      if(/has not been used|is disabled|SERVICE_DISABLED/i.test(msg))throw new Error("Google Drive API eka thama enable karala na. Admin ta kiyanna.");
-      throw new Error(msg||"Google Drive error ekak awa.");
-    }
-    return d;
-  }
-  async function postUploadDrive(){
-    if(!uploadFile)return;
-    const f=uploadFile;
-    if(typeof SV_UP_TYPES!=="undefined"&&!SV_UP_TYPES.includes(f.type)){toast("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");return;}
-    if(typeof SV_UP_MAX!=="undefined"&&f.size>SV_UP_MAX){toast("File එක 50MB ට වැඩියි.");return;}
-    const base=svWorkerBase();
-    if(!base){toast("Upload දැනට ලබාගත නොහැකියි.");return;}
-    const cap=(document.getElementById("ttCaption")||{}).value||"";
-    const prog=document.getElementById("ttUpProg");
-    const bar=prog?prog.querySelector("i"):null;
-    if(prog)prog.style.display="";
-    const setBar=p=>{if(bar)bar.style.width=Math.round(p)+"%";};
-    try{
-      setBar(2);toast("Gmail eken login wenna…");
-      const tok=await driveAccessToken();
-      try{
-        const me=await driveApi(tok,"/oauth2/v3/userinfo");
-        driveName=String(me.name||"").slice(0,60);
-      }catch(e){}
-      // App folder eka hoyanna / hadanna (drive.file = app hadapu files witharai)
-      const q=encodeURIComponent("name='RESearch Shorts' and mimeType='application/vnd.google-apps.folder' and trashed=false");
-      const found=await driveApi(tok,`/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`);
-      let folderId=found.files&&found.files[0]&&found.files[0].id;
-      if(!folderId){
-        const folder=await driveApi(tok,"/drive/v3/files?fields=id",{
-          method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({name:"RESearch Shorts",mimeType:"application/vnd.google-apps.folder"}),
-        });
-        folderId=folder.id;
-      }
-      setBar(5);toast("Oyge Drive ekata upload wenawa…");
-      // Resumable upload: session ekak aran file eka direct Google ekata
-      const sess=await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size",{
-        method:"POST",
-        headers:{Authorization:"Bearer "+tok,"Content-Type":"application/json","X-Upload-Content-Type":f.type,"X-Upload-Content-Length":String(f.size)},
-        body:JSON.stringify({name:(cap||f.name||"RESearch Short").slice(0,120),parents:[folderId],description:cap.slice(0,300),mimeType:f.type}),
-      });
-      if(!sess.ok)throw new Error("Drive upload session eka hadanna ba.");
-      const sessionUrl=sess.headers.get("Location");
-      if(!sessionUrl)throw new Error("Drive upload session eka hadanna ba.");
-      const file=await new Promise((res,rej)=>{
-        const xhr=new XMLHttpRequest();
-        xhr.open("PUT",sessionUrl);
-        xhr.setRequestHeader("Content-Type",f.type);
-        xhr.upload.onprogress=e=>{if(e.lengthComputable)setBar(5+e.loaded/e.total*85);};
-        xhr.onload=()=>{
-          let d={};try{d=JSON.parse(xhr.responseText||"{}");}catch(e){}
-          if(xhr.status>=200&&xhr.status<300&&d.id)res(d);
-          else rej(new Error("Drive upload eka iwara une na. Aye try karanna."));
-        };
-        xhr.onerror=()=>rej(new Error("Upload වුණේ නැහැ (internet)."));
-        xhr.send(f);
-      });
-      setBar(92);
-      // Anith ayata balanna public link permission
-      await driveApi(tok,`/drive/v3/files/${encodeURIComponent(file.id)}/permissions`,{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({type:"anyone",role:"reader",allowFileDiscovery:false}),
-      });
-      setBar(96);
-      const reg=await fetch(base+"/shorts/drive/register",{
-        method:"POST",
-        headers:{"Content-Type":"application/json",Authorization:"Bearer "+tok},
-        body:JSON.stringify({fileId:file.id,caption:cap.slice(0,300),type:f.type,size:f.size,channel:driveName}),
-      });
-      const rd=await reg.json().catch(()=>({}));
-      if(!reg.ok)throw new Error(rd.error||"Shorts ekata danna ba una. Video eka oyge Drive eke thiyanawa.");
-      setBar(100);
-      uploadFile=null;
-      window.SV_SHARED_LOADED=false;
-      if(window.TT_SIDE)window.TT_SIDE.mode="foryou";
-      window.TT_TAB="foryou";
-      activity("Your video was uploaded to your Google Drive and is now visible to everyone");
-      closeOverlay();
-      renderSV("Upload කළා ✓ Oyge Drive eke save wela, dan hamotama pene.");
-    }catch(e){
-      if(prog)prog.style.display="none";
-      toast(e&&e.message?e.message:"Drive upload eka wada kale na.");
-    }
   }
   // ---- Video options / music ----
   function currentItem(){
@@ -6476,7 +6459,6 @@ td,th{overflow-wrap:anywhere}
       if(act==="options"){const sl=e.target.closest(".tt-slide");const it=sl?svLoad().find(x=>igKey(x)===sl.dataset.ttKey):currentItem();openOptions(it);return;}
       if(act==="comment-post"){postComment();return;}
       if(act==="upload-post"){postUpload();return;}
-      if(act==="upload-drive"){postUploadDrive();return;}
       if(act==="profile-save"){
         const prof={name:(document.getElementById("ttProfName")||{}).value||"",bio:(document.getElementById("ttProfBio")||{}).value||""};
         lsSet("rs_profile",prof);toast("Profile එක save කළා ✓");openProfile();return;
@@ -7944,7 +7926,7 @@ td,th{overflow-wrap:anywhere}
         const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>rsCanonUrl(a.href)));
         const fresh=rsDedupeResults(rs).filter(x=>!have.has(rsCanonUrl(x.url)));
         if(fresh.length){page++;WEB_RS=WEB_RS.concat(fresh);btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null,x)).join(""));highlight();
-          const st=wb.querySelector(".stats");if(st)st.textContent=`${tx("about")} ${wb.querySelectorAll(":scope > .rc").length}${d.hasMore?"+":""} ${tx("results")}`;}
+          const st=wb.querySelector(".stats");if(st)st.textContent=rsStatsText(wb.querySelectorAll(":scope > .rc").length,d.hasMore);}
         WEB_HAS_MORE=!!d.hasMore&&fresh.length>0;
         btn.textContent=fresh.length?"තවත් results / Load more":"තවත් results නැහැ";
         if(!fresh.length||d.hasMore===false){btn.disabled=true;io.disconnect();}
