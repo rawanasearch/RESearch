@@ -138,6 +138,10 @@ t("intent + related",()=>{
   assert.equal(queryIntent("best phone under 50000 sri lanka"),"shopping");
   assert.equal(queryIntent("physics past papers"),"exam");
   assert.ok(relatedFor("sri lanka cricket").some(x=>x.includes("live score")));
+  // Google-style related searches also for teacher/site entity queries
+  assert.ok(relatedFor("amila dasanayake").some(x=>x.includes("chemistry classes")));
+  assert.ok(relatedFor("rwphysics.com").some(x=>x.includes("rw physics classes")));
+  assert.ok(relatedFor("rwphysics.com").every(x=>/rw|roshan|physics/.test(x)));
   assert.ok(queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("daraz")));
   assert.ok(!queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("news")));
 });
