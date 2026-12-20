@@ -798,6 +798,45 @@
   .attach-menu button{min-height:46px;border:1px solid var(--line);background:var(--panel);
     border-radius:999px;padding:8px 16px;font-weight:700;font-size:.9rem;box-shadow:var(--shadow)}
   .attach-menu button:hover{border-color:var(--cyan);color:var(--cyan)}
+
+  /* ===== STARK Gemini view (screenshot wage) — STARK ta witharai ===== */
+  body.stark-view{--bg:#0b0d12;--side-bg:#171a21;--panel:#1e2129;--panel2:#262a35;--ink:#e8eaed;--muted:#9aa0a6;--line:#333845;--cyan:#8ab4f8;--cyan2:#a8c7fa;--accent-ink:#0b0d12;--user-bg:#2b3a55;--bot-bg:transparent;--code-bg:#171a21;color-scheme:dark;
+    background:radial-gradient(120% 70% at 50% 115%,#1b3a8f 0%,#12265e 34%,#0b0d12 72%) fixed,#0b0d12}
+  body.stark-view .app{grid-template-columns:1fr}
+  body.stark-view .side{display:none;position:fixed;top:0;left:0;bottom:0;width:min(340px,88vw);z-index:40;border-radius:0 24px 24px 0;box-shadow:var(--shadow-lg)}
+  body.stark-view .side.open{display:flex}
+  body.stark-view .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:39;opacity:0;pointer-events:none;transition:opacity .25s}
+  body.stark-view .scrim.show{opacity:1;pointer-events:auto}
+  body.stark-view .main{background:transparent;max-width:860px;width:100%;margin-inline:auto}
+  body.stark-view .head{border-bottom:0;padding:14px 18px 4px}
+  body.stark-view .orb-wrap,body.stark-view .status{display:none}
+  body.stark-view .menu-btn{display:inline-flex;background:transparent;border:0;box-shadow:none;color:#e8eaed}
+  body.stark-view .head .title{font-size:1rem;font-weight:600}
+  body.stark-view .head .title .sub{display:none}
+  body.stark-view .new-head{background:transparent;border:0;box-shadow:none;color:#e8eaed}
+  body.stark-view.is-home .messages{justify-content:flex-start;padding-top:16dvh}
+  body.stark-view .stark-hero{text-align:center;padding:10px 16px 6px}
+  body.stark-view .stark-sparkle{width:44px;height:44px;margin:0 auto 18px}
+  body.stark-view .stark-hero h1{margin:0;font-size:clamp(1.55rem,5vw,2.1rem);font-weight:500;letter-spacing:-.01em;color:#e8eaed}
+  body.stark-view .stark-chips{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:9dvh;padding-inline:6px}
+  body.stark-view .stark-chip{min-height:48px;border:0;border-radius:999px;background:rgba(30,33,41,.92);color:#e8eaed;
+    padding:12px 20px;font-size:.98rem;font-weight:500;text-align:left;max-width:100%}
+  body.stark-view .stark-chip:hover{background:#2b303c}
+  body.stark-view .composer{padding-bottom:calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  body.stark-view .composer-row{background:rgba(24,27,34,.96);border:1px solid #333845;border-radius:26px;box-shadow:0 10px 34px rgba(0,0,0,.45);align-items:center}
+  body.stark-view textarea#input{color:#e8eaed}
+  body.stark-view textarea#input::placeholder{color:#9aa0a6}
+  body.stark-view .tool-btn{color:#c4c7c5}
+  body.stark-view .tool-btn:hover{background:#2b303c;color:#fff}
+  body.stark-view .send{background:#a8c7fa;color:#0b0d12}
+  body.stark-view .context-chip{padding-top:8px}
+  body.stark-view .context-chip .cc-label{border:0;background:rgba(24,27,34,.96);color:#e8eaed;border-radius:18px;padding:13px 16px;font-weight:500}
+  body.stark-view .context-chip .cc-x{border:0;background:rgba(24,27,34,.96);color:#c4c7c5;border-radius:18px;height:auto;align-self:stretch}
+  .auto-btn{display:none}
+  body.stark-view .auto-btn{display:inline-flex;align-items:center;gap:3px;flex:none;min-height:44px;border:0;background:transparent;color:#c4c7c5;font-weight:600;padding:0 6px}
+  body.stark-view .msg.user .bubble{background:#2b3a55;color:#e8eaed}
+  body.stark-view .gh-panel,body.stark-view .sheet{background:#1e2129;color:#e8eaed}
+  @media (max-width:560px){body.stark-view.is-home .messages{padding-top:13dvh}body.stark-view .stark-chips{margin-top:7dvh}body.stark-view .auto-btn{padding:0 2px;font-size:.92rem}}
 </style>
 </head>
 <body>
@@ -1255,6 +1294,7 @@
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
         <label for="input" style="position:absolute;left:-9999px">Obage prashnaya</label>
         <textarea id="input" rows="1" maxlength="4000" placeholder="JAVES ta command ekak ho prashnayak kiyanna..." autocomplete="off"></textarea>
+        <button class="auto-btn" id="modelAutoBtn" type="button" aria-label="Auto model thoranna">Auto <span aria-hidden="true">▾</span></button>
         <button class="tool-btn" id="micBtn" type="button" aria-label="Katha karala type karanna" title="Katha karala type karanna">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
         </button>
@@ -1410,7 +1450,7 @@
   var imageBtn = $("imageBtn"), micBtn = $("micBtn"), modeHint = $("modeHint"), charCountEl = $("charCount");
   var voiceModeBtn = $("voiceModeBtn"), voiceModeLabel = $("voiceModeLabel");
   var personaLine = $("personaLine"), hudClock = $("hudClock"), modeToggle = $("modeToggle");
-  if (STARK) { document.title = "STARK — Madusara ge command AI"; if (headTitle) headTitle.innerHTML = "⚡ STARK <span class=\"sub\">&mdash; command denna, mama wada karannam</span>"; if (input) input.placeholder = "STARK ta command ekak denna..."; ["ghChip","accChip","ghPanel","accPanel"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});
+  if (STARK) { document.body.classList.add("stark-view"); document.title = "STARK — Madusara ge command AI"; if (headTitle) headTitle.innerHTML = "✨ STARK"; if (input) input.placeholder = "Type / to use skills"; ["ghChip","accChip","ghPanel","accPanel"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});
     document.querySelectorAll('[data-menu="accPanel"],[data-menu="ghPanel"]').forEach(function(e){e.style.display="none";});
     if (statusEl) statusEl.textContent = geminiConnected() ? "✨ Gemini connect wela — command ekak denna" : "Ready — ✨ Gemini chip eken key eka connect karanna puluwan"; }
   var voiceMode = false, speakReplies = false, voiceRecognition = null, voiceListening = false;
@@ -2050,6 +2090,19 @@
 
   /* Home eka: Muse chat wage centered greeting + suggestion cards */
   function renderHome(){
+    if (STARK) {
+      var sh = document.createElement("div"); sh.className = "stark-hero";
+      sh.innerHTML = '<svg class="stark-sparkle" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="starkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4285f4"/><stop offset=".45" stop-color="#9b72cb"/><stop offset=".75" stop-color="#d96570"/><stop offset="1" stop-color="#f9ab78"/></linearGradient></defs><path fill="url(#starkGrad)" d="M24 2c1.8 12.5 5.5 18.7 20 22-14.5 3.3-18.2 9.5-20 22C22.2 33.5 18.5 27.3 4 24c14.5-3.3 18.2-9.5 20-22z"/></svg><h1>Where should we start?</h1>';
+      messagesEl.appendChild(sh);
+      var chips = document.createElement("div"); chips.className = "stark-chips";
+      ["Detail RESearch PWA installation steps","Summarize latest Sri Lanka headlines","Explain Rawana AI Search features"].forEach(function(text){
+        var b = document.createElement("button"); b.type = "button"; b.className = "stark-chip"; b.textContent = text;
+        b.addEventListener("click", function(){ if (!busy) handleSend(text); });
+        chips.appendChild(b);
+      });
+      messagesEl.appendChild(chips);
+      return;
+    }
     var hero = document.createElement("div");
     hero.className = "home-hero";
     var orb = document.createElement("div");
@@ -2089,6 +2142,10 @@
     try { ctx = activeChat().pageContext || null; } catch(e){}
     if (ctx && (ctx.title || ctx.url)) {
       label.textContent = "🔗 Sharing: " + (ctx.title || ctx.url);
+      chip.hidden = false;
+      chip.classList.add("show");
+    } else if (STARK && !window.__starkSharingDismissed) {
+      label.textContent = "🔍 Sharing 'RESearch - Rawana AI Search'";
       chip.hidden = false;
       chip.classList.add("show");
     } else {
@@ -8779,7 +8836,7 @@
     });
   });
   $("contextChipRemove").addEventListener("click", function(){
-    try { delete activeChat().pageContext; } catch(e){}
+    try { delete activeChat().pageContext; } catch(e){} window.__starkSharingDismissed = true;
     saveChats();
     renderContextChip();
     setStatus("🔗 Sharing context eka ain kala");
@@ -8875,7 +8932,7 @@ var _rc=$("robotsChip");if(_rc)_rc.addEventListener("click",openRobots);
 $("robotsClose").addEventListener("click",function(){$("robotsOverlay").hidden=true});
 $("robotsOverlay").addEventListener("click",function(e){if(e.target===this)this.hidden=true});
 var _sc=$("shareChip");if(_sc)_sc.addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
-var _ma=$("modelAutoBtn");if(_ma)_ma.addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
+var _ma=$("modelAutoBtn");if(_ma)_ma.addEventListener("click",function(){var m=$("menuBtn");if(m)m.click();});
 var _at=$("atSourcesBtn");if(_at)_at.addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
 window.javesClosePanel=function(){parent.postMessage({type:"javes-close"},location.origin);};
 window.addEventListener("message",function(e){if(!e.data||(e.data.type !== "javes-context"&&!e.data.javesContext))return;var d=e.data;pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");if(c)c.setAttribute("aria-pressed","true");if(c)c.textContent="✨ Sharing: RESearch ON";});
