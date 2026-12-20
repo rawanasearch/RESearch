@@ -426,17 +426,17 @@ td,th{overflow-wrap:anywhere}
 .sug-row:hover{background:var(--bg)}
 .sug-ic{opacity:.6}
 </style><style>#ul,#th,#thBtn,#inst,#svc,.rtools-home{display:none!important}
-.profile{position:fixed;width:280px;background:var(--card);border:1px solid var(--bd);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:14px;z-index:70;display:flex;flex-direction:column;gap:8px}
+.profile{position:fixed;width:min(280px,calc(100vw - 16px));max-height:calc(100dvh - 76px);overflow:auto;background:var(--card);border:1px solid var(--bd);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:14px;z-index:70;display:flex;flex-direction:column;gap:8px}
 .pf-top{display:flex;gap:12px;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--bd)}
 .pf-top img,.pf-init{width:44px;height:44px;border-radius:50%;flex:none}
 .pf-init{display:flex;align-items:center;justify-content:center;background:var(--ac);color:#fff;font-weight:700;font-size:18px}
 .pf-who{display:flex;flex-direction:column;min-width:0}
 .pf-who b{color:var(--fg);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pf-who span{color:var(--mu);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pf-btn{background:none;border:0;text-align:left;padding:8px 6px;border-radius:8px;color:var(--fg);cursor:pointer;font-size:14px}
+.pf-btn{background:none;border:0;text-align:left;padding:8px 6px;min-height:48px;border-radius:8px;color:var(--fg);cursor:pointer;font-size:14px}
 .pf-btn:hover{background:var(--bg)}
 .pf-out{color:#dc2626}
-#authB.auth-ava{width:40px;height:40px;min-width:40px;padding:0;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;flex:none}
+#authB.auth-ava{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;flex:none}
 #authB.auth-ava img{width:100%;height:100%;object-fit:cover;display:block}
 #authB .auth-init{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--ac);color:#fff;font-weight:700;font-size:17px;line-height:1}</style><style>.set-sec{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px 16px;margin-bottom:12px}
 .sbtn-file{cursor:pointer;display:inline-flex;align-items:center}
@@ -9279,8 +9279,6 @@ document.addEventListener("click",e=>{
     b.payouts.unshift({at:Date.now(),points:b.points,method:m,status:"Pending"});
     rsBankAdd(b,-b.points,"Payout request ("+m+")");rsBankSave(b);rsBankRender();
     const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Payout request eka save kala. Admin review eken passe kiyannam.";
-  }
-});
   }
 });
 

@@ -1,5 +1,5 @@
 /* RESearch Service Worker v4: Network-first for live freshness, offline app-shell fallback, query-param resilient. */
-const V="res-v219",SHELL=["./","index.html","style.css","app.js","manifest.json","icon-192.png","icon-512.png","opensearch.xml","privacy.html","terms.html","config.js","API.md"];
+const V="res-v220",SHELL=["./","index.html","style.css","app.js","manifest.json","icon-192.png","icon-512.png","opensearch.xml","privacy.html","terms.html","config.js","API.md"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
