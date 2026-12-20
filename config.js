@@ -20,7 +20,7 @@ window.RS_CONFIG = {
       cricketTop: "", cricketBottom: "", bankTop: "", bankBottom: ""
     },
     admob: {           // AdMob app ids ca-app-pub-XXXXXXXXXXXXXXXX~NNNN, banner units ca-app-pub-XXXXXXXXXXXXXXXX/NNNN
-      androidAppId: "", iosAppId: "", cricketBanner: "", bankBanner: ""
+      androidAppId: "", iosAppId: "", cricketBanner: "", bankBanner: "", androidRewarded: "", iosRewarded: "" // Watch & Earn rewarded units (native app only)
     }
   },
   // Posts (monthly subscription). postsApi = your Worker route for posts (empty = posts not connected yet)

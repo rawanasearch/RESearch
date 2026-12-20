@@ -1515,20 +1515,33 @@ async function openWeather(){
     ${sug.length?`<div class="set-sec"><div class="set-h">අද ගැලපෙන දේවල්</div>${sug.map(([q,l])=>`<a class="btn" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="${esc(affLink(q))}">${esc(l)}</a>`).join("")}<p class="mu" style="font-size:12px">Affiliate links: මේවා මගින් ඔයාට ගාස්තුවක් නැතිව අපට කොමිෂන් ලැබිය හැකියි. (Affiliate disclosure)</p></div>`:""}`;
 }
 (function(){const el=document.getElementById("wx");if(!el)return;el.style.cursor="pointer";el.setAttribute("role","button");el.setAttribute("tabindex","0");el.addEventListener("click",openWeather);el.addEventListener("keydown",e=>{if(e.key==="Enter")openWeather();});})();
-/* Ads: only when config.js has your AdSense publisher id (ca-pub-...). Nothing loads otherwise. */
-(function(){
-  const id=((window.RS_CONFIG||{}).adsenseClient||"").trim();
-  if(!/^ca-pub-\d+$/.test(id))return;
-  const s=document.createElement("script");
-  s.async=true;s.crossOrigin="anonymous";
-  s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(id);
-  document.head.appendChild(s);
-  const slot=document.createElement("div");slot.className="ad-slot";slot.setAttribute("aria-label","Advertisement");
-  slot.innerHTML=`<ins class="adsbygoogle" style="display:block" data-ad-client="${id}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
-  const feed=document.getElementById("feed");
-  if(feed)feed.appendChild(slot);
-  s.onload=()=>{try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}};
-})();
+/* RS_ADS_SLOTS1: ads ONLY in Cricket + BANK tabs. No main-screen ads.
+   Empty/invalid IDs = placeholder box, no Google script loads, no fake IDs.
+   Web = AdSense (ca-pub-...). AdMob (ca-app-pub-...) works only in a native
+   Android/iOS app, so its IDs are validated/stored in config, never loaded here. */
+function rsAdsCfg(){const c=(typeof window!=="undefined"&&window.RS_CONFIG)||{};return c.ads||{};}
+function rsAdSlot(name){
+  const cfg=rsAdsCfg(),client=String(cfg.adsenseClient||"").trim();
+  const slot=String(((cfg.adsenseSlots||{})[name])||"").trim();
+  const admob=(cfg.admob||{});
+  const admobOk=/^ca-app-pub-\d+~\d+$/.test(String(admob.androidAppId||""))||/^ca-app-pub-\d+~\d+$/.test(String(admob.iosAppId||""));
+  if(/^ca-pub-\d+$/.test(client)&&/^\d+$/.test(slot)){
+    return `<div data-rs-ad-slot="${name}" style="margin:10px 0;text-align:center"><ins class="adsbygoogle" style="display:block" data-ad-client="${client}" data-ad-slot="${slot}" data-ad-format="auto" data-full-width-responsive="true"></ins></div>`;
+  }
+  return `<div data-rs-ad-slot="${name}" role="complementary" aria-label="Advertisement" style="margin:10px 0;border:1px dashed var(--line,#8886);border-radius:12px;padding:14px;text-align:center" class="mu"><div style="font-size:13px;font-weight:700">📣 Google AdSense / AdMob ad space</div><div style="font-size:11px">Ad ID eka dammama methana ad eka penawa${admobOk?" · AdMob app ID ready":""}</div></div>`;
+}
+function rsAdsMount(){
+  try{
+    const cfg=rsAdsCfg(),client=String(cfg.adsenseClient||"").trim();
+    if(!/^ca-pub-\d+$/.test(client))return;
+    if(!document.querySelector('script[data-rs-adsense]')){
+      const sc=document.createElement("script");sc.async=true;sc.crossOrigin="anonymous";sc.dataset.rsAdsense="1";
+      sc.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(client);
+      document.head.appendChild(sc);
+    }
+    document.querySelectorAll("ins.adsbygoogle:not([data-rs-pushed])").forEach(el=>{el.dataset.rsPushed="1";try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}});
+  }catch(e){}
+}
 /* ---- Posts (Discover): composer + feed. Needs Google login, the subscription and a posts API to go live. ---- */
 (function(){
   const feed=document.getElementById("feed");if(!feed)return;
@@ -4048,6 +4061,7 @@ async function rsCricketLoad(){
 function openCricket(){
   const rows=CRICKET_TEAMS.map(([n,u])=>`<tr${n.includes("Sri Lanka")?' style="font-weight:700"':""}><td style="padding:6px;border-bottom:1px solid var(--bd)">${esc(n)}</td><td style="padding:6px;border-bottom:1px solid var(--bd);text-align:right"><a href="${esc(u)}" target="_blank" rel="noopener">Official site ↗</a></td></tr>`).join("");
   openM("🏏 Live cricket",`
+    ${rsAdSlot("cricketTop")}
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <button type="button" class="btn pri" data-ck-filter="all">🌍 World</button>
       <button type="button" class="btn" data-ck-filter="sl">🇱🇰 Sri Lanka</button>
@@ -4063,11 +4077,12 @@ function openCricket(){
     </div>
     <h4 style="margin:14px 0 6px;font-size:15px">🏆 ජාතික කණ්ඩායම්</h4>
     <table style="width:100%;border-collapse:collapse;font-size:14px"><tbody>${rows}</tbody></table>
-    <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>`,
+    <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>
+    ${rsAdSlot("cricketBottom")}`,
   ()=>{
     document.querySelectorAll("[data-ck-filter]").forEach(b=>b.onclick=()=>{rsCricketFilter=b.dataset.ckFilter;rsCricketRender();});
     const rb=document.getElementById("ck-refresh");if(rb)rb.onclick=rsCricketLoad;
-    rsCricketRender();rsCricketLoad();
+    rsAdsMount();rsCricketRender();rsCricketLoad();
     if(rsCricketTimer)clearInterval(rsCricketTimer);
     rsCricketTimer=setInterval(()=>{
       if(!document.getElementById("ck-matches")){clearInterval(rsCricketTimer);rsCricketTimer=null;return;}
@@ -8850,8 +8865,8 @@ if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoo
 const RS_BANK_KEY="rs_bank_v1",RS_BANK_MIN=1000,RS_BANK_DAILY=25;
 function rsBankOwnerId(){/*RS_BANK_FIX6*/try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return String(u.id||u.uid||u.username||"").trim().toLowerCase();}catch(e){return"";}}
 function rsBankKeyFor(owner){return owner?RS_BANK_KEY+":"+owner:RS_BANK_KEY;}
-function rsBankFresh(owner){return{owner:owner||"",points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[]};}
-function rsBankClean(b,owner){const card=(b.card&&typeof b.card==="object"&&/^\d{4}$/.test(String(b.card.last4||"")))?{name:String(b.card.name||"").slice(0,60),bank:String(b.card.bank||"").slice(0,60),last4:String(b.card.last4),exp:/^(0[1-9]|1[0-2])\/\d{2}$/.test(String(b.card.exp||""))?String(b.card.exp):""}:null;return{owner:owner||"",points:Math.max(0,Math.floor(+b.points)||0),total:Math.max(0,Math.floor(+b.total)||0),rupees:Math.max(0,Math.floor(+b.rupees)||0),claimedMilestones:Array.isArray(b.claimedMilestones)?[...new Set(b.claimedMilestones.map(m=>Math.floor(+m)).filter(m=>m>0&&m%1000===0))].sort((x,y)=>x-y):[] /* RS_BANK_FOLLOWERS_ACC4 duplicate/junk milestones never inflate claimed Rs */,card:card,history:Array.isArray(b.history)?b.history.slice(0,30):[],payouts:Array.isArray(b.payouts)?b.payouts.slice(0,30):[],lastClaim:String(b.lastClaim||""),creatorClaimed:Math.max(0,Math.floor(+b.creatorClaimed)||0),bankAcct:(b.bankAcct&&typeof b.bankAcct==="object")?{name:String(b.bankAcct.name||"").slice(0,80),bank:String(b.bankAcct.bank||"").slice(0,60),branch:String(b.bankAcct.branch||"").slice(0,60),accountMasked:String(b.bankAcct.accountMasked||"").slice(0,40)}:null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts.slice(0,30):[]};}
+function rsBankFresh(owner){return{owner:owner||"",points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[],watch:{date:"",count:0,rs:0}};}
+function rsBankClean(b,owner){const card=(b.card&&typeof b.card==="object"&&/^\d{4}$/.test(String(b.card.last4||"")))?{name:String(b.card.name||"").slice(0,60),bank:String(b.card.bank||"").slice(0,60),last4:String(b.card.last4),exp:/^(0[1-9]|1[0-2])\/\d{2}$/.test(String(b.card.exp||""))?String(b.card.exp):""}:null;return{owner:owner||"",points:Math.max(0,Math.floor(+b.points)||0),total:Math.max(0,Math.floor(+b.total)||0),rupees:Math.max(0,Math.floor(+b.rupees)||0),claimedMilestones:Array.isArray(b.claimedMilestones)?[...new Set(b.claimedMilestones.map(m=>Math.floor(+m)).filter(m=>m>0&&m%1000===0))].sort((x,y)=>x-y):[] /* RS_BANK_FOLLOWERS_ACC4 duplicate/junk milestones never inflate claimed Rs */,card:card,history:Array.isArray(b.history)?b.history.slice(0,30):[],payouts:Array.isArray(b.payouts)?b.payouts.slice(0,30):[],lastClaim:String(b.lastClaim||""),creatorClaimed:Math.max(0,Math.floor(+b.creatorClaimed)||0),bankAcct:(b.bankAcct&&typeof b.bankAcct==="object")?{name:String(b.bankAcct.name||"").slice(0,80),bank:String(b.bankAcct.bank||"").slice(0,60),branch:String(b.bankAcct.branch||"").slice(0,60),accountMasked:String(b.bankAcct.accountMasked||"").slice(0,40)}:null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts.slice(0,30):[],watch:(b.watch&&typeof b.watch==="object")?{date:String(b.watch.date||""),count:Math.min(10,Math.max(0,Math.floor(+b.watch.count)||0)),rs:Math.max(0,Math.floor(+b.watch.rs)||0)}:{date:"",count:0,rs:0}};}
 function rsBankLoad(){const owner=rsBankOwnerId();try{let raw=localStorage.getItem(rsBankKeyFor(owner));if(!raw&&owner){const legacy=localStorage.getItem(RS_BANK_KEY);if(legacy){const lb=JSON.parse(legacy);if(lb&&typeof lb==="object"&&(!lb.owner||String(lb.owner).toLowerCase()===owner)){raw=legacy;localStorage.setItem(rsBankKeyFor(owner),legacy);localStorage.removeItem(RS_BANK_KEY);}}}const b=JSON.parse(raw||"null");if(b&&typeof b==="object"){if(b.owner&&String(b.owner).toLowerCase()!==owner)return rsBankFresh(owner);return rsBankClean(b,owner);}}catch(e){}return rsBankFresh(owner);}
 function rsBankSave(b){try{const owner=rsBankOwnerId();b.owner=owner;localStorage.setItem(rsBankKeyFor(owner),JSON.stringify(b));}catch(e){}}
 function rsBankToday(){/*RS_BANK_FIX5*/try{const p=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const g=t=>(p.find(x=>x.type===t)||{}).value;return g("year")+"-"+g("month")+"-"+g("day");}catch(e){return new Date().toISOString().slice(0,10);}}
@@ -8877,7 +8892,7 @@ function rsBankBase(){return (typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").
 async function rsBankApi(path,opts){const base=rsBankBase();if(!base||base.includes("PASTE_"))throw new Error("Server na");const r=await fetch(base+path,Object.assign({headers:Object.assign({"Content-Type":"application/json"},(typeof authHdr==="function"?authHdr():{}))},opts||{}));const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d;}
 async function rsBankFetchMe(){try{const d=await rsBankApi("/bank/me");const b=rsBankLoad();b.bankAcct=d.details||null;b.serverPayouts=d.payouts||[];rsBankSave(b);if(document.getElementById("bankMsg"))rsBankRender();}catch(e){}}
 function rsBankRender(){
-  const b=rsBankLoad(),user=rsBankUser(),today=rsBankToday();
+  const b=rsBankLoad(),user=rsBankUser(),today=rsBankToday(),guest=!user;const watchToday=b.watch&&b.watch.date===today?b.watch.count:0,watchRs=b.watch?b.watch.rs:0;
   const claimed=b.lastClaim===today,uploads=rsBankUploads(),creatorDue=Math.max(0,uploads*50-b.creatorClaimed);
   const pct=Math.min(100,Math.round(b.points/RS_BANK_MIN*100));
   const pending=b.payouts.filter(p=>p.status==="Pending"||p.status==="Review").reduce((s,p)=>s+(+p.points||0),0);/*rs-bank-safe3*/
@@ -8896,6 +8911,8 @@ function rsBankRender(){
   const pays=b.payouts.length?b.payouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.method)} · ${new Date(p.at).toLocaleDateString("en-GB")}</span><span><b>${(p.kind==="rs"||String(p.method||"").startsWith("Visa"))?"Rs. "+(+p.points||0).toLocaleString():(+p.points||0).toLocaleString()+" pts"}</b> · ${esc(p.status)}</span></div>`).join(""):"";
   const mbd=document.getElementById("mbd");if(!mbd)return;
   mbd.innerHTML=`
+  ${rsAdSlot("bankTop")}
+  ${guest?`<p style="background:#fef9c3;color:#713f12;border-radius:12px;padding:10px 12px;font-size:13px;margin:0 0 10px">🔐 <b>Login karanna:</b> BANK earn/payout buttons wada karanne login unama witharai. Guest kenekta balanna witharai puluwan.</p>`:""}
   <div style="background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;border-radius:16px;padding:18px;margin-bottom:14px">
     <div style="font-size:13px;opacity:.9">🏦 RESearch BANK Wallet ${user?"· @"+esc(user):"· Guest"}</div>
     <div style="font-size:34px;font-weight:800;margin:6px 0">${b.points.toLocaleString()} <span style="font-size:16px">points</span></div>
@@ -8922,9 +8939,16 @@ function rsBankRender(){
   ${user?"":`<p class="mu" style="font-size:13px">⚠️ Login unoth oyage BANK points account ekata save wenawa. Dan points me phone eke witharai.</p>`}
   <h4 style="margin:12px 0 6px">💰 Earn karanna</h4>
   <div style="display:grid;gap:8px">
-    <button type="button" class="btn ${claimed?"":"pri"}" data-bank-claim ${claimed?"disabled":""} style="min-height:48px">${claimed?"✅ Ada check-in kala":"📅 Daily check-in +"+RS_BANK_DAILY+" points"}</button>
-    <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue.toLocaleString()} points</button>
+    <button type="button" class="btn ${claimed||guest?"":"pri"}" data-bank-claim ${claimed||guest?"disabled":""} style="min-height:48px${guest?";opacity:.55":""}">${claimed?"✅ Ada check-in kala":"📅 Daily check-in +"+RS_BANK_DAILY+" points"}</button>
+    <button type="button" class="btn" data-bank-creator ${creatorDue&&!guest?"":"disabled"} style="min-height:48px${guest?";opacity:.55":""}">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue.toLocaleString()} points</button>
     <p class="mu" style="font-size:13px;margin:0">Shorts upload ekakata +50 points. Views/likes walin earnings ena system eka ilaga step eke.</p>
+  </div>
+  <div data-bank-watch-card="1" style="border:1px solid var(--line,#3333);border-radius:16px;padding:14px;margin-top:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">🎬 Watch &amp; Earn</h4><span style="font-size:12px;font-weight:800">Rs. 100 / ad</span></div>
+    <p class="mu" style="font-size:13px;margin:8px 0">Ad ekak baluwama <b>Rs. 100</b> · dawasata ads <b>10</b> max = <b>Rs. 1,000</b>. Ada: <b>${watchToday}/10</b> · Watch balance: <b>Rs. ${watchRs.toLocaleString()}</b></p>
+    <div role="progressbar" aria-label="Watch and Earn progress" aria-valuenow="${watchToday*10}" aria-valuemin="0" aria-valuemax="100" style="background:#8883;border-radius:99px;height:10px;overflow:hidden"><div style="background:#16a34a;height:100%;width:${watchToday*10}%"></div></div>
+    <button type="button" class="btn pri" data-bank-watch style="min-height:48px;width:100%;margin-top:10px">🎬 Watch &amp; Earn — Rs. 100</button>
+    <p class="mu" style="font-size:12px;margin:8px 0 0">📱 Credit eka labenne <b>RESearch Android app</b> eke Google AdMob rewarded ad eka iwara kalama witharai. Web eke ad click/view walata salli denne na (Google policy). Rs. 1,000 unama bank details dala payout request karanna — admin ta Gmail notify wela, confirm karala athin gewanawa.</p>
   </div>
   <h4 style="margin:16px 0 6px">👥 Shorts Followers Reward</h4>
   <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border-radius:16px;padding:16px">
@@ -8939,20 +8963,20 @@ function rsBankRender(){
   ${card?`<div style="background:linear-gradient(135deg,#111827,#374151);color:#fff;border-radius:16px;padding:16px"><div style="font-size:13px;opacity:.85">${esc(card.bank||"Bank")} · VISA</div><div style="font-size:22px;letter-spacing:2px;margin:10px 0">•••• •••• •••• ${esc(card.last4)}</div><div style="font-size:13px">${esc(card.name)}${card.exp?" · "+esc(card.exp):""}</div></div>
   <button type="button" class="btn" data-bank-card-remove style="min-height:48px;margin-top:8px">Card eka ain karanna</button>`
   :`<div style="display:grid;gap:8px">
-    <input id="bankCardName" class="fi" placeholder="Card eke nama (cardholder name)" style="min-height:48px" autocomplete="cc-name">
-    <input id="bankCardBank" class="fi" placeholder="Bank eke nama (BOC / People's / Sampath…)" style="min-height:48px" autocomplete="off">
-    <div class="row" style="gap:8px"><input id="bankCardLast4" class="fi" placeholder="Card anthima digits 4" inputmode="numeric" maxlength="4" style="flex:1;min-height:48px" aria-label="Card last 4 digits" autocomplete="off"><input id="bankCardExp" class="fi" placeholder="MM/YY (optional)" inputmode="numeric" maxlength="5" style="flex:1;min-height:48px" aria-label="Expiry MM/YY" autocomplete="off"></div>
-    <button type="button" class="btn pri" data-bank-card-add style="min-height:48px">💳 Visa card eka add karanna</button>
+    <input id="bankCardName" class="fi" ${guest?"disabled":""} placeholder="Card eke nama (cardholder name)" style="min-height:48px" autocomplete="cc-name">
+    <input id="bankCardBank" class="fi" ${guest?"disabled":""} placeholder="Bank eke nama (BOC / People's / Sampath…)" style="min-height:48px" autocomplete="off">
+    <div class="row" style="gap:8px"><input id="bankCardLast4" class="fi" ${guest?"disabled":""} placeholder="Card anthima digits 4" inputmode="numeric" maxlength="4" style="flex:1;min-height:48px" aria-label="Card last 4 digits" autocomplete="off"><input id="bankCardExp" class="fi" ${guest?"disabled":""} placeholder="MM/YY (optional)" inputmode="numeric" maxlength="5" style="flex:1;min-height:48px" aria-label="Expiry MM/YY" autocomplete="off"></div>
+    <button type="button" class="btn pri" data-bank-card-add ${guest?"disabled":""} style="min-height:48px${guest?";opacity:.55":""}">💳 Visa card eka add karanna</button>
     <p class="mu" style="font-size:12px;margin:0">🔒 Safety: full card number, CVV, PIN, OTP methana danna epa — anthima digits 4 witharai save wenne. Real Visa payout eka payment partner set unama enable wenawa.</p>
   </div>`}
   <h4 style="margin:16px 0 6px">🏦 Bank Account (athin gewanna)</h4>
   ${b.bankAcct?`<div style="background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-radius:16px;padding:16px"><div style="font-size:13px;opacity:.85">${esc(b.bankAcct.bank)}${b.bankAcct.branch?" · "+esc(b.bankAcct.branch):""}</div><div style="font-size:22px;letter-spacing:2px;margin:10px 0">${esc(b.bankAcct.accountMasked)}</div><div style="font-size:13px">${esc(b.bankAcct.name)}</div></div>
   <button type="button" class="btn" data-bank-acct-remove style="min-height:48px;margin-top:8px">Bank account eka ain karanna</button>`
   :`<div style="display:grid;gap:8px">
-    <input id="bankAcctName" class="fi" placeholder="Account eke nama (account holder name)" style="min-height:48px" autocomplete="off">
-    <div class="row" style="gap:8px"><input id="bankAcctBank" class="fi" placeholder="Bank eka (BOC / People's…)" style="flex:1;min-height:48px" autocomplete="off"><input id="bankAcctBranch" class="fi" placeholder="Branch eka" style="flex:1;min-height:48px" autocomplete="off"></div>
-    <input id="bankAcctNumber" class="fi" placeholder="Account number eka" inputmode="numeric" style="min-height:48px" aria-label="Bank account number" autocomplete="off">
-    <button type="button" class="btn pri" data-bank-acct-add style="min-height:48px">🏦 Bank account eka add karanna</button>
+    <input id="bankAcctName" class="fi" ${guest?"disabled":""} placeholder="Account eke nama (account holder name)" style="min-height:48px" autocomplete="off">
+    <div class="row" style="gap:8px"><input id="bankAcctBank" class="fi" ${guest?"disabled":""} placeholder="Bank eka (BOC / People's…)" style="flex:1;min-height:48px" autocomplete="off"><input id="bankAcctBranch" class="fi" ${guest?"disabled":""} placeholder="Branch eka" style="flex:1;min-height:48px" autocomplete="off"></div>
+    <input id="bankAcctNumber" class="fi" ${guest?"disabled":""} placeholder="Account number eka" inputmode="numeric" style="min-height:48px" aria-label="Bank account number" autocomplete="off">
+    <button type="button" class="btn pri" data-bank-acct-add ${guest?"disabled":""} style="min-height:48px${guest?";opacity:.55":""}">🏦 Bank account eka add karanna</button>
     <p class="mu" style="font-size:12px;margin:0">🔒 Account details server eke save wela admin ta witharai pennanawa, athin gewanna. Card number/CVV/PIN/OTP danna epa. Login wenna ona.</p>
   </div>`}
   <h4 style="margin:16px 0 6px">💸 Payout request</h4>
@@ -8972,13 +8996,17 @@ function rsBankRender(){
       <div id="bankAdminList" style="font-size:13px"></div>
     </div>
   </details>
-  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}`;
+  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}
+  ${rsAdSlot("bankBottom")}`;
+  rsAdsMount();
 }
 function openBank(){openM("🏦 BANK — Monetization","",()=>{rsBankRender();rsBankFetchFollowers();rsBankFetchMe();});}
 if(typeof window!=="undefined")window.openBank=openBank;
 document.addEventListener("click",e=>{
-  const c=e.target.closest&&e.target.closest("[data-bank-claim],[data-bank-creator],[data-bank-payout],[data-bank-milestone],[data-bank-milestone-all],[data-bank-card-add],[data-bank-card-remove],[data-bank-rupee-payout],[data-bank-acct-add],[data-bank-acct-remove],[data-bank-admin-load],[data-bank-admin-paid]");if(!c)return;
+  const c=e.target.closest&&e.target.closest("[data-bank-claim],[data-bank-creator],[data-bank-watch],[data-bank-payout],[data-bank-milestone],[data-bank-milestone-all],[data-bank-card-add],[data-bank-card-remove],[data-bank-rupee-payout],[data-bank-acct-add],[data-bank-acct-remove],[data-bank-admin-load],[data-bank-admin-paid]");if(!c)return;
   const b=rsBankLoad(),today=rsBankToday();
+  if(c.hasAttribute("data-bank-watch")){const msg=document.getElementById("bankMsg");const t=!rsBankUser()?"🔐 Issella login karanna. Watch & Earn credit eka RESearch Android app eke AdMob rewarded ad eka iwara kalama Rs. 100 gane labenawa (dawasata 10 max). Web eke credit denne na.":"📱 Watch & Earn wada karanne RESearch Android app eken: AdMob rewarded ad eka iwara kalama Rs. 100 credit wenawa, dawasata ads 10 max (Rs. 1,000). Web eke ad click/view walata credit denne na — Google policy eka rakaganna. Rs. 1,000 unama bank details dala payout request karanna, admin Gmail confirm karala athin gewanawa.";if(msg){msg.textContent=t;msg.scrollIntoView({behavior:"smooth",block:"center"});}return;}
+  if(!rsBankUser()&&!c.hasAttribute("data-bank-admin-load")&&!c.hasAttribute("data-bank-admin-paid")){const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🔐 Issella login karanna. Guest kenekta BANK earn/payout karanna ba.";return;}
   if(c.hasAttribute("data-bank-claim")){if(b.lastClaim!==today){b.lastClaim=today;rsBankAdd(b,RS_BANK_DAILY,"Daily check-in");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-creator")){const due=Math.max(0,rsBankUploads()*50-b.creatorClaimed);if(due>0){b.creatorClaimed+=due;rsBankAdd(b,due,"Creator bonus (Shorts uploads)");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-milestone-all")){if(c.disabled)return;c.disabled=true;(async()=>{await rsBankFetchFollowers(); /* RS_BANK_FOLLOWERS_ACC3: claim on a fresh server count, never the stale count from when BANK was opened */ const bb=rsBankLoad();if(rsBankFollowers===null){rsBankRender();const m0=document.getElementById("bankMsg");if(m0)m0.textContent="⚠️ Followers count eka load une na. Aye try karanna.";return;}const due=[];for(let mm=1000;mm<=rsBankFollowers;mm+=1000){if(!bb.claimedMilestones.includes(mm))due.push(mm);}if(due.length){due.forEach(mm=>bb.claimedMilestones.push(mm));const amt=due.length*1000;bb.rupees+=amt;bb.history.unshift({at:Date.now(),pts:amt,label:"Followers reward Rs. "+amt.toLocaleString()+" ("+due.length+" x 1,000 followers)"});bb.history=bb.history.slice(0,30);rsBankSave(bb);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. "+amt.toLocaleString()+" reward eka BANK balance ekata add kala!";}else{rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="Followers count eka "+rsBankFollowers.toLocaleString()+" — claim karanna milestone ekak na.";}})();return;}
