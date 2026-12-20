@@ -185,6 +185,7 @@ export const TEACHER_ENTITIES = [
   { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry", name: "Amila Dasanayake", type: "Chemistry teacher \u00b7 Sri Lanka" },
   { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics", name: "Roshan Wickramaarachchi", type: "Physics teacher \u00b7 Sri Lanka" },
   { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science", name: "Hirosh Mendis", type: "Science teacher \u00b7 Sri Lanka" },
+  { dom: "ap.lk", person: ["anuradha", "perera"], subject: "physics", name: "Anuradha Perera", type: "Physics teacher \u00b7 Sri Lanka" },
 ];
 /* Google knowledge panels trigger on the entity NAME (person, organisation,
    university, brand), not only its domain. These verified Sri Lankan
@@ -399,7 +400,7 @@ phone phones price prices buy shop shopping daraz ikman keells singer abans lapt
 youtube facebook instagram tiktok whatsapp chatgpt gemini google research video videos image images
 official website login contact online download pdf free guide tutorial recipe recipes food
 kiribath sambol hoppers kottu rice curry chicken fish vegetable vegetables fruit fruits
-amila dasanayake roshan wickramaarachchi echem rwphysics
+amila dasanayake roshan wickramaarachchi echem rwphysics anuradha perera
 what when where which who whom whose why how meaning definition define example examples
 best top under over near cheap quality review reviews offer offers sale discount
 government department examinations commission grants cut off marks zscore
@@ -434,8 +435,7 @@ function damerau(a, b, cap) {
 }
 export function correctSpelling(rawQuery) {
   const q = normalizeQuery(rawQuery);
-  if (!q || q.includes('"') || q.includes("*") || /\bAROUND\(|\d\.\.\d|\sOR\s/.test(q)
-    || /(^|\s)-?(site|filetype|intitle|inurl|after|before):/.test(q) || domainOfQuery(q)) return null; // operator query: never "correct" it (team->term broke sri lanka * team live)
+  if (!q || q.includes('"') || /(^|\s)-?(site|filetype|intitle|inurl|after|before):/.test(q) || domainOfQuery(q)) return null;
   if (/[^\x00-\x7F]/.test(q)) return null; // Sinhala/Tamil script: never guess
   const words = q.split(" ");
   const out = [], changed = [];
@@ -598,13 +598,6 @@ export function queryVariants(query, page = 1) {
       const { lo, hi } = op.range;
       extra.push(`${op.rest} ${lo}..${hi}`, `${op.rest} between ${lo} and ${hi}`);
       if (hi <= 2100 && lo >= 1900) extra.push(`${op.rest} ${lo}`, `${op.rest} ${hi}`);
-    }
-    // Wildcard: fan out the fixed parts as quoted phrases so the pool holds
-    // pages with the pattern ("best" "in sri lanka" -> Best hotels in Sri
-    // Lanka); rest-topic variants alone returned dictionary junk live.
-    for (const ph of op.wildcardPhrases || []) {
-      const parts = ph.split(/\s*\*\s*/).filter(Boolean);
-      if (parts.length) extra.push(parts.map((p) => `"${p}"`).join(" "), `${parts.join(" ")} site:.lk`);
     }
     if (op.before !== null) extra.push(`${op.rest} ${new Date(op.before).getUTCFullYear() - 1}`, `${op.rest} history`);
     if (op.after !== null) extra.push(`${op.rest} ${new Date(op.after).getUTCFullYear()}`, `${op.rest} latest`);
@@ -1014,7 +1007,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
     const key = u.toString().replace(/\/$/, "");
     if (seen.has(key)) continue;
     if (host === dom || host.endsWith("." + dom)) {
-      if (u.pathname === "/" || (JUNK_PATH.test(u.pathname + u.search) && !(keepIntent && /(login|register)/i.test(u.pathname)))) continue;
+      if (u.pathname === "/" || (JUNK_PATH.test(u.pathname + u.search) && !(keepIntent && /(login|register|sign[-_]?in|sign[-_]?up)/i.test(u.pathname)))) continue;
       seen.add(key);
       pages.push({ url: u.toString(), text });
     } else if (/(^|\.)(youtube\.com|youtu\.be|facebook\.com|tiktok\.com|instagram\.com|x\.com|twitter\.com)$/.test(host)) {
@@ -1023,7 +1016,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
       social.push({ url: u.toString(), host, text });
     }
   }
-  const pref = (x) => keepIntent && /(login|register)/i.test(x.url) ? -1 : /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
+  const pref = (x) => keepIntent && /(login|register|sign[-_]?in|sign[-_]?up)/i.test(x.url) ? -1 : /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
   pages.sort((a, b) => pref(a) - pref(b));
   return { pages, social };
 }
@@ -1241,10 +1234,9 @@ export function parseOperators(query) {
   const isWild = (p) => p.split(" ").includes("*") && p.split(" ").some((w) => w !== "*");
   const wildcardPhrases = allPhrases.filter(isWild);
   const phrases = allPhrases.filter((p) => !isWild(p));
-  let wildcardLoose = false; // unquoted * = one OR MORE words (Google); quoted = exactly one
   if (!wildcardPhrases.length) {
     const bare = q.replace(/"[^"]+"/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
-    if (isWild(bare) && bare.split(" ").filter((w) => w !== "*").length >= 2) { wildcardPhrases.push(bare); wildcardLoose = true; }
+    if (isWild(bare) && bare.split(" ").filter((w) => w !== "*").length >= 2) wildcardPhrases.push(bare);
   }
   // Number range lo..hi (Google: "phone 40000..60000", "cricket 2011..2014",
   // "$50..$100" — no spaces around the dots) and proximity AROUND(n)
@@ -1277,7 +1269,7 @@ export function parseOperators(query) {
   }
   const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, wildcardPhrases, wildcardLoose, allin, orGroups, range, around, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, wildcardPhrases, allin, orGroups, range, around, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
       after !== null || before !== null || exclude.length || phrases.length || wildcardPhrases.length || range || around ||
       allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
@@ -1331,7 +1323,7 @@ export function applyOperators(items, query) {
     // "best in sri lanka" and not "best phones deals in sri lanka").
     const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (op.wildcardPhrases?.some((ph) => !new RegExp(
-      ph.split(" ").map((w) => (w === "*" ? (op.wildcardLoose ? "\\S+(?:\\s+\\S+)*?" : "\\S+") : esc(w))).join("\\s+")).test(hay))) return false;
+      ph.split(" ").map((w) => (w === "*" ? "\\S+" : esc(w))).join("\\s+")).test(hay))) return false;
     if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
@@ -2000,7 +1992,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
@@ -2018,7 +2010,7 @@ export function rankResults(items, query, brandTerms = []) {
           // Verified LK teacher site is the navigational answer for a
           // subject-teacher query, same tier as official (live: physics
           // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
-          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk)$/.test(hh)
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk)$/.test(hh)
               && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
@@ -2420,7 +2412,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v31/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v30/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2443,7 +2435,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v40:lk:${query}`;
+  return `web_search:v39:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

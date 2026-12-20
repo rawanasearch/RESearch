@@ -1974,11 +1974,11 @@ export const LK_TEACHER_SEEDS = [
   // Verified LK education / past-paper / notes sites (2026-12-20)
   "https://notes.lk/", "https://govdoc.lk/", "https://www.advancedlevel.lk/",
   "https://studybank.lk/", "https://pastpaper.com.lk/", "https://pastpapers.club/",
-  "https://hiroshmendis.com/", "https://academy.idasara.org/",
+  "https://hiroshmendis.com/", "https://academy.idasara.org/", "https://ap.lk/",
 ];
 export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
   "notes.lk", "govdoc.lk", "advancedlevel.lk", "studybank.lk", "pastpaper.com.lk",
-  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org"];
+  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
