@@ -782,6 +782,11 @@ t("operators wildcard",()=>{
   assert.equal(parseOperators("*").has,false); // bare * = no operator, no crash
   assert.deepEqual(parseOperators("sculpt*").wildcardPhrases,[]); // partial-word star not wildcard
   assert.ok(qvOps('"best * in sri lanka"').every(x=>!x.includes("*"))); // Bing fan-out clean
+  assert.ok(qvOps('"best * in sri lanka"').includes('"best" "in sri lanka"')); // quoted-parts pool
+  assert.equal(parseOperators("sri lanka * team").wildcardLoose,true);
+  assert.ok(applyOperators([{title:"Sri Lanka national cricket team",url:"https://en.wikipedia.org/x",snippet:""}],
+    "sri lanka * team").length===1); // unquoted * = one or more words
+  assert.equal(correctSpelling("sri lanka * team"),null); // operator query never corrected
 });
 console.log("operators-wildcard "+n+" passed");
 
