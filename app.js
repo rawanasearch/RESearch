@@ -7525,11 +7525,12 @@ td,th{overflow-wrap:anywhere}
   const mo=new MutationObserver(async()=>{
     const wb=document.querySelector(".web-results");if(!wb||wb.querySelector(".rsbot-bar"))return;
     const bar=document.createElement("div");bar.className="rsbot-bar";
-    bar.innerHTML=`<span>🤖 RESearchBot index: <b data-rsbot-n>…</b> pages</span><button type="button">ඔබේ site එක index කරන්න / Submit site</button>`;
+    bar.innerHTML=`<span>🤖 RESearchBot index: <b data-rsbot-n>…</b></span><button type="button">ඔබේ site එක index කරන්න / Submit site</button>`;
     wb.appendChild(bar);
     try{
       if(!statsCache)statsCache=await gj(`${workerBase()}/crawl/stats`);
-      const n=bar.querySelector("[data-rsbot-n]");if(n)n.textContent=(statsCache&&statsCache.pages)||0;
+      const n=bar.querySelector("[data-rsbot-n]");
+      if(n&&statsCache)n.textContent=`${statsCache.pages||0} pages • queue ${statsCache.queueSize||0} • ~${statsCache.pagesPerDay||0} pages/day • ${statsCache.robots||1} robots`;
     }catch(e){}
     bar.querySelector("button").onclick=async()=>{
       const url=prompt("Index karanna ona website link eka danna (https://...)");

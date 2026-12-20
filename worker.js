@@ -1359,20 +1359,48 @@ async function suggestFor(q) {
 }
 
 
-/* ===== RESearchBot: our own crawler + index (like Googlebot, free-tier scale) =====
-   Storage in POSTS_KV: crawl:queue (one key), crawl:stats, page:<id>, idx:<term>
-   (postings capped at 50), robots:<host> (1-day TTL).
-   KV free tier allows ~1000 writes/day shared with posts/messages, so a run
-   indexes few pages with only their top-20 terms: ~21 writes/page. */
+/* ===== RESearchBot: our own crawler + index (like Googlebot, max free-tier scale) =====
+   Two backends, same code path:
+   - D1 (env.DB, preferred): pages/postings/queue tables. Free tier ~100k rows
+     written/day; a page costs ~32 rows (1 page + ~30 postings + queue churn),
+     so ~1,200 pages/day at 25 pages/run every 30 min is comfortably inside.
+     The real ceiling is Workers free subrequests (50/invocation): ~25 page
+     fetches + robots/sitemaps per run fits; more needs Workers Paid.
+   - KV fallback (POSTS_KV): postings are sharded into 16 idxs:<n> keys and a
+     whole run's index is flushed once per shard, so a 20-page run costs
+     ~20 page writes + <=16 shard writes + queue/stats ~= 40 writes (was ~21
+     writes PER PAGE). KV runs are throttled to every ~2h (cron is 30 min)
+     to stay far under the ~1,000 KV writes/day shared with posts/messages:
+     ~240 pages/day. Legacy idx:<term> keys are still read by search.
+   There are not "a million robots": CRAWL_CONCURRENCY parallel fetchers
+   (default 8) inside one Worker invocation, per-host politeness preserved. */
 const BOT_UA = "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)";
 const CRAWL_SEEDS = [
+  // Government / public services
   "https://www.gov.lk/", "https://www.srilanka.travel/", "https://www.doenets.lk/",
   "https://www.railway.gov.lk/", "https://www.meteo.gov.lk/", "https://www.eta.gov.lk/",
-  "https://www.immigration.gov.lk/", "https://www.adaderana.lk/", "https://www.dailymirror.lk/",
-  "https://www.newsfirst.lk/", "https://www.hirunews.lk/", "https://www.srilankacricket.lk/",
-  "https://si.wikipedia.org/wiki/ශ්‍රී_ලංකාව", "https://en.wikipedia.org/wiki/Sri_Lanka",
+  "https://www.immigration.gov.lk/", "https://www.sltb.gov.lk/", "https://www.mfa.gov.lk/",
+  "https://www.parliament.lk/", "https://www.cbsl.gov.lk/", "https://www.customs.gov.lk/",
+  "https://www.ird.gov.lk/", "https://www.health.gov.lk/", "https://www.education.gov.lk/",
+  "https://www.rda.gov.lk/", "https://www.waterboard.lk/", "https://www.ceb.lk/",
+  "https://www.police.lk/", "https://www.dmt.gov.lk/", "https://www.land.gov.lk/",
+  // News
+  "https://www.adaderana.lk/", "https://www.dailymirror.lk/", "https://www.newsfirst.lk/",
+  "https://www.hirunews.lk/", "https://www.theisland.lk/", "https://www.ft.lk/",
+  "https://www.sundaytimes.lk/", "https://www.lankadeepa.lk/", "https://www.dinamina.lk/",
+  "https://www.dailynews.lk/", "https://www.newswire.lk/", "https://economynext.com/",
+  "https://www.bbc.com/sinhala", "https://www.bbc.com/tamil",
+  // Sport / reference
+  "https://www.srilankacricket.lk/", "https://si.wikipedia.org/wiki/ශ්‍රී_ලංකාව",
+  "https://en.wikipedia.org/wiki/Sri_Lanka", "https://ta.wikipedia.org/wiki/இலங்கை",
+  // Universities / education
   "https://www.pdn.ac.lk/", "https://www.cmb.ac.lk/", "https://www.mrt.ac.lk/",
-  "https://www.topjobs.lk/", "https://www.sltb.gov.lk/", "https://www.mfa.gov.lk/",
+  "https://www.sjp.ac.lk/", "https://www.kln.ac.lk/", "https://www.ruh.ac.lk/",
+  "https://www.jfn.ac.lk/", "https://www.ou.ac.lk/", "https://www.ugc.ac.lk/",
+  // Jobs / shopping / classifieds / travel
+  "https://www.topjobs.lk/", "https://ikman.lk/", "https://www.daraz.lk/",
+  "https://www.singer.lk/", "https://www.abans.com/", "https://www.softlogic.lk/",
+  "https://www.keellssuper.com/", "https://www.srilankan.com/", "https://www.airport.lk/",
 ];
 export function normalizeCrawlUrl(raw) {
   const u = readerUrlAllowed(raw);
@@ -1420,66 +1448,174 @@ export function robotsAllowed(rules, path) {
   }
   return best ? best.allow : true;
 }
+const robotsCache = new Map(); // per-isolate: parallel fetchers share one robots fetch per host
 async function getRobots(env, origin) {
-  const kv = env.POSTS_KV, host = new URL(origin).hostname;
-  if (kv) { const hit = await kv.get("robots:" + host, "json").catch(() => null); if (hit) return hit; }
-  let parsed = { rules: [], delay: 0, sitemaps: [] };
-  try {
-    const r = await fetchT(origin + "/robots.txt", { headers: { "User-Agent": BOT_UA } }, 4000);
-    if (r.ok) parsed = parseRobots((await r.text()).slice(0, 200000));
-    else if (r.status >= 500) parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; // server error: stay away for now
-  } catch { parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; }
-  if (kv) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
-  return parsed;
+  const host = new URL(origin).hostname;
+  if (robotsCache.has(host)) return robotsCache.get(host);
+  const job = (async () => {
+    const kv = env.POSTS_KV;
+    if (kv) { const hit = await kv.get("robots:" + host, "json").catch(() => null); if (hit) return hit; }
+    let parsed = { rules: [], delay: 0, sitemaps: [] };
+    try {
+      const r = await fetchT(origin + "/robots.txt", { headers: { "User-Agent": BOT_UA } }, 4000);
+      if (r.ok) parsed = parseRobots((await r.text()).slice(0, 200000));
+      else if (r.status >= 500) parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] };
+    } catch { parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; }
+    if (kv) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
+    return parsed;
+  })();
+  robotsCache.set(host, job);
+  return job;
 }
 function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
-export async function indexPage(env, { url, title, description, text }) {
-  const kv = env.POSTS_KV; if (!kv) return { indexed: false, reason: "no kv" };
-  const id = pageId(url), hash = contentHash(title + "|" + text);
-  const existing = await kv.get("page:" + id, "json").catch(() => null);
-  if (existing && existing.hash === hash) return { indexed: false, reason: "unchanged", id };
-  const terms = termWeights(title, description, text, parseInt(env.CRAWL_TERMS_PER_PAGE || "20", 10) || 20);
-  const record = { url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
-    snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
-    at: new Date().toISOString(), hash, terms: terms.map(([t]) => t) };
-  await kv.put("page:" + id, JSON.stringify(record));
-  for (const [term, score] of terms) {
-    const postings = (await kv.get("idx:" + term, "json").catch(() => null)) || [];
-    const next = [...postings.filter((p) => p.id !== id), { id, s: score }]
-      .sort((a, b) => b.s - a.s).slice(0, 50);
-    await kv.put("idx:" + term, JSON.stringify(next));
-  }
-  return { indexed: true, id, terms: terms.length, isNew: !existing };
+export function crawlPriority(url, depth = 0, src = "link") {
+  let p = { submit: 100, seed: 90, sitemap: 70, search: 60, read: 50, recrawl: 30, link: 40 }[src] ?? 40;
+  p -= (depth || 0) * 10;
+  try {
+    const h = new URL(url).hostname;
+    if (/news|adaderana|hiru|derana|mirror|island|times|ft\.lk|lankadeepa|dinamina/i.test(h)) p += 10; // fresh first
+    if (/\.lk$/i.test(h)) p += 5;
+  } catch {}
+  return p;
 }
-async function loadQueue(env) { return (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || []; }
+const d1Ready = new WeakSet();
+export async function ensureD1(env) {
+  if (!env.DB || d1Ready.has(env.DB)) return !!env.DB;
+  const stmts = [
+    "CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, url TEXT, title TEXT, desc TEXT, snippet TEXT, host TEXT, hash TEXT, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS postings (term TEXT, page_id TEXT, score INTEGER, PRIMARY KEY (term, page_id))",
+    "CREATE INDEX IF NOT EXISTS postings_term ON postings (term, score DESC)",
+    "CREATE TABLE IF NOT EXISTS crawl_queue (url TEXT PRIMARY KEY, depth INTEGER, src TEXT, priority INTEGER, at INTEGER)",
+  ];
+  for (const s of stmts) await env.DB.prepare(s).run();
+  d1Ready.add(env.DB);
+  return true;
+}
+function pageRecord(env, { url, title, description, text }) {
+  const terms = termWeights(title, description, text, parseInt(env.CRAWL_TERMS_PER_PAGE || "30", 10) || 30);
+  return { id: pageId(url), url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
+    snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
+    at: new Date().toISOString(), hash: contentHash(title + "|" + text), terms };
+}
+/* Batch-index many pages at once: the write-cost win. Returns per-doc results. */
+export async function indexPages(env, docs) {
+  const recs = docs.map((d) => pageRecord(env, d));
+  if (env.DB) {
+    await ensureD1(env);
+    const ids = recs.map((r) => r.id);
+    const existing = new Map();
+    if (ids.length) {
+      const { results } = await env.DB.prepare(
+        `SELECT id, hash FROM pages WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+      for (const r of results || []) existing.set(r.id, r.hash);
+    }
+    const stmts = [], out = [];
+    for (const r of recs) {
+      if (existing.get(r.id) === r.hash) { out.push({ indexed: false, reason: "unchanged", id: r.id }); continue; }
+      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at")
+        .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at)));
+      stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
+      for (const [term, score] of r.terms)
+        stmts.push(env.DB.prepare("INSERT OR REPLACE INTO postings (term,page_id,score) VALUES (?,?,?)").bind(term, r.id, score));
+      out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !existing.has(r.id) });
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return out;
+  }
+  const kv = env.POSTS_KV; if (!kv) return recs.map(() => ({ indexed: false, reason: "no kv" }));
+  const existing = await Promise.all(recs.map((r) => kv.get("page:" + r.id, "json").catch(() => null)));
+  const out = [], shardTerms = new Map(); // shard -> Map(term -> [{id,s}])
+  await Promise.all(recs.map(async (r, i) => {
+    if (existing[i] && existing[i].hash === r.hash) { out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
+    await kv.put("page:" + r.id, JSON.stringify({ ...r, terms: r.terms.map(([t]) => t) }));
+    for (const [term, score] of r.terms) {
+      const sh = idxShard(term);
+      if (!shardTerms.has(sh)) shardTerms.set(sh, new Map());
+      const m = shardTerms.get(sh);
+      if (!m.has(term)) m.set(term, []);
+      m.get(term).push({ id: r.id, s: score });
+    }
+    out[i] = { indexed: true, id: r.id, terms: r.terms.length, isNew: !existing[i] };
+  }));
+  await Promise.all([...shardTerms.entries()].map(async ([sh, m]) => {
+    const key = "idxs:" + sh;
+    const shard = (await kv.get(key, "json").catch(() => null)) || {};
+    for (const [term, adds] of m) {
+      const ids = new Set(adds.map((a) => a.id));
+      shard[term] = [...(shard[term] || []).filter((p) => !ids.has(p.id)), ...adds]
+        .sort((a, b) => b.s - a.s).slice(0, 50);
+    }
+    await kv.put(key, JSON.stringify(shard));
+  }));
+  return out;
+}
+export async function indexPage(env, doc) { return (await indexPages(env, [doc]))[0]; }
+async function loadQueue(env) {
+  if (env.DB) {
+    await ensureD1(env);
+    const { results } = await env.DB.prepare(
+      "SELECT url, depth, src, priority, at FROM crawl_queue ORDER BY priority DESC, at ASC LIMIT 5000").all();
+    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at }));
+  }
+  const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
+  return q.sort((a, b) => (b.pri ?? crawlPriority(b.url, b.depth, b.src)) - (a.pri ?? crawlPriority(a.url, a.depth, a.src)) || (a.at || 0) - (b.at || 0));
+}
 export async function enqueueUrls(env, urls, depth = 0, src = "link") {
+  const items = [];
+  const seen = new Set();
+  for (const raw of urls) {
+    const url = crawlableUrl(raw);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    items.push({ url, depth, src, pri: crawlPriority(url, depth, src), at: Date.now() });
+  }
+  if (!items.length) return 0;
+  if (env.DB) {
+    await ensureD1(env);
+    const res = await env.DB.batch(items.map((it) =>
+      env.DB.prepare("INSERT OR IGNORE INTO crawl_queue (url,depth,src,priority,at) VALUES (?,?,?,?,?)")
+        .bind(it.url, it.depth, it.src, it.pri, it.at)));
+    return (res || []).reduce((n, r) => n + (r.meta?.changes || 0), 0);
+  }
   const kv = env.POSTS_KV; if (!kv) return 0;
   const queue = await loadQueue(env);
   const have = new Set(queue.map((q) => q.url));
   let added = 0;
-  for (const raw of urls) {
-    const url = crawlableUrl(raw);
-    if (!url || have.has(url) || queue.length >= 500) continue;
-    have.add(url); queue.push({ url, depth, src, at: Date.now() }); added++;
+  for (const it of items) {
+    if (have.has(it.url) || queue.length >= 5000) continue;
+    have.add(it.url); queue.push(it); added++;
   }
   if (added) await kv.put("crawl:queue", JSON.stringify(queue));
   return added;
 }
 async function discoverSitemap(env, origin, robots) {
-  const candidates = [...(robots.sitemaps || []), origin + "/sitemap.xml"].slice(0, 2);
-  const urls = [];
+  const candidates = [...(robots.sitemaps || []), origin + "/sitemap.xml"].slice(0, 3);
+  const urls = [], subSitemaps = [];
   for (const sm of candidates) {
     try {
       const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
       if (!r.ok) continue;
-      const xml = (await r.text()).slice(0, 500000);
-      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) { urls.push(m[1]); if (urls.length >= 30) break; }
+      const xml = (await r.text()).slice(0, 1000000);
+      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
+        if (/sitemap[^/]*\.xml($|\?)/i.test(m[1])) subSitemaps.push(m[1]);
+        else urls.push(m[1]);
+        if (urls.length >= 100) break;
+      }
       if (urls.length) break;
     } catch {}
   }
-  return urls.filter((u) => !/sitemap.*\.xml($|\?)/i.test(u)).slice(0, 20);
+  for (const sm of subSitemaps.slice(0, 3)) { // sitemap index: one level down
+    if (urls.length >= 100) break;
+    try {
+      const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
+      if (!r.ok) continue;
+      const xml = (await r.text()).slice(0, 1000000);
+      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) { urls.push(m[1]); if (urls.length >= 100) break; }
+    } catch {}
+  }
+  return urls.filter((u) => !/sitemap.*\.xml($|\?)/i.test(u)).slice(0, 100);
 }
-export async function crawlOne(env, item) {
+export async function crawlOne(env, item, opts = {}) {
   let u = new URL(item.url);
   const robots = await getRobots(env, u.origin);
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
@@ -1498,58 +1634,129 @@ export async function crawlOne(env, item) {
     const data = extractReadable(html, u.toString());
     const text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
     if (text.length < 80) return { url: item.url, skipped: "too little text" };
-    const res = await indexPage(env, { url: u.toString(), title: data.title, description: data.description, text });
-    let queued = 0;
-    if ((item.depth || 0) < 2) {
-      const sameHost = data.links.map((l) => l.url).filter((l) => { try { return new URL(l).hostname === u.hostname; } catch { return false; } });
-      queued = await enqueueUrls(env, sameHost.slice(0, 15), (item.depth || 0) + 1, "link");
-    }
-    if ((item.depth || 0) === 0 && item.src === "seed")
-      queued += await enqueueUrls(env, await discoverSitemap(env, u.origin, robots), 1, "sitemap");
-    return { url: u.toString(), ...res, queued, delay: robots.delay };
+    const doc = { url: u.toString(), title: data.title, description: data.description, text };
+    const links = (item.depth || 0) < 3
+      ? data.links.map((l) => l.url).filter((l) => { try { return new URL(l).hostname === u.hostname; } catch { return false; } }).slice(0, 25)
+      : [];
+    const sitemapUrls = (item.depth || 0) === 0 && (item.src === "seed" || item.src === "submit")
+      ? await discoverSitemap(env, u.origin, robots) : [];
+    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, delay: robots.delay, depth: item.depth || 0 };
+    const res = await indexPage(env, doc);
+    let queued = await enqueueUrls(env, links, (item.depth || 0) + 1, "link");
+    queued += await enqueueUrls(env, sitemapUrls, 1, "sitemap");
+    return { url: doc.url, ...res, queued, delay: robots.delay };
   }
   return { url: item.url, skipped: "too many redirects" };
 }
+export async function crawlStats(env) {
+  const kv = env.POSTS_KV;
+  const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  let pages = stats.pages || 0, queueSize = 0;
+  if (env.DB) {
+    try {
+      await ensureD1(env);
+      const p = await env.DB.prepare("SELECT COUNT(*) AS n FROM pages").first();
+      const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM crawl_queue").first();
+      pages = p?.n || 0; queueSize = q?.n || 0;
+    } catch {}
+  } else queueSize = (await loadQueue(env)).length;
+  const today = new Date().toISOString().slice(0, 10);
+  return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
+    lastRun: stats.lastRun || null, queueSize,
+    pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
+    pagesPerDay: env.DB ? 1200 : 240,
+    robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8) };
+}
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
-  if (!kv) return { error: "POSTS_KV not bound" };
-  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || "6", 10) || 6;
+  if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
+  const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  // KV write budget: cron fires every 30 min, KV mode crawls every ~2h.
+  if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
+    return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
+  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
   let queue = await loadQueue(env);
-  if (!queue.length) { await enqueueUrls(env, CRAWL_SEEDS, 0, "seed"); queue = await loadQueue(env); }
-  const stats = (await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-  const perHost = new Map(), done = [], results = [];
-  for (const item of [...queue]) {
-    if (results.length >= perRun) break;
-    const host = new URL(item.url).hostname;
-    if ((perHost.get(host) || 0) >= 2) continue; // politeness: max 2 pages/host/run (runs are hours apart)
-    perHost.set(host, (perHost.get(host) || 0) + 1);
-    done.push(item.url);
-    try { results.push(await crawlOne(env, item)); }
-    catch (e) { results.push({ url: item.url, skipped: "error " + (e?.name || "") }); }
-    queue = await loadQueue(env); // crawlOne may have enqueued links
+  if (queue.length < perRun) {
+    await enqueueUrls(env, CRAWL_SEEDS, 0, "seed");
+    if (env.DB) { // recrawl the stalest indexed pages to keep the index fresh
+      try {
+        const { results } = await env.DB.prepare("SELECT url FROM pages ORDER BY at ASC LIMIT 20").all();
+        await enqueueUrls(env, (results || []).map((r) => r.url), 1, "recrawl");
+      } catch {}
+    }
+    queue = await loadQueue(env);
   }
-  queue = queue.filter((q) => !done.includes(q.url));
-  await kv.put("crawl:queue", JSON.stringify(queue.slice(0, 500)));
-  const indexed = results.filter((r) => r.indexed);
-  stats.pages += indexed.filter((r) => r.isNew).length;
+  const perHost = new Map(), batch = [];
+  for (const item of queue) {
+    if (batch.length >= perRun) break;
+    const host = new URL(item.url).hostname;
+    if ((perHost.get(host) || 0) >= 3) continue; // politeness: max 3 pages/host/run
+    perHost.set(host, (perHost.get(host) || 0) + 1);
+    batch.push(item);
+  }
+  // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
+  const concurrency = Math.min(16, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8));
+  const results = new Array(batch.length);
+  const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map();
+  let next = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function worker() {
+    while (next < batch.length) {
+      const i = next++, item = batch[i], host = new URL(item.url).hostname;
+      while (hostBusy.has(host)) await sleep(15);
+      hostBusy.add(host);
+      try {
+        const delay = Math.min(5, hostDelay.get(host) || 0);
+        const since = Date.now() - (hostLast.get(host) || 0);
+        if (delay && since < delay * 1000) await sleep(delay * 1000 - since);
+        results[i] = await crawlOne(env, item, { deferIndex: true });
+        if (results[i].delay) hostDelay.set(host, results[i].delay);
+      } catch (e) { results[i] = { url: item.url, skipped: "error " + (e?.name || "") }; }
+      hostLast.set(host, Date.now());
+      hostBusy.delete(host);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, batch.length) }, worker));
+  // One batched index flush + one batched enqueue for the whole run.
+  const docs = results.filter((r) => r.doc);
+  const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
+  docs.forEach((r, i) => Object.assign(r, indexed[i]));
+  const doneUrls = batch.map((b) => b.url);
+  if (env.DB) {
+    await env.DB.batch(doneUrls.map((u) => env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u)));
+  } else if (kv) {
+    const rest = (await loadQueue(env)).filter((q) => !doneUrls.includes(q.url));
+    await kv.put("crawl:queue", JSON.stringify(rest.slice(0, 5000)));
+  }
+  let queued = 0;
+  for (const r of results) {
+    if (r.links?.length) queued += await enqueueUrls(env, r.links, (r.depth || 0) + 1, "link");
+    if (r.sitemapUrls?.length) queued += await enqueueUrls(env, r.sitemapUrls, 1, "sitemap");
+  }
+  const ok = results.filter((r) => r.indexed);
+  const today = new Date().toISOString().slice(0, 10);
+  if (stats.day !== today) { stats.day = today; stats.pagesToday = 0; }
+  stats.pages += ok.filter((r) => r.isNew).length;
+  stats.pagesToday = (stats.pagesToday || 0) + ok.length;
   stats.runs += 1; stats.lastRun = new Date().toISOString();
   stats.lastResults = results.map((r) => r.url + (r.indexed ? " ✓" : " (" + (r.skipped || r.reason || "?") + ")")).slice(0, 10);
-  await kv.put("crawl:stats", JSON.stringify(stats));
-  return { ...stats, queueSize: queue.length, crawled: results.length, indexed: indexed.length };
+  if (kv) await kv.put("crawl:stats", JSON.stringify(stats));
+  const after = await crawlStats(env).catch(() => ({}));
+  return { ...stats, ...after, crawled: results.length, indexed: ok.length, queued, concurrency };
 }
 let opportunisticCount = 0, opportunisticWindow = 0, lastSearchEnqueue = 0;
 async function opportunisticIndex(env, data) {
-  // Pages a user actually opened in the reader join the index (capped: KV writes).
+  // Pages a user actually opened in the reader join the index (capped writes).
   const now = Date.now();
   if (now - opportunisticWindow > 3600000) { opportunisticWindow = now; opportunisticCount = 0; }
-  if (opportunisticCount >= 3 || !data?.url) return;
+  if (opportunisticCount >= (env.DB ? 30 : 3) || !data?.url) return;
   const text = (data.blocks || []).filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
   if (text.length < 80) return;
   opportunisticCount++;
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingImages, fetchBingVideos, pageId, termWeights } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -1629,10 +1836,7 @@ export default {
       });
     }
     if (reqUrl.pathname === "/crawl/stats" && request.method === "GET") {
-      const kv = env.POSTS_KV;
-      const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-      const queue = await loadQueue(env);
-      return new Response(JSON.stringify({ bot: "RESearchBot/1.0", pages: stats.pages || 0, runs: stats.runs || 0, lastRun: stats.lastRun || null, queueSize: queue.length }),
+      return new Response(JSON.stringify(await crawlStats(env)),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
     }
     if (reqUrl.pathname === "/crawl/submit" && request.method === "POST") {
@@ -1868,9 +2072,9 @@ export default {
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
         }
-        if (page === 1 && ctx?.waitUntil && Date.now() - lastSearchEnqueue > 600000) {
+        if (page === 1 && ctx?.waitUntil && Date.now() - lastSearchEnqueue > 300000) {
           lastSearchEnqueue = Date.now();
-          ctx.waitUntil(enqueueUrls(env, results.slice(0, 3).map((r) => r.url), 1, "search").catch(() => {}));
+          ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
         return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },

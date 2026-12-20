@@ -243,6 +243,11 @@ async function fetchSearxng(query, env) {
 
 /* ---- RESearch's own crawled index (RESearchBot -> POSTS_KV page:/idx: keys) ---- */
 const STOP = new Set("the and for with that this from are was were has have had not but you your our their they them then than its it is in on of to a an at by or as be si lk www com http https html php aspx index page home welcome site web online sri lanka".split(" "));
+export function idxShard(term) { // KV postings shard (16 keys, flushed once per crawl run)
+  let h = 0x811c9dc5; const str = String(term || "");
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h % 16;
+}
 export function pageId(url) { // FNV-1a, stable across worker + tests
   let h = 0x811c9dc5; const str = String(url || "");
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -262,17 +267,32 @@ export function termWeights(title, description, text, limit = 20) {
   return [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
 }
 async function fetchOwnIndex(query, env) {
-  const kv = env.POSTS_KV || null;
-  if (!kv) return { items: [] };
   try {
     const siteM = query.match(/site:([a-z0-9.-]+)/i);
     const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
     if (!terms.length) return { items: [] };
+    if (env.DB) { // D1 index (RESearchBot scale-up); tables may not exist before first crawl
+      const { results } = await env.DB.prepare(
+        `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, SUM(po.score) AS s
+         FROM postings po JOIN pages p ON p.id = po.page_id
+         WHERE po.term IN (${terms.map(() => "?").join(",")})
+         GROUP BY p.id ORDER BY s DESC LIMIT 10`).bind(...terms).all();
+      return { items: (results || [])
+        .filter((pg) => !siteM || pg.host.endsWith(siteM[1].toLowerCase()))
+        .map((pg) => ({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "",
+          source: "research-index", date: pg.at ? new Date(pg.at).toISOString() : "" })) };
+    }
+    const kv = env.POSTS_KV || null;
+    if (!kv) return { items: [] };
     const scores = new Map();
+    const add = (postings) => { for (const post of postings || []) scores.set(post.id, (scores.get(post.id) || 0) + (post.s || 1)); };
     await Promise.all(terms.map(async (t) => {
-      const raw = await kv.get("idx:" + t).catch(() => null);
-      if (!raw) return;
-      for (const post of JSON.parse(raw)) scores.set(post.id, (scores.get(post.id) || 0) + (post.s || 1));
+      const [shardRaw, legacyRaw] = await Promise.all([
+        kv.get("idxs:" + idxShard(t)).catch(() => null),
+        kv.get("idx:" + t).catch(() => null), // pre-shard index
+      ]);
+      if (shardRaw) add(JSON.parse(shardRaw)[t]);
+      if (legacyRaw) add(JSON.parse(legacyRaw));
     }));
     const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
     const items = [];
