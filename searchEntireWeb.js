@@ -346,6 +346,9 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  // LK local intent beats generic words: "lottery results" is not an exam,
+  // "gold price today" is not news (live: doenets.lk / news homepages won).
+  if (/lottery|ලොතරැයි|லாட்டரி|gold price|exchange rate|dollar rate|usd to lkr/.test(q)) return "";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -540,6 +543,15 @@ export const LK_OFFICIAL = [
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
     aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
+  { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official National Lotteries Board (NLB) Sri Lanka — Mahajana Sampatha, Govisetha, Mega Power and all NLB lottery results (nlb.lk).",
+    aliases: ["national lotteries board", "nlb lottery", "nlb results", "lottery results sri lanka", "lottery results", "lottery sri lanka", "mahajana sampatha", "ලොතරැයි ප්‍රතිඵල", "ලොතරැයි"] },
+  { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official Development Lotteries Board (DLB) Sri Lanka — Shanida, Lagna Wasi and all DLB lottery results (dlb.lk).",
+    aliases: ["development lotteries board", "dlb lottery", "dlb results"] },
+  { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
+    snippet: "Official Central Bank of Sri Lanka — daily exchange rates, USD to LKR and monetary policy (cbsl.gov.lk).",
+    aliases: ["central bank of sri lanka", "cbsl", "exchange rate sri lanka", "usd to lkr", "dollar rate sri lanka", "sri lanka rupee exchange rate"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -549,8 +561,15 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   const out = [];
   const mode = transportMode(q);
+  // Google matches meaning, not exact phrases: "electricity bill check
+  // sri lanka" must still find CEB (alias "electricity bill sri lanka") —
+  // live before, US EIA junk won. Multiword aliases match when every
+  // alias word is in the query, in any order, extra words allowed.
+  const qWords = new Set(q.split(/[^\p{L}\p{N}.]+/u).filter(Boolean));
+  const aliasHit = (a) => q === a || q.includes(a)
+    || (a.includes(" ") && a.split(" ").every((w) => qWords.has(w) || q.includes(w)));
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a))
+    if (e.aliases.some(aliasHit)
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
@@ -1757,7 +1776,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v10/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1780,7 +1799,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v19:lk:${query}`;
+  return `web_search:v20:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
