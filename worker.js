@@ -1518,7 +1518,8 @@ async function suggestFor(q) {
    Two backends, same code path:
    - D1 (env.DB, preferred): pages/postings/queue tables. Free tier ~100k rows
      written/day; a page costs ~32 rows (1 page + ~30 postings + queue churn),
-     so ~1,248 pages/day at 13 pages/run every 15 min is comfortably inside.
+     so ~2,400 pages/day at 25 pages/run every 15 min stays inside (terms/page
+     cut 30->20 and meta docs 40->10/run keep rows ~65k/day).
      The real ceiling is Workers free subrequests (50/invocation): ~25 page
      fetches + robots/sitemaps per run fits; more needs Workers Paid.
    - KV fallback (POSTS_KV): postings are sharded into 16 idxs:<n> keys and a
@@ -1528,7 +1529,7 @@ async function suggestFor(q) {
      to stay far under the ~1,000 KV writes/day shared with posts/messages:
      ~240 pages/day. Legacy idx:<term> keys are still read by search.
    There are not "a million robots": CRAWL_CONCURRENCY parallel fetchers
-   (default 8) inside one Worker invocation, per-host politeness preserved. */
+   (default 25) inside one Worker invocation, per-host politeness preserved. */
 const BOT_UA = "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)";
 const CRAWL_SEEDS = [
   // Government / public services
@@ -1814,7 +1815,7 @@ export async function ensureD1(env) {
   return true;
 }
 function pageRecord(env, { url, title, description, text, kind = "page", image = "", contentType = "", lang = "", published = "", structured = 0, etag = "", lastmod = "" }) {
-  const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "30", 10) || 30) : 10;
+  const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "20", 10) || 20) : 10;
   const terms = termWeights(title, description, text, limit);
   return { id: pageId(url), url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
     snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
@@ -2309,8 +2310,8 @@ export async function crawlStats(env) {
   return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
-    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "13", 10) || 13) * 96 : 240,
-    robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8),
+    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 96 : 240,
+    robots: Math.min(25, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
     filePages, imagePages, domains, stalePages,
@@ -2328,7 +2329,7 @@ export async function runCrawl(env, opts = {}) {
   // KV write budget: cron fires every 15 min, KV mode crawls every ~2h.
   if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
-  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "13" : "20"), 10) || 20;
+  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
   let queue = await loadQueue(env);
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
@@ -2364,7 +2365,7 @@ export async function runCrawl(env, opts = {}) {
     for (const [h, until] of Object.entries(saved)) if (until > Date.now()) hostPause.set(h, until); }
   const batch = selectBatch(queue, perRun, new Set(hostPause.keys()));
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
-  const concurrency = Math.min(16, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8));
+  const concurrency = Math.min(25, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25));
   const results = new Array(batch.length);
   const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map(), hostFailures = new Map();
   let newHostPauses = 0;
@@ -2415,9 +2416,9 @@ export async function runCrawl(env, opts = {}) {
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
-  // File/image metadata: files first, capped 40/run (D1 write budget).
+  // File/image metadata: files first, capped 10/run (D1 write budget at 25 pages/run).
   const metaDocs = results.flatMap((r) => r.metaDocs || [])
-    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 40);
+    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 10);
   const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
   const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
   // Link-graph authority (PageRank-lite): inlinks from this run's pages,

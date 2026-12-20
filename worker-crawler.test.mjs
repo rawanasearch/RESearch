@@ -144,7 +144,11 @@ await t("D1 index + search + queue priority + stats", async () => {
   await enqueueUrls(env, ["https://high.example/b"], 0, "submit");
   const stats = await crawlStats(env);
   assert.equal(stats.backend, "d1"); assert.equal(stats.pages, 1); assert.equal(stats.queueSize, 2);
-  assert.equal(stats.pagesPerDay, 1248); assert.equal(stats.robots, 8);
+  assert.equal(stats.pagesPerDay, 2400); assert.equal(stats.robots, 25);
+});
+await t("robots cap 25: env 50 clamps to 25, pages/day 2400", async () => {
+  const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV(), CRAWL_CONCURRENCY: "50", CRAWL_PAGES_PER_RUN: "25" });
+  assert.equal(stats.robots, 25); assert.equal(stats.pagesPerDay, 2400);
 });
 await t("parallel crawl: 8 hosts fetched concurrently", async () => {
   const db = fakeD1(), kv = fakeKV(); const env = { DB: db, POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "8", CRAWL_CONCURRENCY: "8" };
