@@ -664,6 +664,10 @@ t("followups are questions without duplication",()=>{
 });
 console.log("ai-overview6 "+n+" passed");
 
+const { siteHtml } = await import("./worker.js");
+t("site html proxy",()=>{const h=siteHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="frame-ancestors none"><title>Echem</title></head><body><a href="/classes">Classes</a></body></html>`,"https://echem.lk/","https://research.example");assert.ok(h.includes('<base href="https://echem.lk/">'));assert.ok(!/frame-ancestors/.test(h));assert.ok(h.includes("/site?url="));assert.ok(h.includes("Echem"))});
+console.log("site ok");
+
 // Media run 6: Images host diversity + Videos channel name + News thumb/source
 const { diversifyImages, channelFromSnippet, parseNewsRss: parseNewsRss6 } = await import("./searchEntireWeb.js");
 t("images diversify: one host cannot fill first screen, entity exempt",()=>{
