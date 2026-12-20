@@ -5551,15 +5551,22 @@ setTimeout(async()=>{
     if(it.p==="yt")return "https://www.youtube.com/embed/"+encodeURIComponent(it.id)+"?playsinline=1&rel=0"+(active?"&autoplay=1&mute=1":"");
     return "https://www.tiktok.com/embed/v2/"+encodeURIComponent(it.id);
   }
-  function ttSlide(it,i){
+  function ttSlide(it,i,start){
     const k=igKey(it),liked=igSet("rs_shorts_likes").has(k),saved=igSet("rs_shorts_saved").has(k);
     const cc=(ttComments()[k]||[]).length;
     let media="";
     if(it.p==="up"){
       const src=svMediaUrl(it);
+      /* Speed/mobile (web.dev lazy-load): only the active Short +-1 gets a real
+         src. Far slides keep data-tt-src + preload="none" so the whole feed does
+         not fetch metadata/first frames and compete with the playing video on
+         mobile data. ttSetActive promotes neighbours as you scroll. */
+      const ttNear=start==null?i<=1:Math.abs(i-start)<=1;
       media=it.kind==="image"
-        ?`<img class="tt-media contain" data-tt-media src="${esc(src)}" alt="Shared photo">`
-        :`<video class="tt-media" data-tt-media src="${esc(src)}" loop playsinline preload="metadata" ${window.TT_MUTED?"muted":""}></video>`;
+        ?`<img class="tt-media contain" data-tt-media src="${esc(src)}" alt="Shared photo" decoding="async" ${i===start?'fetchpriority="high"':'loading="lazy"'}>`
+        :ttNear
+          ?`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" src="${esc(src)}" loop playsinline preload="${i===start?"auto":"metadata"}" ${window.TT_MUTED?"muted":""}></video>`
+          :`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" loop playsinline preload="none" ${window.TT_MUTED?"muted":""}></video>`;
     }else{
       media=`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
     }
@@ -5594,6 +5601,9 @@ setTimeout(async()=>{
       const v=sl.querySelector("video[data-tt-media]"),f=sl.querySelector("iframe[data-tt-frame]");
       if(v){
         v.muted=!!window.TT_MUTED;
+        const ttNear=Math.abs(i-ttActive)<=1;
+        if(ttNear&&!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
+        v.preload=i===ttActive?"auto":ttNear?"metadata":"none";
         if(i===ttActive){const p=v.play();if(p&&p.catch)p.catch(()=>{});}
         else v.pause();
       }
@@ -5612,6 +5622,7 @@ setTimeout(async()=>{
   }
   function ttTogglePlay(sl){
     const v=sl&&sl.querySelector("video[data-tt-media]");if(!v)return;
+    if(!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
     const fl=sl.querySelector("[data-tt-flash]");
     if(v.paused){const p=v.play();if(p&&p.catch)p.catch(()=>{});if(fl)fl.textContent="▶";}
     else{v.pause();if(fl)fl.textContent="⏸";}
@@ -5662,7 +5673,7 @@ setTimeout(async()=>{
     let start=ttList.findIndex(x=>igKey(x)===window.TT_ACTIVE_KEY);
     if(start<0)start=Math.min(window.SV_I||0,Math.max(0,ttList.length-1));
     const following=window.TT_TAB==="following";
-    const slides=ttList.length?ttList.map(ttSlide).join("")
+    const slides=ttList.length?ttList.map((it,i)=>ttSlide(it,i,start)).join("")
       :`<div class="tt-empty"><div class="tt-big">🎬</div>
           <p>${following?"Following එකේ තවම shorts නැහැ.<br>Video එකක් ❤️ like හෝ 🔖 save කළාම මෙතන පෙනේ.":"තවම shorts නැහැ.<br>ඔයාගේ පළමු video එක upload කරන්න, නැත්නම් YouTube Shorts / TikTok link එකක් එකතු කරන්න."}</p>
           <button type="button" data-tt="upload">📤 Upload video</button>
