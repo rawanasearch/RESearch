@@ -1490,3 +1490,17 @@ t("lk13 biology+english teacher lk sites first, guards",()=>{
   assert.equal(lkTeacherResults("english past papers sri lanka").length,0);
 });
 console.log("lk13 "+n+" passed");
+
+// AI Overview run 12d: passage reference furniture + US-states geo.
+t("overview12d passage strips [n] furniture, geo gate covers US states",()=>{
+  const page=overviewPassage("[6][7] Ingredients and preparation Kiribath is typically prepared from four basic components: white short-grain rice, thick coconut milk [clarification needed], water and salt to taste.","kiribath ingredients");
+  assert.ok(!page.includes("[6]")&&!page.includes("clarification"), page);
+  assert.ok(page.includes("coconut milk"), page);
+  const src=overviewSources([
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. They may include a high fever, headache, vomiting, and a skin rash."},
+    {title:"Dengue | CDC",url:"https://cdc.gov/dengue/index.html",snippet:"Most dengue cases in the 49 continental US states occur in travelers, but local spread is possible. Use repellent and control mosquitoes to prevent dengue bites."},
+  ],6,"dengue");
+  const out=extractiveOverview(src,4,"dengue");
+  assert.ok(!out.includes("continental US"), out);
+});
+console.log("ai-overview12d "+n+" passed");
