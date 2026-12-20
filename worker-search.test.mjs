@@ -488,6 +488,32 @@ t("sinhala inflected headline matches stem, junk does not",()=>{
   assert.equal(rows.length,1);
 });
 console.log("media3 "+n+" passed");
+// media4: Google News publisher page + weather gate + freshness/clustering
+const { newsPublisherOf, newsFromPublisher, newsWeatherOk } = await import("./searchEntireWeb.js");
+t("publisher query matches source, not headline",()=>{
+  assert.equal(newsPublisherOf("ada derana news").name,"Ada Derana");
+  assert.equal(newsPublisherOf("ada derana news today").name,"Ada Derana");
+  assert.equal(newsPublisherOf("hiru news").name,"Hiru News");
+  assert.equal(newsPublisherOf("ada derana cricket news"),null);
+  assert.ok(newsFromPublisher({source:"Ada Derana",url:"https://adaderana.lk/news/1"},newsPublisherOf("ada derana news")));
+  assert.equal(newsFromPublisher({source:"Ada Derana Sinhala",url:"https://sinhala.adaderana.lk/x"},newsPublisherOf("ada derana news")),false);
+  assert.ok(newsFromPublisher({source:"",url:"https://www.hirunews.lk/1"},newsPublisherOf("hiru news")));
+});
+t("weather news must be about weather, not just the place",()=>{
+  assert.equal(newsWeatherOk({title:"Colombo stock market rises",snippet:"shares up"},"colombo weather"),false);
+  assert.ok(newsWeatherOk({title:"Heavy rain expected in Colombo",snippet:""},"colombo weather"));
+  assert.ok(newsWeatherOk({title:"Kandy, Sri Lanka",snippet:"monthly weather forecast for Kandy"},"kandy weather"));
+  assert.ok(newsWeatherOk({title:"Anything",snippet:""},"sri lanka cricket"));
+});
+t("news freshness floor + same-story clustering",()=>{
+  const now=Date.parse("2026-12-20T15:00:00Z");
+  const mk=(title,src,h)=>({title,url:"https://x.lk/"+src+title,source:src,date:new Date(now-h*36e5).toISOString()});
+  const r=rankNews([mk("Kandy weather today","A",1),mk("Rain in Kandy","B",2),mk("Old Asia Cup weather","C",24*1000)],now);
+  assert.equal(r.length,2);
+  const dup=rankNews([mk("Sri Lanka wins cricket match against India today","A",1),mk("Cricket team announced for tour","B",2),mk("Fuel prices revised from midnight","C",3),mk("Exam results released online now","D",4),mk("Sri Lanka wins cricket match against India","E",5),mk("Weather warning issued for coastal areas","F",6)],now);
+  assert.equal(dup[4].source,"F"); assert.equal(dup[5].source,"E");
+});
+console.log("media4 "+n+" passed");
 
 // Ranking: word-boundary relevance + LK transport route intent (robot 3)
 const { transportMode, termHit } = await import("./searchEntireWeb.js");
