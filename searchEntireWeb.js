@@ -38,10 +38,7 @@ function normalizeUrl(rawUrl) {
     u.hash = "";
     u.hostname = u.hostname.replace(/^www\./, ""); // www/non-www = same page (Google canonical)
     for (const k of [...u.searchParams.keys()])
-      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$|cbrd$|ucbcb$|feature$|si$|igshid$|_branch)/i.test(k)) u.searchParams.delete(k);
-    // Same channel, two URLs: youtube.com/@X/featured == youtube.com/@X
-    // (live: Sri Lanka Cricket channel listed twice, once ?cbrd=1&ucbcb=1).
-    if (/youtube\.com$/i.test(u.hostname)) u.pathname = u.pathname.replace(/\/(featured|videos|shorts|streams|playlists|community)\/?$/i, "/");
+      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
     return u.toString();
   } catch {
     return null;
@@ -349,10 +346,6 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
-  // "today" is freshness, not always news: "gold price sri lanka today"
-  // filled with news homepages live, "lottery results" hit exam sites.
-  if (/\b(gold price|exchange rate|dollar rate|lottery|powerball)\b|රත්තරන් මිල|ඩොලර්/.test(q)) return ""; // official LK source, not news/exam/shopping
-  if (/\bprice\b/.test(q) && !/\b(news|headlines)\b/.test(q)) return "shopping";
   // "gold price today" / "lottery results" / "dollar rate today" are
   // local utility lookups, not news (live: news homepages / doenets won).
   if (/lottery|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
@@ -618,12 +611,6 @@ export const LK_OFFICIAL = [
   { url: "https://seatreservation.railway.gov.lk/", title: "Sri Lanka Railways | Seat Reservation",
     snippet: "Official Sri Lanka Railways seat reservation — book train tickets online (seatreservation.railway.gov.lk).",
     aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
-  { url: "https://www.dialog.lk/", title: "Dialog Sri Lanka | Mobile, Data Packages & Broadband",
-    snippet: "Official Dialog Sri Lanka website — mobile data packages, broadband, TV and offers (dialog.lk).",
-    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog.lk", "ඩයලොග්"] },
-  { url: "https://www.sltmobitel.lk/", title: "SLT-MOBITEL Sri Lanka | Mobile & Data Packages",
-    snippet: "Official SLT-MOBITEL Sri Lanka website — mobile data packages, broadband and offers (sltmobitel.lk).",
-    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "slt mobitel", "mobitel.lk"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -722,22 +709,6 @@ export function curatedIntentResults(query, page = 1) {
     );
     if (/notes/.test(q)) out.push({ title: "A/L notes & classes | Idasara Academy", url: "https://academy.idasara.org/", snippet: "Sri Lanka A/L notes and classes — Idasara Academy.", source: "curated-lk", date: "" });
     return out;
-  }
-  // A named model + price is a product search, not a generic phone list:
-  // "samsung galaxy a55 price sri lanka" returned Wikipedia Galaxy
-  // M-series/Star/C7 live. LK shop search pages for that exact model.
-  const model = q.replace(/\b(price|prices|buy|online|best|cheap|under|over|rs|lkr|sri lanka|lk|in|the|for)\b/g, " ")
-    .replace(/\d{4,6}/g, " ").replace(/\s+/g, " ").trim();
-  if (intent === "shopping" && model
-      && /\b(samsung|galaxy|iphone|apple|redmi|xiaomi|oppo|vivo|realme|honor|infinix|tecno|nokia|pixel|oneplus|huawei)\b/.test(model)
-      && !/\b(phone|smartphone|mobile)\b/.test(model)) {
-    const capM = cap(model);
-    return [
-      { title: `${capM} price in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(model)}`, snippet: `Buy ${model} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
-      { title: `${capM} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka/mobile-phones?query=${encodeURIComponent(model)}`, snippet: `New and used ${model} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
-      { title: `${capM} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capM} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
-      { title: `${capM} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capM} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
-    ];
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,6}/) || [""])[0];
@@ -1148,15 +1119,6 @@ export function isRelevant(item, query, brandTerms = []) {
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
       && /(flipkart|walmart|t-mobile|bestbuy|target\.com|amazon\.com|ebay\.com|play\.google\.com|apps\.apple\.com)/.test(host)) return false;
-  // Foreign Daraz siblings are not Sri Lanka results ("daraz sri lanka"
-  // listed daraz.pk live); Google localises to the LK store.
-  if (/^daraz\.(pk|bd|np|mm)$/.test(host) && /sri lanka|\blk\b/.test(qn)) return false;
-  // Model tokens are the meaning of a product query: "galaxy a55" must not
-  // match Galaxy M-series/Star/C7 pages that share only brand words.
-  if (/\b(price|buy)\b/.test(qn)) {
-    const models = qn.split(" ").filter((t) => /^[a-z]+\d+[a-z]*$/.test(t) && t.length >= 3);
-    if (models.length && !models.some((m) => termHit(titleUrl, m))) return false;
-  }
   if (queryIntent(qn) === "exam") {
     // Exam junk: calendars, elections, year-in-review, raw image files.
     if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url || "")) return false;
@@ -1274,13 +1236,16 @@ export function parseNewsRss(xml, fallbackSource = "") {
     // <img> inside description/content:encoded (WordPress LK feeds).
     const thumb = ((b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]
       || (b.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<itunes:image[^>]+href=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<image>\s*<url>([\s\S]*?)<\/url>/i) || [])[1]
+      || (b.match(/<thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1]
       || (b.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i) || [])[1]
       || (b.match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || "")
-      .replace(/&amp;/g, "&").trim();
+      .replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
     out.push({ title, url, snippet,
-      source: pick(b, "News:Source") || fallbackSource,
+      source: pick(b, "News:Source") || pick(b, "source") || fallbackSource,
       age: pick(b, "pubDate"), date: pick(b, "pubDate"),
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
@@ -1507,6 +1472,43 @@ export function rankVideos(items, query = "", trusted = new Set()) {
     return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
   }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
 }
+/* Google Images grid mixes source sites: one host must not fill the first
+   screen (live: "sri lanka cricket" top 12 = srilankacricket.lk x8 +
+   cricbuzz x4; "colombo" top 12 = an Italian fabric shop x5). Max 2 per
+   host in the first 12, the rest deferred not dropped. Teacher/domain
+   entity queries keep their official site's images together, like Google
+   sitelinks; panel entities (Sri Lanka Cricket) still diversify. */
+export function diversifyImages(items, query = "") {
+  const ent = entityOfQuery(query);
+  if ((ent && !ent.panel) || items.length <= 4) return items;
+  const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "").toLowerCase();
+    return /(wikipedia|wikimedia)\.org$/.test(h) ? "wikimedia.org" : h; } catch { return ""; } };
+  const counts = new Map(), head = [], deferred = [], rest = [];
+  for (const x of items) {
+    if (head.length >= 12) { rest.push(x); continue; }
+    const h = hostOf(x), n = counts.get(h) || 0;
+    if (h && n >= 2) { deferred.push(x); continue; }
+    counts.set(h, n + 1); head.push(x);
+  }
+  return [...head, ...deferred, ...rest];
+}
+/* Google Videos shows the channel name, never just "YouTube". Bing web rows
+   for watch pages carry it in the snippet ("Sri Lanka Cricket · YouTube ·
+   Streamed 4h ago"); recover it instead of labelling every row YouTube. */
+export function channelFromSnippet(snippet = "", title = "") {
+  const sn = String(snippet || "").replace(/\s+/g, " ").trim();
+  const clean = (c) => String(c || "").replace(/^[\s·•|-]+|[\s·•|-]+$/g, "").trim();
+  const ok = (c) => c.length >= 2 && c.length <= 60 && !/^(youtube|watch|video|videos)$/i.test(c)
+    && !/https?:|www\.|\d+\s*(min|hour|day|week|month|year)s?\s+ago/i.test(c)
+    && c.toLowerCase() !== String(title || "").toLowerCase();
+  let m = sn.match(/^(.{2,60}?)\s*[·•|]\s*YouTube\b/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bYouTube\s*[·•|]\s*(.{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bby\s+([^·•|]{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  return "";
+}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons, wiki] = await Promise.allSettled([
@@ -1561,7 +1563,7 @@ export async function fetchImages(query) {
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
-  return out.filter((x) => {
+  return diversifyImages(out.filter((x) => {
     if (isJunkImageUrl(x.thumb) || isTinyOrIconImage(x, query)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
@@ -1573,7 +1575,7 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }).slice(0, 36).map((x) => {
+  }), query).slice(0, 36).map((x) => {
     // Source caption = the site the image lives on (Google Images style),
     // not our internal pipeline label ("page-image"/"commons").
     let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch {}
@@ -1608,13 +1610,16 @@ export async function fetchYouTubeVideos(query) {
   for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
     const id = youtubeIdOf(r.url); if (!id) continue;
     found.push({ title: String(r.title || "").replace(/\s*-\s*YouTube\s*$/i, ""), url: `https://www.youtube.com/watch?v=${id}`,
-      snippet: r.snippet || "YouTube", channel: "YouTube", source: "youtube", date: r.date || "",
+      snippet: r.snippet || "YouTube", channel: channelFromSnippet(r.snippet, r.title) || "YouTube", source: "youtube", date: r.date || "",
       thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
   }
   relevantOnly(found, query).forEach(push);
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
   if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
     .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
+  for (const v of out) if (!v.channel || v.channel === "YouTube") {
+    const ch = channelFromSnippet(v.snippet, v.title); if (ch) v.channel = ch;
+  }
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
@@ -1951,20 +1956,6 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
-  if (page === 1 && results.length < 5 && !(dom && !ent.panel)) {
-    // Thin-pool fan-out (Google query fan-out): core-topic YouTube +
-    // Wikipedia + verified LK recipe sites, relevance-gated in
-    // dedupeAndRank, so this adds depth, not junk (kiribath was n=1).
-    const topic = coreTopic(query);
-    const [yt, wikiCore] = await Promise.all([
-      fetchYouTubeSearch(topic).catch(() => []),
-      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
-    ]);
-    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
-      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
-    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
-    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
-  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1999,7 +1990,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v18/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v15/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2022,7 +2013,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v28:lk:${query}`;
+  return `web_search:v25:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
