@@ -1052,35 +1052,51 @@ function resetSettings(){
   if(!confirm("Search settings සියල්ල default වලට නැවත සකසන්නද? (Theme, bookmarks, history වෙනස් වෙන්නේ නැහැ)")) return;
   RS.set("rs_prefs",{});applyPrefs();openSettings();
 }
-/* Google-style suggestions: recent searches open under the search box when it is clicked */
+/* Google-style predictions on the results-page box too: recent searches,
+   then live predictions; empty box shows trending in Sri Lanka. Home box
+   keeps its own #ac dropdown, so this box serves q2 only (no doubles). */
 (function(){
   const box=document.createElement("div");box.id="sugBox";box.className="sug-box";box.hidden=true;
-  function items(term){const t=(term||"").trim().toLowerCase();return RS.get("rs_recent",[]).filter(x=>!t||x.q.toLowerCase().includes(t)).slice(0,8);}
-  let sugSeq=0;
-  function paintSug(recent,wiki){
-    const rows=[...recent.map(x=>({q:x.q,ic:"🕘"})),...wiki.filter(w=>!recent.some(r=>r.q.toLowerCase()===w.toLowerCase())).map(w=>({q:w,ic:"🔎"}))].slice(0,10);
+  function items(term){const t=(term||"").trim().toLowerCase();return RS.get("rs_recent",[]).filter(x=>!t||x.q.toLowerCase().includes(t)).slice(0,5);}
+  let sugSeq=0,trendCache=null;
+  function paintSug(recent,preds,term,isTrend){
+    const rows=[...recent.map(x=>({q:x.q,ic:"🕘"})),...preds.filter(w=>!recent.some(r=>r.q.toLowerCase()===w.toLowerCase())).map(w=>({q:w,ic:isTrend?"📈":"🔍"}))].slice(0,10);
     if(!rows.length){box.hidden=true;return;}
-    box.innerHTML=rows.map(r=>`<div class="sug-row" data-sq="${esc(r.q)}"><span class="sug-ic">${r.ic}</span><span class="sug-t">${esc(r.q)}</span></div>`).join("");
+    const head=isTrend?`<div class="sug-row" style="cursor:default;opacity:.7;font-size:13px"><span class="sug-ic">📈</span><span class="sug-t">Trending in Sri Lanka</span></div>`:"";
+    box.innerHTML=head+rows.map(r=>`<div class="sug-row" data-sq="${esc(r.q)}"><span class="sug-ic">${r.ic}</span><span class="sug-t">${typeof acHL==="function"?acHL(r.q,term||""):esc(r.q)}</span></div>`).join("");
     box.hidden=false;
   }
   function render(term){
     const t=(term||"").trim();
     const recent=items(t);
-    paintSug(recent,[]);
-    if(t.length<2)return;
+    if(!t&&trendCache){paintSug(recent,trendCache,"",true);return;}
+    paintSug(recent,[],t,false);
     const seq=++sugSeq;
     clearTimeout(render._t);
     render._t=setTimeout(async()=>{
+      const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
       try{
-        const r=await fetch(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(t)}&limit=6&namespace=0&format=json&origin=*`);
-        const d=await r.json();
-        if(seq!==sugSeq)return;
-        paintSug(recent,((d&&d[1])||[]).filter(x=>!sugBlocked(x)));
-      }catch(e){}
-    },250);
+        if(!wb)throw 0;
+        const d=await gj(`${wb}?type=suggest&q=${encodeURIComponent(t)}`);
+        if(seq!==sugSeq)return; // newer keystroke already asked
+        const sug=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x));
+        if(!t)trendCache=sug;
+        if(sug.length){paintSug(recent,sug,t,!t);return;}
+        throw 0;
+      }catch(e){
+        if(seq!==sugSeq||t.length<2)return;
+        try{
+          const lg=typeof detect==="function"?detect(t):"en";
+          const r=await fetch(`https://${lg}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(t)}&limit=6&namespace=0&format=json&origin=*`);
+          const d=await r.json();
+          if(seq!==sugSeq)return;
+          paintSug(recent,((d&&d[1])||[]).filter(x=>!sugBlocked(x)),t,false);
+        }catch(e2){}
+      }
+    },180);
   }
   function place(inp){const r=inp.getBoundingClientRect();box.style.left=r.left+"px";box.style.top=(r.bottom+6)+"px";box.style.width=r.width+"px";}
-  ["q","q2"].forEach(id=>{const inp=document.getElementById(id);if(!inp)return;
+  ["q2"].forEach(id=>{const inp=document.getElementById(id);if(!inp)return;
     inp.addEventListener("focus",()=>{place(inp);render(inp.value);});
     inp.addEventListener("input",()=>{place(inp);render(inp.value);});
     inp.addEventListener("blur",()=>setTimeout(()=>{box.hidden=true;},150));
