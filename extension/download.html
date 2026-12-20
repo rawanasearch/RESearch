@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JAVES Chrome extension download karanna</title>
+<style>
+  body{margin:0;background:#131314;color:#e3e3e3;font:16px/1.6 system-ui,sans-serif;
+    display:flex;justify-content:center;padding:32px 16px}
+  main{max-width:560px;width:100%}
+  h1{font-size:1.6rem;margin:0 0 8px}
+  .sub{color:#9aa0a6;margin:0 0 24px}
+  button{border:0;border-radius:999px;padding:14px 26px;font:700 16px system-ui,sans-serif;
+    color:#fff;background:linear-gradient(90deg,#4f46e5,#06b6d4);cursor:pointer}
+  button:disabled{opacity:.55;cursor:wait}
+  ol{padding-left:22px;color:#c4c7c5}
+  code{background:#232325;border-radius:6px;padding:2px 7px;font-size:.92em}
+  #status{min-height:1.6em;color:#a8dab5;font-weight:600}
+  a{color:#8ab4f8}
+</style>
+</head>
+<body>
+<main>
+  <h1>✨ JAVES Chrome extension</h1>
+  <p class="sub">Gemini in Chrome wage Ask JAVES side panel ekak Chrome ekata danna.
+     API key ona na. Computer eke Chrome walata witharai (phone ekata ba).</p>
+  <button id="dl" type="button">⬇️ javes-extension.zip download karanna</button>
+  <p id="status" role="status"></p>
+  <ol>
+    <li>Zip eka download karala <strong>unzip</strong> karanna.</li>
+    <li>Chrome eke <code>chrome://extensions</code> open karanna.</li>
+    <li>Uda dakune <strong>Developer mode</strong> on karanna.</li>
+    <li><strong>Load unpacked</strong> obala unzip karapu <code>javes-extension</code> folder eka thoranna.</li>
+    <li>Toolbar eke puzzle icon eken <strong>JAVES</strong> pin karaganna.
+        Dan ona page ekakadi ✨ icon eka obuwama side panel eka open wenawa
+        (shortcut: <code>Ctrl+Shift+J</code>).</li>
+  </ol>
+  <p>Wisthara: <a href="README.md">extension README eka</a> ·
+     <a href="../bot/">JAVES bot eka</a> · <a href="../">RESearch</a></p>
+</main>
+<script>
+"use strict";
+/* Zip eka browser ekema hadanawa (store method, compression na) —
+   repo eke binary zip ekak thiyanna ona na, files tika me folder ekenma gannawa. */
+var FILES = ["manifest.json", "background.js", "sidepanel.html",
+             "sidepanel.css", "sidepanel.js", "README.md"];
+
+var CRC_TABLE = null;
+function crc32(bytes) {
+  if (!CRC_TABLE) {
+    CRC_TABLE = [];
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      CRC_TABLE[n] = c >>> 0;
+    }
+  }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < bytes.length; i++) {
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function buildZip(entries) {
+  /* entries: [{name, data:Uint8Array}] -> Blob (application/zip) */
+  var enc = new TextEncoder();
+  var chunks = [], central = [], offset = 0;
+  entries.forEach(function (entry) {
+    var nameBytes = enc.encode(entry.name);
+    var crc = crc32(entry.data);
+    var local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); /* UTF-8 filename flag */
+    local.setUint16(8, 0, true);      /* store */
+    local.setUint32(14, crc, true);
+    local.setUint32(18, entry.data.length, true);
+    local.setUint32(22, entry.data.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    chunks.push(new Uint8Array(local.buffer), nameBytes, entry.data);
+
+    var cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true);
+    cen.setUint16(4, 20, true);
+    cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x0800, true);
+    cen.setUint16(10, 0, true);
+    cen.setUint32(16, crc, true);
+    cen.setUint32(20, entry.data.length, true);
+    cen.setUint32(24, entry.data.length, true);
+    cen.setUint16(28, nameBytes.length, true);
+    cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), nameBytes);
+    offset += 30 + nameBytes.length + entry.data.length;
+  });
+  var centralSize = central.reduce(function (a, c) { return a + c.length; }, 0);
+  var end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob(chunks.concat(central, [new Uint8Array(end.buffer)]),
+                  { type: "application/zip" });
+}
+
+function makeIcon(size) {
+  return new Promise(function (resolve) {
+    var canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    var ctx = canvas.getContext("2d");
+    var grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, "#4f46e5");
+    grad.addColorStop(1, "#06b6d4");
+    ctx.fillStyle = grad;
+    var r = size * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.arcTo(size, 0, size, size, r);
+    ctx.arcTo(size, size, 0, size, r);
+    ctx.arcTo(0, size, 0, 0, r);
+    ctx.arcTo(0, 0, size, 0, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 " + Math.round(size * 0.58) + "px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✨", size / 2, size / 2 + size * 0.03);
+    canvas.toBlob(function (blob) {
+      blob.arrayBuffer().then(function (buf) { resolve(new Uint8Array(buf)); });
+    }, "image/png");
+  });
+}
+
+document.getElementById("dl").addEventListener("click", function () {
+  var btn = this, status = document.getElementById("status");
+  btn.disabled = true;
+  status.textContent = "Zip eka hadanawa...";
+  var enc = new TextEncoder();
+  Promise.all(FILES.map(function (name) {
+    return fetch(name + "?v=1", { cache: "no-cache" }).then(function (res) {
+      if (!res.ok) throw new Error(name);
+      return res.text();
+    }).then(function (text) { return { name: name, text: text }; });
+  })).then(function (files) {
+    return Promise.all([16, 48, 128].map(makeIcon)).then(function (icons) {
+      var entries = files.map(function (f) {
+        var text = f.text;
+        if (f.name === "manifest.json") {
+          var manifest = JSON.parse(text);
+          manifest.icons = { "16": "icons/icon16.png", "48": "icons/icon48.png",
+                             "128": "icons/icon128.png" };
+          manifest.action = manifest.action || {};
+          manifest.action.default_icon = manifest.icons;
+          text = JSON.stringify(manifest, null, 2);
+        }
+        return { name: "javes-extension/" + f.name, data: enc.encode(text) };
+      });
+      [16, 48, 128].forEach(function (size, i) {
+        entries.push({ name: "javes-extension/icons/icon" + size + ".png", data: icons[i] });
+      });
+      var url = URL.createObjectURL(buildZip(entries));
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "javes-extension.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      status.textContent = "✅ Download una! Dan zip eka unzip karala, pahala steps tika karanna.";
+    });
+  }).catch(function () {
+    status.textContent = "⚠️ Zip eka hadanna bari una — internet eka check karala aye try karanna.";
+  }).then(function () { btn.disabled = false; });
+});
+</script>
+</body>
+</html>
