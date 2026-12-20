@@ -9257,10 +9257,10 @@ function rsBankAdd(b,pts,label){b.points+=pts;b.total+=pts;b.history.unshift({at
 let rsBankFollowers=null;
 async function rsBankFetchFollowers(){
   try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};const owner=u.id||u.uid||u.username||"";const base=(typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");
-  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;return;}
+  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();return;} /* RS_BANK_DESIGN4 */
   const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
   if(r.ok){const d=await r.json();rsBankFollowers=+d.count||0;}else if(rsBankFollowers===null)rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();
-  }catch(e){if(rsBankFollowers===null)rsBankFollowers=0;}
+  }catch(e){if(rsBankFollowers===null){rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();}}
 }
 
 function rsBankBase(){return (typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");}
@@ -9278,50 +9278,51 @@ function rsBankRender(){
   const claimable=[];for(let mm=1000;mm<=followers;mm+=1000){if(!b.claimedMilestones.includes(mm))claimable.push(mm);}
   const claimRs=claimable.length*1000;
   const card=b.card;
-  const claimedRs=b.claimedMilestones.reduce((a,m)=>a+m,0);
+  const claimedRs=b.claimedMilestones.length*1000;let claimNowRs=0;for(let mm=1000;mm<=followers;mm+=1000){if(!b.claimedMilestones.includes(mm))claimNowRs+=1000;}
   const uploadEarned=uploads*50,ptsLeft=Math.max(0,RS_BANK_MIN-b.points),folLeft=Math.max(0,nextMs-followers);
   const stat=(icon,label,val,sub)=>`<div style="border:1px solid var(--line,#3333);border-radius:14px;padding:12px;min-width:0"><div style="font-size:12px" class="mu">${icon} ${label}</div><div style="font-size:20px;font-weight:800;margin:3px 0;overflow-wrap:anywhere">${val}</div><div style="font-size:11px" class="mu">${sub}</div></div>`;
   const row=(icon,label,val)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line,#3333);font-size:13px"><span>${icon} ${label}</span><b style="text-align:right">${val}</b></div>`;
-  const hist=b.history.length?b.history.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#3333);font-size:14px"><span>${esc(h.label)}<br><span class="mu" style="font-size:12px">${new Date(h.at).toLocaleDateString()}</span></span><b style="color:${h.pts>=0?"#16a34a":"#dc2626"}">${h.pts>=0?"+":""}${h.pts}</b></div>`).join(""):`<p class="mu" style="font-size:13px">Thama earnings na. Daily check-in eken patan ganna.</p>`;
+  const hist=b.history.length?b.history.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#3333);font-size:14px"><span>${esc(h.label)}<br><span class="mu" style="font-size:12px">${new Date(h.at).toLocaleDateString()}</span></span><b style="color:${h.pts>=0?"#16a34a":"#dc2626"}">${h.pts>=0?"+":""}${(+h.pts||0).toLocaleString()}</b></div>`).join(""):`<p class="mu" style="font-size:13px">Thama earnings na. Daily check-in eken patan ganna.</p>`;
   const pays=b.payouts.length?b.payouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.method)} · ${new Date(p.at).toLocaleDateString()}</span><span><b>${(p.kind==="rs"||String(p.method||"").startsWith("Visa"))?"Rs. "+(+p.points||0).toLocaleString():(+p.points||0).toLocaleString()+" pts"}</b> · ${esc(p.status)}</span></div>`).join(""):"";
   const mbd=document.getElementById("mbd");if(!mbd)return;
   mbd.innerHTML=`
   <div style="background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;border-radius:16px;padding:18px;margin-bottom:14px">
     <div style="font-size:13px;opacity:.9">🏦 RESearch BANK Wallet ${user?"· @"+esc(user):"· Guest"}</div>
     <div style="font-size:34px;font-weight:800;margin:6px 0">${b.points.toLocaleString()} <span style="font-size:16px">points</span></div>
-    <div style="font-size:20px;font-weight:700">Rs. ${b.rupees.toLocaleString()} <span style="font-size:13px;font-weight:400">reward balance</span></div><div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending+" pts":""}</div>
-    <div style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
+    <div style="font-size:20px;font-weight:700">Rs. ${b.rupees.toLocaleString()} <span style="font-size:13px;font-weight:400">reward balance</span></div><div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending.toLocaleString()+" pts":""}</div>
+    <div role="progressbar" aria-label="Payout progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
     <div style="font-size:12px;margin-top:6px">Payout threshold: ${RS_BANK_MIN.toLocaleString()} points (${pct}%)${ptsLeft?" · thawa "+ptsLeft.toLocaleString()+" points ona":" · ✅ payout ready!"}</div>
   </div>
-  <h4 style="margin:4px 0 8px">🎬 Creator Earnings</h4>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px"><h4 style="margin:0">🎬 Creator Earnings</h4><span style="font-size:12px;font-weight:700;border:1px solid var(--line,#3333);border-radius:99px;padding:4px 10px">${rsBankLevel(b.total)}</span></div>
+  <div style="background:${(creatorDue||claimNowRs)?"#fef9c3":"var(--card,#8881)"};color:${(creatorDue||claimNowRs)?"#713f12":"inherit"};border:1px solid var(--line,#3333);border-radius:14px;padding:12px;margin-bottom:10px;font-size:14px">${(creatorDue||claimNowRs)?"💰 <b>Claim karanna thiyenne:</b> "+(creatorDue?creatorDue.toLocaleString()+" points":"")+(creatorDue&&claimNowRs?" · ":"")+(claimNowRs?"Rs. "+claimNowRs.toLocaleString():"")+" — pahala button eken claim karanna.":"🎯 <b>Next goal:</b> "+(folLeft?folLeft.toLocaleString()+" followers wadi unama +Rs. 1,000":"followers reward ready")+(ptsLeft?" · "+ptsLeft.toLocaleString()+" points payout ekata":" · payout ready ✅")}</div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    ${stat("👥","Followers",rsBankFollowers===null?"…":followers.toLocaleString(),"Next Rs. reward: "+nextMs.toLocaleString())}
+    ${stat("👥","Followers",rsBankFollowers===null?"…":followers.toLocaleString(),user?"Next +Rs. 1,000: "+nextMs.toLocaleString()+" followers":"Login unama followers penawa")}
     ${stat("🎬","Shorts uploads",uploads.toLocaleString(),"Upload ekakata +50 points")}
-    ${stat("⭐","Points",b.points.toLocaleString(),ptsLeft?ptsLeft.toLocaleString()+"k payout ekata":"Payout ready ✅")}
+    ${stat("⭐","Points",b.points.toLocaleString(),ptsLeft?ptsLeft.toLocaleString()+" points payout ekata":"Payout ready ✅")}
     ${stat("💵","Rs. balance","Rs. "+b.rupees.toLocaleString(),card?"Visa •••• "+esc(card.last4):"Visa card add karanna")}
   </div>
   <div style="border:1px solid var(--line,#3333);border-radius:14px;padding:6px 12px;margin-top:10px">
     ${row("📅","Daily check-in",claimed?"✅ Ada kala":"+"+RS_BANK_DAILY+" points ada")}
-    ${row("🎬","Creator bonus (uploads)",uploadEarned.toLocaleString()+" pts"+(creatorDue?" · claim "+creatorDue:" · claimed"))}
+    ${row("🎬","Creator bonus (uploads)",uploadEarned.toLocaleString()+" pts"+(creatorDue?" · claim "+creatorDue.toLocaleString():" · claimed"))}
     ${row("👥","Followers reward claimed","Rs. "+claimedRs.toLocaleString())}
-    ${row("🎯","Next milestone",nextMs.toLocaleString()+" followers = Rs. "+nextMs.toLocaleString()+(folLeft?" (thawa "+folLeft.toLocaleString()+")":""))}
+    ${row("🎯","Next milestone",nextMs.toLocaleString()+" followers = +Rs. 1,000"+(folLeft?" (thawa "+folLeft.toLocaleString()+")":""))}
   </div>
   <p class="mu" style="font-size:12px;margin:8px 2px 0">1️⃣ Shorts upload karanna &nbsp; 2️⃣ Followers wadi karaganna &nbsp; 3️⃣ Rs. 1,000 gane claim karala Visa ekata payout karanna</p>
   ${user?"":`<p class="mu" style="font-size:13px">⚠️ Login unoth oyage BANK points account ekata save wenawa. Dan points me phone eke witharai.</p>`}
   <h4 style="margin:12px 0 6px">💰 Earn karanna</h4>
   <div style="display:grid;gap:8px">
     <button type="button" class="btn ${claimed?"":"pri"}" data-bank-claim ${claimed?"disabled":""} style="min-height:48px">${claimed?"✅ Ada check-in kala":"📅 Daily check-in +"+RS_BANK_DAILY+" points"}</button>
-    <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue} points</button>
+    <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue.toLocaleString()} points</button>
     <p class="mu" style="font-size:13px;margin:0">Shorts upload ekakata +50 points. Views/likes walin earnings ena system eka ilaga step eke.</p>
   </div>
   <h4 style="margin:16px 0 6px">👥 Shorts Followers Reward</h4>
   <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border-radius:16px;padding:16px">
-    <div style="font-size:15px;font-weight:700">Followers 1,000k = Rs. 1,000k 🎉</div>
+    <div style="font-size:15px;font-weight:700">Followers 1,000 = +Rs. 1,000 🎉</div>
     <div id="bankFollowers" style="font-size:28px;font-weight:800;margin:6px 0">${rsBankFollowers===null?"…":followers.toLocaleString()} <span style="font-size:14px">followers</span></div>
-    <div style="background:#ffffff33;border-radius:99px;height:10px;overflow:hidden"><div style="background:#facc15;height:100%;width:${msPct}%"></div></div>
-    <div style="font-size:12px;margin-top:6px">Next reward: ${nextMs.toLocaleString()} followers (${msPct}%) · thawa ${Math.max(0,nextMs-followers).toLocaleString()}k ona</div>
+    <div role="progressbar" aria-label="Followers reward progress" aria-valuenow="${msPct}" aria-valuemin="0" aria-valuemax="100" style="background:#ffffff33;border-radius:99px;height:10px;overflow:hidden"><div style="background:#facc15;height:100%;width:${msPct}%"></div></div>
+    <div style="font-size:12px;margin-top:6px">Next reward: ${nextMs.toLocaleString()} followers (${msPct}%) · thawa ${Math.max(0,nextMs-followers).toLocaleString()} ona</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin-top:12px">${milestones.map(m=>{const st=b.claimedMilestones.includes(m)?"claimed":followers>=m?"ready":"locked";return `<div style="background:${st==="ready"?"#facc15":st==="claimed"?"#22c55e":"#ffffff22"};color:${st==="locked"?"#fff":"#111827"};border-radius:12px;padding:9px 6px;text-align:center"><div style="font-size:16px">${st==="claimed"?"✅":st==="ready"?"🎁":"🔒"}</div><div style="font-size:12px;font-weight:700">${m.toLocaleString()}</div><div style="font-size:11px">followers</div><div style="font-size:12px;font-weight:800">+Rs. 1,000</div><div style="font-size:10px">${st}</div></div>`;}).join("")}</div>
-    ${claimable.length?`<button type="button" class="btn pri" data-bank-milestone-all style="min-height:48px;width:100%;margin-top:10px">🎁 Claim Rs. ${claimRs.toLocaleString()} (${claimable.length} × 1,000 followers)</button>`:`<p style="font-size:12px;margin:10px 0 0;opacity:.9">Shorts videos dala followers wadi karaganna. 1,000k unama methanin Rs. 1,000 claim karanna puluwan.</p>`}
+    ${claimable.length?`<button type="button" class="btn pri" data-bank-milestone-all style="min-height:48px;width:100%;margin-top:10px">🎁 Claim Rs. ${claimRs.toLocaleString()} (${claimable.length} × 1,000 followers)</button>`:`<p style="font-size:12px;margin:10px 0 0;opacity:.9">Shorts videos dala followers wadi karaganna. 1,000 unama methanin Rs. 1,000 claim karanna puluwan.</p>`}
   </div>
   <h4 style="margin:16px 0 6px">💳 Visa / Bank Card</h4>
   ${card?`<div style="background:linear-gradient(135deg,#111827,#374151);color:#fff;border-radius:16px;padding:16px"><div style="font-size:13px;opacity:.85">${esc(card.bank||"Bank")} · VISA</div><div style="font-size:22px;letter-spacing:2px;margin:10px 0">•••• •••• •••• ${esc(card.last4)}</div><div style="font-size:13px">${esc(card.name)}${card.exp?" · "+esc(card.exp):""}</div></div>
@@ -9349,7 +9350,7 @@ function rsBankRender(){
     <button type="button" class="btn pri" data-bank-payout ${b.points>=RS_BANK_MIN?"":"disabled"} style="min-height:48px">Request payout</button>
     <button type="button" class="btn pri" data-bank-rupee-payout ${b.rupees>=1000&&b.bankAcct?"":"disabled"} style="min-height:48px">🏦 Bank account ekata Rs. ${b.rupees.toLocaleString()} payout request</button>
   </div>
-  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+"k unama payout request karanna puluwan."} Rs. 1,000 reward balance ekai bank account ekai thiyanawanam payout request karanna puluwan. Admin ta notify wela, bank app eken athin gewanawa.</p>
+  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+" unama payout request karanna puluwan."} Rs. 1,000 reward balance ekai bank account ekai thiyanawanam payout request karanna puluwan. Admin ta notify wela, bank app eken athin gewanawa.</p>
   <div id="bankMsg" role="status" style="font-size:13px;min-height:18px"></div>
   ${pays?`<h4 style="margin:12px 0 4px">Payout requests</h4>${pays}`:""}
   ${b.serverPayouts&&b.serverPayouts.length?`<h4 style="margin:12px 0 4px">🏦 Bank payout requests</h4>`+b.serverPayouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.bank)} ${esc(p.accountMasked)} · ${new Date(p.at).toLocaleDateString()}</span><span><b>Rs. ${(+p.amount).toLocaleString()}</b> · ${p.status==="Paid"?"✅ Paid":"⏳ Pending"}</span></div>`).join(""):""}
