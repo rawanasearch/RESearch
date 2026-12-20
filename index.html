@@ -2018,7 +2018,9 @@ function renderWebPage(box){
       <a href="${esc(ent.officialUrl||("https://"+ent.dom+"/"))}" target="_blank" rel="noopener">🌐 ${esc(ent.dom)}</a>
       ${ent.channel?`<a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">▶️ YouTube</a>`:""}
       ${social.slice(0,4).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title||x.url)}</a>`).join("")}
-    </div></div>`:"";
+    </div>
+    ${(ent.peopleAlsoSearchFor||[]).length?`<div style="margin-top:12px"><div class="mu" style="font-size:13px;font-weight:600;margin-bottom:6px">People also search for</div><div style="display:flex;flex-wrap:wrap;gap:8px">${ent.peopleAlsoSearchFor.slice(0,6).map(x=>`<button type="button" class="paa-q" data-sq="${esc(x)}" style="padding:7px 13px;min-height:38px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-size:13px;cursor:pointer">${esc(x)}</button>`).join("")}</div></div>`:""}
+    </div>`:"";
   box.innerHTML=stats+panel
     +(official?rcard(official.title||official.url,official.url,esc(official.snippet||""),null,official):"")
     +pages.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
