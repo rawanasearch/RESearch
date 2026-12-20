@@ -7684,3 +7684,106 @@ td,th{overflow-wrap:anywhere}
     }
   });
 })();
+
+/* ===== v162: Google-style "People also ask" (SERP feature) =====
+   Google shows an expandable related-questions group mid-SERP; expanding a
+   question shows an extracted answer passage with its source link, and more
+   questions appear as you use it. RESearch version: questions are built from
+   the query topic, each answer is the best-matching result snippet (quoted,
+   never invented) with its source, and only questions with a genuinely
+   on-topic snippet are shown — no snippet match, no block. Entity/site
+   SERPs already carry their own blocks, so this is for informational
+   queries. "Search this question" reuses the existing .paa-q handler. */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rs-paa{border:1px solid var(--bd);border-radius:16px;padding:6px 18px 12px;margin:14px 0;background:var(--card)}
+  .rs-paa h3{margin:12px 0 6px;font-size:18px}
+  .rs-paa details{border-top:1px solid var(--bd);padding:4px 0}
+  .rs-paa summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 2px;font-size:16px;min-height:44px}
+  .rs-paa summary::-webkit-details-marker{display:none}
+  .rs-paa summary::after{content:"⌄";color:var(--mu);font-size:20px;line-height:1}
+  .rs-paa details[open] summary::after{content:"⌃"}
+  .rs-paa .rs-paa-a{margin:2px 2px 12px;font-size:15px;line-height:1.6}
+  .rs-paa .rs-paa-src{font-size:13px;color:var(--mu);margin:8px 0}
+  .rs-paa .rs-paa-src a{color:var(--ac);text-decoration:none}
+  .rs-paa .paa-q{border:1px solid var(--bd);background:transparent;color:var(--ac);border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer;min-height:40px}
+  .rs-paa-more{width:100%;border:0;border-top:1px solid var(--bd);background:transparent;color:var(--ac);padding:13px;font-size:15px;cursor:pointer;min-height:44px}`;
+  document.head.appendChild(css);
+  /*RS_PAA_BUILD_START*/
+  function rsPaaBuild(q,results){
+    const raw=String(q||"").trim().replace(/\?+$/,"");
+    if(raw.length<3||!Array.isArray(results)||results.length<3)return [];
+    const topic=raw.replace(/^(what|how|why|when|where|who|which|can|could|is|are|do|does|explain|define|describe)\b\s*(is|are|was|were|do|does|did|to|the|a|an)?\s+/i,"").trim()||raw;
+    const stop=new Set(["what","how","why","when","where","which","with","from","that","this","about","sri","lanka","the","and","for","are","does","work","works","important","examples","example"]);
+    const terms=[...new Set(topic.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!stop.has(w)))];
+    if(!terms.length||topic.split(/\s+/).length>5)return [];
+    if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
+    const T=topic.charAt(0).toUpperCase()+topic.slice(1);
+    const templates=[
+      {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
+      {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
+      {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
+      {q:`What happens during ${topic}?`,kw:["during","converted","produces","produce","released","process"]},
+      {q:`How does ${topic} work?`,kw:["process","works","steps","through","during"]},
+      {q:`What are examples of ${topic}?`,kw:["example","examples","such as","including","types"]},
+      {q:`${T} in Sri Lanka`,kw:["sri lanka","lankan","colombo"]},
+      {q:`How to learn ${topic}?`,kw:["learn","guide","tutorial","lessons","classes","course","unit","study"]},
+      {q:`What are the types of ${topic}?`,kw:["types","kinds","categories","forms"]},
+      {q:`${T} past papers and answers`,kw:["past paper","past papers","marking scheme","answers","exam"]},
+    ];
+    const usedUrl=new Set();const usedAns=new Set();const out=[];
+    for(const t of templates){
+      if(t.q.toLowerCase()===raw.toLowerCase()+"?")continue;
+      if(t.q.endsWith("in Sri Lanka")&&/sri lanka/i.test(topic))continue;
+      let best=null,bestScore=0;
+      for(const r of results){
+        const snip=String(r.snippet||"").trim();
+        if(snip.length<60||!r.url||usedUrl.has(r.url))continue;
+        const hay=(String(r.title||"")+" "+snip).toLowerCase();
+        const termHits=terms.filter(w=>snip.toLowerCase().includes(w)).length;
+        if(!termHits||usedAns.has(snip.slice(0,80).toLowerCase()))continue;
+        const kwHits=t.kw.filter(w=>hay.includes(w)).length;
+        if(!kwHits)continue;
+        const score=termHits*3+kwHits*2+(snip.length<=320?1:0);
+        if(score>bestScore){bestScore=score;best=r;}
+      }
+      /* Every question needs a topic match in the snippet plus a keyword
+         signal, so the quoted answer actually addresses the question. */
+      if(best&&bestScore>=5){
+        usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
+        out.push({question:t.q,answer:String(best.snippet).trim().slice(0,420),title:best.title||best.url,url:best.url});
+      }
+    }
+    return out.length>=2?out.slice(0,8):[];
+  }
+  /*RS_PAA_BUILD_END*/
+  if(typeof window!=="undefined")window.RS_PAA_BUILD=rsPaaBuild;
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb)return;
+    const q=(typeof Q==="string"&&Q)||"";
+    const old=wb.querySelector(".rs-paa");
+    if(old&&old.dataset.q!==q)old.remove();
+    if(wb.querySelector(".rs-paa")||window.WEB_ENTITY)return;
+    const cards=[...wb.querySelectorAll(":scope > .rc")];
+    if(cards.length<3||typeof WEB_RS==="undefined"||!WEB_RS.length)return;
+    const items=rsPaaBuild(q,WEB_RS);
+    if(!items.length)return;
+    const box=document.createElement("section");box.className="rs-paa";box.dataset.q=q;
+    box.setAttribute("aria-label","People also ask");
+    const itemHtml=(x,hidden)=>`<details${hidden?' class="rs-paa-extra" hidden':""}><summary>${esc(x.question)}</summary>`
+      +`<div class="rs-paa-a">${esc(x.answer)}`
+      +`<div class="rs-paa-src">Source: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></div>`
+      +`<button type="button" class="paa-q" data-sq="${esc(x.question)}">Search this question</button></div></details>`;
+    box.innerHTML=`<h3>People also ask</h3>`
+      +items.slice(0,4).map(x=>itemHtml(x,false)).join("")
+      +items.slice(4).map(x=>itemHtml(x,true)).join("")
+      +(items.length>4?`<button type="button" class="rs-paa-more">Show more questions ⌄</button>`:"");
+    const more=box.querySelector(".rs-paa-more");
+    if(more)more.addEventListener("click",()=>{
+      box.querySelectorAll(".rs-paa-extra").forEach(el=>el.hidden=false);
+      more.remove();
+    });
+    cards[2].insertAdjacentElement("afterend",box);
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+})();
