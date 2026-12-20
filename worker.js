@@ -1441,15 +1441,20 @@ export function suggestLang(q) {
   return "en";
 }
 const SINGLISH_WORDS = new Set(["eka","eke","ekak","mata","ona","balanna","kohomada","ada","heta","meka","ewa","karanna","karanne","ganna","yanna","enna","kiyanna","hadanna","mokakda","kauda","koheda","kochchara","ganne","thiyana","thiyena","hoyanna","ahanna","liyanna","kiyawanna","sindu","katha","puwath","hondai","neda","nathnam","balanna","denna","wenne","wenna","thiyanawa","innawa","giya","awa","kiwwa","karala","balala","ahala"]);
+const SUGGEST_VARIANTS = { balana: "balanna", balane: "balanna", balann: "balanna", puvath: "puwath", kohomd: "kohomada", mokkd: "mokakda", karane: "karanne", epadi: "eppadi", sethigal: "seithigal", seithikal: "seithigal", parpathu: "parppathu", vilayatu: "vilayattu", inru: "indru" };
+export function suggestVariantFix(q) {
+  return String(q || "").trim().toLowerCase().replace(/\s+/g, " ")
+    .split(" ").map((tok) => SUGGEST_VARIANTS[tok] || tok).join(" ");
+}
 export function isSinglish(q) {
-  return String(q || "").toLowerCase().split(/[^a-z]+/).some((w) => SINGLISH_WORDS.has(w));
+  return suggestVariantFix(q).split(/[^a-z]+/).some((w) => SINGLISH_WORDS.has(w));
 }
 export function singlishCore(q) {
   const drop = new Set(["balanna","eka","eke","ekak","mata","ona","kohomada","karanna","kiyanna"]);
   return String(q || "").toLowerCase().trim().split(/\s+/).filter((w) => !drop.has(w)).join(" ");
 }
 export function singlishSuggestions(q) {
-  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const query = suggestVariantFix(q);
   if (!query || !isSinglish(query)) return [];
   if (["eka","eke","ekak"].includes(query))
     return ["ada news eka","cricket score eka","a level results eka balanna","gold price eka sri lanka","colombo weather eka"];
@@ -1475,14 +1480,14 @@ export function singlishSuggestions(q) {
    completions (Thinakaran/Virakesari/Tamilwin/doenets) + LK ranking bonus. */
 const TANGLISH_WORDS = new Set(["indru","inru","seithigal","seithi","seithikal","eppadi","eppo","enga","enna","yaar","vendum","vendam","parppathu","paarunga","sollunga","theriyum","ippo","ippodhu","naalai","netru","nethu","paadal","vilayattu","mazhai","ilankai","thamil","thamizh","seivathu","seiya","poga","varum","irukku","illai","aagum","mudiyum","kidaikkum","vaangalam","saapidu","veedu","oor","payanam"]);
 export function isTanglish(q) {
-  return String(q || "").toLowerCase().split(/[^a-z]+/).some((w) => TANGLISH_WORDS.has(w));
+  return suggestVariantFix(q).split(/[^a-z]+/).some((w) => TANGLISH_WORDS.has(w));
 }
 export function tanglishCore(q) {
   const drop = new Set(["eppadi","parppathu","paarunga","sollunga","vendum","enna"]);
   return String(q || "").toLowerCase().trim().split(/\s+/).filter((w) => !drop.has(w)).join(" ");
 }
 export function tanglishSuggestions(q) {
-  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const query = suggestVariantFix(q);
   if (!query || !isTanglish(query)) return [];
   if (query === "eppadi")
     return ["o/l results eppadi parppathu","a/l results eppadi parppathu","indru seithigal eppadi paarppathu","online eppadi seivathu sri lanka"];
@@ -1508,6 +1513,21 @@ export function lkExamSuggestions(q) {
   if (!m) return [];
   const base = m[1] + " results";
   return [base + " sri lanka", base + " doenets.lk", base + " online sri lanka", base + " release date sri lanka"];
+}
+const WORD_COMPLETIONS = [["cric", "cricket"], ["weath", "weather"], ["resul", "results"], ["schol", "scholarship"], ["phys", "physics"], ["chem", "chemistry"], ["biol", "biology"], ["tuition", "tuition"], ["univer", "university"], ["sinhal", "sinhala"], ["colomb", "colombo"], ["exam", "exam"], ["gold", "gold"], ["news", "news"]];
+export function wordCompletionSuggestions(q) {
+  const query = suggestVariantFix(q);
+  const toks = query.split(" ");
+  const last = toks[toks.length - 1] || "";
+  if (last.length < 3) return [];
+  const hit = WORD_COMPLETIONS.find(([pre, full]) => last !== full && full.startsWith(last) && last.length >= Math.min(4, pre.length));
+  if (!hit) return [];
+  const done = [...toks.slice(0, -1), hit[1]].join(" ");
+  const out = [done];
+  if (hit[1] === "cricket") out.push(done + " live score", done + " live");
+  if (hit[1] === "results" || hit[1] === "weather" || hit[1] === "scholarship") out.push(done + " sri lanka");
+  if (hit[1] === "physics" || hit[1] === "chemistry" || hit[1] === "biology") out.push(done + " classes sri lanka");
+  return out;
 }
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
@@ -1549,7 +1569,8 @@ export function rankSuggestions(q, lists) {
       }
       // Teacher/domain token: "rwphysics" -> "physics" drops the typed
       // prefix; "rw physical therapy" is a US clinic chain, not RW Physics.
-      if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 2.0;
+      if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 3.5;
+      if (query && !query.includes(" ") && t.replace(/[^a-z0-9]/g, "").startsWith(query)) s += 2.0; // keeps whole typed token (rwphysics.com, rw physics)
       if (/\b(physical therapy|physiotherapy|physiotherapist)\b/.test(t) && !/therap|physio/.test(query)) s -= 1.5;
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
@@ -1566,7 +1587,7 @@ export function rankSuggestions(q, lists) {
    and LK rows rise first; nothing is dropped, order only. */
 export function rankTrending(list) {
   const lk = /sri lanka|colombo|kandy|galle|jaffna|\.lk\b|derana|hiru|doenets|lkr|rupee|a\/l|o\/l|sl w|sl vs|sinhala|tamilwin|virakesari|thinakaran/;
-  const foreign = /arsenal|man utd|manchester|liverpool|chelsea|al-nassr|al hilal|bigg boss|premier league|la liga|nba|nfl|real madrid|barcelona/;
+  const foreign = /arsenal|man utd|manchester|liverpool|chelsea|al-nassr|al hilal|bigg boss|premier league|la liga|nba|nfl|real madrid|barcelona|avengers|marvel|doomsday/;
   return (list || []).map((t, i) => {
     const s = String(t || "").toLowerCase();
     let score = -i * 0.01; // keep feed order within a band
@@ -1600,7 +1621,7 @@ async function trendingFor() {
     : ["sri lanka cricket", "sri lanka news today", "weather colombo", "gold price sri lanka", "usd to lkr", "al results sri lanka"];
 }
 async function suggestFor(q) {
-  q = String(q || "").trim();
+  q = suggestVariantFix(q);
   if (!q) return trendingFor();
   const grab = (url) => fetchT(url, { headers: { "User-Agent": UA } }, 2500)
     .then(async (r) => { if (!r.ok) return []; const d = await r.json(); return d?.[1] || []; }).catch(() => []);
@@ -1629,7 +1650,7 @@ async function suggestFor(q) {
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
+  const lists = [[...wordCompletionSuggestions(q), ...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);

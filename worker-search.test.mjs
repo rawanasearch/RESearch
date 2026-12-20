@@ -343,7 +343,7 @@ t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
 console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions, suggestVariantFix, wordCompletionSuggestions, tanglishSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -390,6 +390,24 @@ t("suggest run8: newsday junk out, LK exam first, teacher prefix kept",()=>{
   assert.ok(rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|"));
   const bp=rankSuggestions("best phone",[[],["best phone plans","best phones 2026","best phone in sri lanka"],[]]);
   assert.equal(bp[bp.length-1],"best phone plans", bp.join("|"));
+});
+t("suggest run9: Singlish variants, word completion, exact token",()=>{
+  assert.equal(suggestVariantFix("a level results balana"),"a level results balanna");
+  assert.equal(suggestVariantFix("ada puvath"),"ada puwath");
+  assert.ok(isSinglish("a level results balana"));
+  const bal=singlishSuggestions("a level results balana");
+  assert.ok(bal.some(x=>x.includes("balanna")), bal.join("|"));
+  assert.ok(!bal.some(x=>/\bbalana\b/.test(x)), bal.join("|"));
+  assert.ok(tanglishSuggestions("indru sethigal").some(x=>x.includes("seithigal")));
+  assert.deepEqual(wordCompletionSuggestions("sri lanka cric")[0],"sri lanka cricket");
+  assert.ok(wordCompletionSuggestions("sri lanka cric").includes("sri lanka cricket live score"));
+  assert.deepEqual(wordCompletionSuggestions("cricket"),[]);
+  assert.deepEqual(wordCompletionSuggestions("best phone"),[]);
+  const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rwphysics.com login","rw physics classes","roshan wickramaarachchi physics classes"],[]]);
+  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
+  assert.ok(rw.indexOf("rwphysics.com login")<rw.indexOf("physics"), rw.join("|"));
+  const tr=rankTrending(["avengers doomsday movie","sri lanka icc odi ranking","දිවයින"]);
+  assert.equal(tr[tr.length-1],"avengers doomsday movie", tr.join("|"));
 });
 console.log("autocomplete "+n+" passed");
 
