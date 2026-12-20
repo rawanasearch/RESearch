@@ -391,6 +391,23 @@ t("suggest language follows the script typed (si/ta/en)",()=>{
 });
 console.log("autocomplete-lang "+n+" passed");
 
+// Ranking/relevance: intent words are not topic terms (2026-12-20 robot 3)
+t("how-to junk matching only intent words dropped",()=>{
+  assert.equal(isRelevant({title:"How to Make Anything - Popular Mechanics",url:"https://popularmechanics.com/how-to-make-anything-diy/",snippet:"how to make diy projects"},"how to make kiribath"),false);
+  assert.ok(isRelevant({title:"Kiribath Recipe | Sri Lankan Milk Rice",url:"https://example.lk/kiribath-recipe",snippet:"ingredients and steps"},"how to make kiribath"));
+  assert.ok(isRelevant({title:"Pol sambol",url:"https://en.wikipedia.org/wiki/Pol_sambol",snippet:"coconut relish"},"how to make pol sambol"));
+  const v=queryVariants("how to make kiribath",1);
+  assert.ok(v.some(x=>x==="kiribath recipe"), v.join("|"));
+  assert.ok(v.some(x=>x.includes("sri lanka")));
+  assert.ok(queryVariants("how to reset router",1).some(x=>x==="reset router guide"));
+  const r=rankResults([
+    {title:"How to Make Anything",url:"https://popularmechanics.com/x",snippet:"how to make"},
+    {title:"Kiribath recipe",url:"https://example.com/kiribath",snippet:"kiribath ingredients"},
+  ],"how to make kiribath");
+  assert.equal(r[0].url,"https://example.com/kiribath");
+});
+console.log("howto-ranking "+n+" passed");
+
 t("sinhala/tamil exam + official intent (LK language)",()=>{
   assert.equal(queryIntent("අපොස උසස් පෙළ ප්‍රතිඵල"),"exam");
   assert.equal(queryIntent("உயர்தர பௌதிகவியல் கடந்த வினாத்தாள்"),"exam");
@@ -399,8 +416,7 @@ t("sinhala/tamil exam + official intent (LK language)",()=>{
   assert.ok(si[0].url.includes("doenets.lk") && si[0].title.includes("A/L results"));
   const ta=curatedIntentResults("சாதாரண தர பரீட்சை முடிவுகள்");
   assert.ok(ta[0].url.includes("doenets.lk") && ta[0].title.includes("O/L results"));
-  const phys=curatedIntentResults("උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර");
-  assert.ok(phys.some(x=>x.url.includes("rwphysics.com")));
+  assert.ok(curatedIntentResults("උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර").some(x=>x.url.includes("rwphysics.com")));
   assert.ok(lkOfficialResults("දුම්රිය කාලසටහන")[0].url.includes("railway.gov.lk"));
   assert.ok(lkOfficialResults("කාලගුණය")[0].url.includes("meteo.gov.lk"));
   assert.ok(queryVariants("උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර").some(v=>v.includes("a level physics past papers")));
