@@ -67,15 +67,6 @@ t("teacher entity detected",()=>{
   assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
   assert.equal(entityOfQuery("sri lanka cricket"),null);
   assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
-  // Knowledge-panel name variants: spaced/squashed brand, surname, name+subject
-  assert.equal(entityOfQuery("RW Physics").dom,"rwphysics.com");
-  assert.equal(entityOfQuery("rw physics classes").dom,"rwphysics.com");
-  assert.equal(entityOfQuery("e chem").dom,"echem.lk");
-  assert.equal(entityOfQuery("wickramaarachchi").dom,"rwphysics.com");
-  assert.equal(entityOfQuery("dasanayake chemistry").dom,"echem.lk");
-  assert.equal(entityOfQuery("roshan physics").dom,"rwphysics.com");
-  assert.equal(entityOfQuery("physics classes"),null);
-  assert.equal(entityOfQuery("chemistry past papers"),null);
 });
 t("teacher relevance strict, movie junk dropped",()=>{
   const q="echem lk amila dasanayake";
@@ -270,3 +261,18 @@ t("wikipedia fetch capped per language", () => {
   assert.ok(src.includes("topHosts.size <= 3"));
 });
 console.log("wiki-cap " + n + " passed");
+
+// v166: crawling/indexing — web results are pages, not image files
+const { isImageFileUrl } = await import("./searchEntireWeb.js");
+t("image files are not web results",()=>{
+  assert.equal(isImageFileUrl("https://echem.lk/images/logo.png"),true);
+  assert.equal(isImageFileUrl("https://echem.lk/2026_revision/"),false);
+  assert.equal(isRelevant({title:"Echem.lk Amila Dasanayake",url:"https://echem.lk/images/logo.png",snippet:"",kind:"image",source:"research-index"},"amila dasanayake"),false);
+  assert.equal(isRelevant({title:"Chemistry Highest Results",url:"https://echem.lk/images/banner-text.png",snippet:""},"sri lanka exam results"),false);
+  assert.ok(isRelevant({title:"Physics past paper 2024 pdf",url:"https://pastpaper.lk/physics-2024.pdf",snippet:"physics past papers"},"physics past papers sri lanka"));
+});
+t("dictionary junk dropped for exam query",()=>{
+  assert.equal(isRelevant({title:"When to Use Past vs Passed",url:"https://grammarly.com/blog/commonly-confused-words/past-passed/",snippet:"past papers"},"past papers sri lanka"),false);
+  assert.equal(isRelevant({title:"past noun definition",url:"https://oxfordlearnersdictionaries.com/definition/english/past_2",snippet:"past papers"},"past papers sri lanka"),false);
+});
+console.log("v166 "+n+" passed");

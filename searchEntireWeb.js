@@ -134,22 +134,9 @@ export function entityOfQuery(query) {
     return { dom, person: reg?.person || [], subject: reg?.subject || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
-  /* Google's knowledge panel triggers on the entity's NAME, not only its
-     domain: "RW Physics" (spaced brand), "e chem", "rw physics classes",
-     or a distinctive surname alone must resolve to the same entity as
-     rwphysics.com / echem.lk. Generic subject words alone never do. */
-  const CONTEXT = new Set([...SUBJECT_WORDS,
-    ..."youtube facebook instagram tiktok login contact official site website channel videos video online notes papers past exam".split(" ")]);
-  const core = words.filter((w) => !CONTEXT.has(w));
   for (const e of TEACHER_ENTITIES) {
     const base = e.dom.split(".")[0];
-    const spaced = brandSpaced(e.dom);
-    const surname = e.person[e.person.length - 1];
-    if (words.includes(base) || e.person.every((t) => words.includes(t))
-      || core.join("") === base || words.join("") === base
-      || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
-      || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
-      || (surname && surname.length >= 7 && words.includes(surname)))
+    if (words.includes(base) || e.person.every((t) => words.includes(t)))
       return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
   }
   // "<brand> lk <person...>" e.g. "echem lk amila dasanayake" -> echem.lk
@@ -527,7 +514,17 @@ export function relevanceTerms(query) {
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
+/* Google indexes images separately (Images tab); a web result is the
+   canonical PAGE, never the image file itself. RESearchBot stores image
+   docs (logo.png, banner.png) in the same index, and they were surfacing
+   as web results. Drop image-file URLs / kind=image from web results;
+   PDFs/docs stay (Google shows those as web results too). */
+export function isImageFileUrl(raw) {
+  try { return /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(new URL(raw).pathname); }
+  catch { return false; }
+}
 export function isRelevant(item, query, brandTerms = []) {
+  if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "")) return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
@@ -560,7 +557,7 @@ export function isRelevant(item, query, brandTerms = []) {
   let host = ""; try { host = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch {}
   const qn = normalizeQuery(query);
   // Intent-mismatch junk: dictionary/travel/wallpaper pages for other intents.
-  if (/(thesaurus|dictionary|merriam-webster|vocabulary)\.com$/.test(host) && !/meaning|synonym|definition|dictionary/.test(qn)) return false;
+  if (/(thesaurus|dictionary|merriam-webster|vocabulary|grammarly|oxfordlearnersdictionaries|cambridge\.org$|collinsdictionary)/.test(host) && !/meaning|synonym|definition|dictionary|grammar/.test(qn)) return false;
   if (/(lonelyplanet|tripadvisor|thecommonwanderer|booking\.com|expedia|agoda)/.test(host) && !/travel|hotel|visit|tour|things to do|holiday|trip/.test(qn)) return false;
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
@@ -1149,10 +1146,6 @@ async function runUpstream(query, env, page = 1) {
     const seenS = new Set();
     entity = {
       dom, brand: site.brand || dom, person: (ent.person || []).join(" "),
-      // Knowledge-panel facts, sourced from the official site itself.
-      subject: ent.subject || "", officialUrl: site.home.url,
-      description: (site.home.snippet || "").slice(0, 300),
-      image: (site.images || [])[0]?.thumb || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
       images: (site.images || []).slice(0, 12),
