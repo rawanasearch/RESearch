@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 9, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 10, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent", "stark"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -85,7 +85,7 @@ export default {
         if (!messages.length || messages[messages.length - 1].role !== "user") {
           return json({ error: "Send messages ending with a user message." }, 400, origin);
         }
-        let system = SYSTEM_PROMPT + " Today is " + new Date().toISOString().slice(0, 10) + ".";
+        let system = (body.ai === "stark" ? "You are STARK, Madusara's command-driven AI assistant in RESearch. Introduce yourself as STARK (not JAVES, not Madusara AI). Direct, confident, practical engineer style: short clear answers, steps and results, do work when commanded. Always reply in the same language/script the user uses; Singlish in, clear Singlish out. Never ask for passwords, tokens or API keys. " : SYSTEM_PROMPT) + " Today is " + new Date().toISOString().slice(0, 10) + ".";
         const memory = typeof body.memory === "string" ? body.memory.trim().slice(0, 1000) : "";
         if (memory) system += " Things to remember about the user: " + memory;
         const context = typeof body.context === "string" ? body.context.trim().slice(0, 8000) : "";
