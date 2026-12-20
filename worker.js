@@ -1371,58 +1371,6 @@ async function indexedFallback(env, u) {
   } catch {}
   return null;
 }
-
-/* ===== Full-site view: show the real site design inside RESearch =====
-   Many sites (echem.lk included) send X-Frame-Options: SAMEORIGIN, so a
-   direct <iframe src=site> is blank. /site fetches the page server-side
-   (same SSRF guard as the reader), drops framing/CSP headers, adds a
-   <base> so the site's own CSS/images/scripts load from its origin, and
-   rewrites in-page navigation back through /site. The frame lives on the
-   Worker origin, isolated from RESearch (github.io) storage. */
-export function rewriteSiteHtml(html, finalUrl, proxyBase) {
-  let doc = String(html || "").slice(0, 2500000);
-  doc = doc.replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "");
-  doc = doc.replace(/<base[^>]*>/gi, "");
-  const inject = `<base href="${finalUrl}">`
-    + `<script>(function(){try{parent.postMessage({rsSite:"loaded",url:${JSON.stringify(finalUrl)}},"*")}catch(e){}`
-    + `document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;`
-    + `var h=a.href;if(!/^https?:\\/\\//i.test(h))return;if(a.target==="_blank")return;`
-    + `e.preventDefault();location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(h);},true);`
-    + `document.addEventListener("submit",function(e){var f=e.target;if(!f||!f.action)return;`
-    + `if((f.method||"get").toLowerCase()!=="get")return;e.preventDefault();`
-    + `var u=new URL(f.action);new FormData(f).forEach(function(v,k){u.searchParams.set(k,v)});`
-    + `location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(u.toString());},true);})();<\/script>`;
-  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + inject);
-  else doc = inject + doc;
-  return doc;
-}
-async function sitePage(rawUrl, proxyBase) {
-  let u = readerUrlAllowed(rawUrl);
-  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain" } });
-  for (let hop = 0; hop <= 4; hop++) {
-    let r;
-    try {
-      r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000);
-    } catch { return siteErrorPage(u); }
-    if ([301,302,303,307,308].includes(r.status)) {
-      const loc = r.headers.get("location"); if (!loc) break;
-      u = readerUrlAllowed(new URL(loc, u).toString());
-      if (!u) return siteErrorPage(null);
-      continue;
-    }
-    const ct = r.headers.get("content-type") || "";
-    if (!r.ok || !/text\/html|application\/xhtml/i.test(ct)) return siteErrorPage(u);
-    const html = rewriteSiteHtml(await r.text(), u.toString(), proxyBase);
-    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
-  }
-  return siteErrorPage(u);
-}
-function siteErrorPage(u) {
-  const url = u ? u.toString() : "";
-  return new Response(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><p>Site eka athulen pennanna bari una.</p><script>try{parent.postMessage({rsSite:"error",url:${JSON.stringify(url)}},"*")}catch(e){}<\/script></body>`,
-    { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-}
-
 async function readPage(rawUrl, env) {
   const start = readerUrlAllowed(rawUrl);
   if (!start) return { error: "This link cannot be opened in the reader.", status: 400 };
@@ -1484,10 +1432,44 @@ export function singlishSuggestions(q) {
   if (!/kohomada/.test(query) && !/sri lanka|sinhala/.test(query)) { push(query + " sri lanka"); push(query + " sinhala"); }
   return out.slice(0, 6);
 }
+/* Romanised Tamil (Tanglish): Sri Lankan Tamil users type "indru seithigal",
+   "results eppadi parppathu" -- read as English/Indian Tamil that gave Sun TV
+   India news and song junk. Same treatment as Singlish: curated LK Tamil
+   completions (Thinakaran/Virakesari/Tamilwin/doenets) + LK ranking bonus. */
+const TANGLISH_WORDS = new Set(["indru","inru","seithigal","seithi","seithikal","eppadi","eppo","enga","enna","yaar","vendum","vendam","parppathu","paarunga","sollunga","theriyum","ippo","ippodhu","naalai","netru","nethu","paadal","vilayattu","mazhai","ilankai","thamil","thamizh","seivathu","seiya","poga","varum","irukku","illai","aagum","mudiyum","kidaikkum","vaangalam","saapidu","veedu","oor","payanam"]);
+export function isTanglish(q) {
+  return String(q || "").toLowerCase().split(/[^a-z]+/).some((w) => TANGLISH_WORDS.has(w));
+}
+export function tanglishCore(q) {
+  const drop = new Set(["eppadi","parppathu","paarunga","sollunga","vendum","enna"]);
+  return String(q || "").toLowerCase().trim().split(/\s+/).filter((w) => !drop.has(w)).join(" ");
+}
+export function tanglishSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!query || !isTanglish(query)) return [];
+  if (query === "eppadi")
+    return ["o/l results eppadi parppathu","a/l results eppadi parppathu","indru seithigal eppadi paarppathu","online eppadi seivathu sri lanka"];
+  const core = tanglishCore(query), out = [];
+  const push = (s) => { s = String(s || "").trim(); if (s && s !== query && !out.includes(s)) out.push(s); };
+  if (/seithi|news/.test(query)) {
+    push(query + " sri lanka tamil"); push("thinakaran seithigal"); push("virakesari seithigal");
+    push("tamilwin seithigal"); push(query + " ilankai");
+  }
+  if (/results|exam|a level|o level|a\/l|o\/l|scholarship/.test(query)) {
+    push(query + " online"); if (core) { push(core + " sri lanka"); push(core + " doenets.lk"); }
+  }
+  if (/vilayattu|cricket|score/.test(query)) { push(query + " live score"); push("sri lanka cricket live score"); }
+  if (/paadal|song|lyrics/.test(query)) { push(query + " lyrics"); push(query + " tamil"); push(query + " youtube"); }
+  if (/mazhai|weather|vaanilai/.test(query)) { push("colombo mazhai indru"); push(query + " sri lanka"); }
+  if (core && core !== query) push(core + " sri lanka");
+  if (!/sri lanka|ilankai|tamil/.test(query)) { push(query + " sri lanka"); push(query + " tamil"); }
+  return out.slice(0, 6);
+}
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
   const qLang = suggestLang(query);
   const sing = isSinglish(query);
+  const tang = isTanglish(query);
   const scores = new Map();
   (lists || []).forEach((list, li) => {
     const weight = [4, 3, 3, 2][li] ?? 1; // Singlish curated, DDG-LK, Bing, Google
@@ -1500,6 +1482,7 @@ export function rankSuggestions(q, lists) {
       if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
+      if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
       const prev = scores.get(t);
       scores.set(t, prev ? prev + s + 1.2 : s);                 // agreement across sources
     });
@@ -1551,15 +1534,15 @@ async function suggestFor(q) {
     jobs.push(grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q + " sri lanka")}&type=list&kl=lk-en`)
       .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
   }
-  if (isSinglish(q)) {
-    const core = singlishCore(q);
+  if (isSinglish(q) || isTanglish(q)) {
+    const core = isSinglish(q) ? singlishCore(q) : tanglishCore(q);
     if (core && core !== q.toLowerCase()) {
       const first = core.split(/\s+/)[0];
       jobs.push(grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(core + " sri lanka")}&type=list&kl=lk-en`)
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [singlishSuggestions(q), ...(await Promise.all(jobs))];
+  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
@@ -2731,9 +2714,6 @@ export default {
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-    }
-    if (reqUrl.pathname === "/site") {
-      return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "", env);
