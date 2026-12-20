@@ -606,3 +606,5 @@ td,th{overflow-wrap:anywhere}
 #rb .card{content-visibility:auto;contain-intrinsic-size:auto 140px}
 .img-grid a{content-visibility:auto;contain-intrinsic-size:auto 150px}
 .img-row img{aspect-ratio:4/3;object-fit:cover}
+/* Speed/mobile UX (Google): 16px inputs stop iPhone zoom-on-focus; touch-action kills double-tap delay */
+@media(pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not(#cd):not(#pw-o),textarea,select{font-size:max(16px,1rem)!important}button,a,input,textarea,select,label{touch-action:manipulation}}
