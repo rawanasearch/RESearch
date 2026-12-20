@@ -1,0 +1,23 @@
+// BANK Watch & Earn + safety: Rs100/ad, cap 10/day, native AdMob only, last-4 only.
+import fs from "fs";
+import assert from "assert";
+const app=fs.readFileSync(new URL("./app.js",import.meta.url),"utf8");
+const cfg=fs.readFileSync(new URL("./config.js",import.meta.url),"utf8");
+let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;};
+ok(app.includes("data-bank-watch-card"),"watch card present");
+ok(app.includes("Watch &amp; Earn"),"watch button label");
+ok(app.includes("Rs. 100 / ad"),"Rs100 per ad");
+ok(app.includes("dawasata ads <b>10</b> max"),"cap 10/day");
+ok(app.includes("AdMob rewarded ad"),"native rewarded only");
+ok(app.includes("Web eke ad click/view walata"),"no web click credit policy");
+ok(app.includes('rsAdSlot("bankTop")')&&app.includes('rsAdSlot("bankBottom")'),"bank ad slots");
+ok(app.includes('rsAdSlot("cricketTop")')&&app.includes('rsAdSlot("cricketBottom")'),"cricket ad slots");
+ok((app.match(/rsAdSlot\("/g)||[]).length===4,"exactly 4 ad slots, no main screen");
+ok(app.includes('id="bankCardLast4"'),"visa last4 field");
+ok(!app.includes('placeholder="Card number'),'no full card number field');
+ok(app.includes("Followers 1,000 = +Rs. 1,000"),"followers milestone model");
+ok(app.includes("guest?"),"guest gating");
+ok(app.includes("Login karanna"),"guest login message");
+ok(cfg.includes("androidRewarded"),"rewarded config placeholder");
+ok(!/ca-pub-\d{10,}/.test(cfg)&&!/ca-app-pub-\d/.test(cfg),"no fake ad IDs");
+console.log(`bank-watch: ${n} passed`);
