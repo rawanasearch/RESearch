@@ -250,6 +250,11 @@ export function curatedIntentResults(query, page = 1) {
       { title: `${cap(subject || "Exam")} past papers with answers | Past Paper LK`, url: "https://pastpaper.lk/", snippet: `Sri Lanka O/L and A/L ${subject} past papers, marking schemes and answers — Past Paper LK.`, source: "curated-lk", date: "" },
       { title: `${cap(subject || "Exam")} past papers | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka examinations department — ${subject} past papers, results and exam notices.`, source: "curated-lk", date: "" },
     ];
+    out.push(
+      { title: `${cap(subject || "Exam")} past papers & notes | Notes.lk`, url: "https://notes.lk/", snippet: `Sri Lanka A/L and O/L ${subject} notes, past papers and study material — Notes.lk.`, source: "curated-lk", date: "" },
+      { title: `${cap(subject || "Exam")} past papers | AdvancedLevel.lk`, url: "https://www.advancedlevel.lk/", snippet: `Sri Lanka Advanced Level ${subject} past papers, notes and exam resources — AdvancedLevel.lk.`, source: "curated-lk", date: "" },
+      { title: `${cap(subject || "Exam")} study material | StudyBank.lk`, url: "https://studybank.lk/", snippet: `Sri Lanka ${subject} study material, past papers and notes for A/L and O/L students — StudyBank.lk.`, source: "curated-lk", date: "" },
+    );
     if (subject === "physics") out.push({ title: "Physics past papers & classes | RW PHYSICS", url: "https://rwphysics.com/", snippet: "A/L Physics past papers, theory and revision classes by Roshan Wickramaarachchi — RW PHYSICS.", source: "curated-lk", date: "" });
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     return out;
@@ -499,7 +504,17 @@ export function relevanceTerms(query) {
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
+/* Google indexes images separately (Images tab); a web result is the
+   canonical PAGE, never the image file itself. RESearchBot stores image
+   docs (logo.png, banner.png) in the same index, and they were surfacing
+   as web results. Drop image-file URLs / kind=image from web results;
+   PDFs/docs stay (Google shows those as web results too). */
+export function isImageFileUrl(raw) {
+  try { return /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(new URL(raw).pathname); }
+  catch { return false; }
+}
 export function isRelevant(item, query, brandTerms = []) {
+  if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "")) return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
@@ -532,7 +547,7 @@ export function isRelevant(item, query, brandTerms = []) {
   let host = ""; try { host = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch {}
   const qn = normalizeQuery(query);
   // Intent-mismatch junk: dictionary/travel/wallpaper pages for other intents.
-  if (/(thesaurus|dictionary|merriam-webster|vocabulary)\.com$/.test(host) && !/meaning|synonym|definition|dictionary/.test(qn)) return false;
+  if (/(thesaurus|dictionary|merriam-webster|vocabulary|grammarly|oxfordlearnersdictionaries|cambridge\.org$|collinsdictionary)/.test(host) && !/meaning|synonym|definition|dictionary|grammar/.test(qn)) return false;
   if (/(lonelyplanet|tripadvisor|thecommonwanderer|booking\.com|expedia|agoda)/.test(host) && !/travel|hotel|visit|tour|things to do|holiday|trip/.test(qn)) return false;
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
@@ -804,7 +819,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|hiroshmendis\.com|idasara\.org|notes\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.lk|pastpaper\.com\.lk)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
@@ -1146,7 +1161,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v9:lk:${query}`;
+  return `web_search:v10:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

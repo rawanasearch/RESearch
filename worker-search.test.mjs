@@ -194,3 +194,28 @@ t("entity query keeps official pages together",()=>{
   assert.equal(diversifyHosts(items,"rwphysics.com").length,6);
 });
 console.log("diversity "+n+" passed");
+
+// v163: crawling/indexing — web results are pages, not image files; LK exam coverage
+const { isImageFileUrl } = await import("./searchEntireWeb.js");
+const { LK_TEACHER_SEEDS, LK_TEACHER_HOSTS } = await import("./worker.js");
+t("image files are not web results",()=>{
+  assert.equal(isImageFileUrl("https://echem.lk/images/logo.png"),true);
+  assert.equal(isImageFileUrl("https://echem.lk/2026_revision/"),false);
+  assert.equal(isRelevant({title:"Echem.lk Amila Dasanayake",url:"https://echem.lk/images/logo.png",snippet:"",kind:"image",source:"research-index"},"amila dasanayake"),false);
+  assert.equal(isRelevant({title:"Chemistry Highest Results",url:"https://echem.lk/images/banner-text.png",snippet:""},"sri lanka exam results"),false);
+  assert.ok(isRelevant({title:"Physics past paper 2024 pdf",url:"https://pastpaper.lk/physics-2024.pdf",snippet:"physics past papers"},"physics past papers sri lanka"));
+});
+t("dictionary junk dropped for exam query",()=>{
+  assert.equal(isRelevant({title:"When to Use Past vs Passed",url:"https://grammarly.com/blog/commonly-confused-words/past-passed/",snippet:"past papers"},"past papers sri lanka"),false);
+  assert.equal(isRelevant({title:"past noun definition",url:"https://oxfordlearnersdictionaries.com/definition/english/past_2",snippet:"past papers"},"past papers sri lanka"),false);
+});
+t("exam curated includes verified LK education sites",()=>{
+  const urls=curatedIntentResults("a level physics past papers sri lanka",1).map(x=>x.url);
+  for(const u of ["https://pastpaper.lk/","https://www.doenets.lk/","https://notes.lk/","https://www.advancedlevel.lk/","https://studybank.lk/","https://rwphysics.com/"])
+    assert.ok(urls.includes(u),u);
+});
+t("teacher seeds expanded",()=>{
+  assert.ok(LK_TEACHER_SEEDS.includes("https://hiroshmendis.com/"));
+  assert.ok(LK_TEACHER_HOSTS.includes("academy.idasara.org"));
+});
+console.log("v163 "+n+" passed");

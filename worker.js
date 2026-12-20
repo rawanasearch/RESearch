@@ -1463,19 +1463,28 @@ const CRAWL_SEEDS = [
   // Tourism / sport / classifieds
   "https://www.sltda.gov.lk/", "https://www.olympic.lk/", "https://www.riyasewana.com/",
   "https://www.patpat.lk/", "https://www.wow.lk/",
+  // LK education / exam sites (verified live 2026-12-20): past papers,
+  // notes and study material are core Sri Lankan search intent, and the
+  // own index had none of these — exam queries returned 3-4 results.
+  "https://pastpaper.lk/", "https://pastpaper.com.lk/", "https://notes.lk/",
+  "https://govdoc.lk/", "https://www.advancedlevel.lk/", "https://studybank.lk/",
+  "https://pastpapers.club/",
 ];
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
   "https://rwphysics.com/", "https://echem.lk/", "https://www.mytutor.lk/", "https://edumix.lk/institutes",
-  "https://www.vertexaca.lk/",
+  "https://www.vertexaca.lk/", "https://hiroshmendis.com/", "https://academy.idasara.org/",
 ];
-export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk"];
+export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
+  "hiroshmendis.com", "academy.idasara.org"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
   "Sri Lanka O/L maths science tuition teacher website", "Sri Lanka English tuition classes website",
   "Sri Lanka A/L ICT tuition teacher website", "Sri Lanka tuition institute classes website",
+  "Sri Lanka A/L commerce accounting tuition teacher website", "Sri Lanka scholarship exam tuition classes website",
+  "Sri Lanka term test past papers sinhala medium website", "Sri Lanka A/L arts tuition classes website",
 ];
 export function isLkHost(host) { return /\.lk$/i.test(String(host || "")); }
 export function isTeacherHost(host) {
