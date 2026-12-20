@@ -130,3 +130,34 @@ t("worker video endpoint uses keyless youtube",()=>{
   assert.ok(worker.includes('type === "videos"'));
 });
 console.log("v176 youtube "+n+" passed");
+
+// v156: search completeness (news/videos/images/related, strict relevance)
+const { parseNewsRss, parseYouTubeSearch, parseOgImage, relatedFor, queryIntent } = await import("./searchEntireWeb.js");
+t("intent + related",()=>{
+  assert.equal(queryIntent("sri lanka news today"),"news");
+  assert.equal(queryIntent("best phone under 50000 sri lanka"),"shopping");
+  assert.equal(queryIntent("physics past papers"),"exam");
+  assert.ok(relatedFor("sri lanka cricket").some(x=>x.includes("live score")));
+  assert.ok(queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("daraz")));
+  assert.ok(!queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("news")));
+});
+t("junk dropped: travel/thesaurus/wiki/own-index",()=>{
+  const q="best phone under 50000 sri lanka";
+  assert.equal(isRelevant({title:"16 best things to do in Colombo, Sri Lanka",url:"https://www.lonelyplanet.com/articles/best",snippet:"phone 50000",source:"research-index"},q),false);
+  assert.equal(isRelevant({title:"BEST Synonyms",url:"https://www.thesaurus.com/browse/best",snippet:"phone"},q),false);
+  assert.ok(isRelevant({title:"Samsung Galaxy phone Rs 49,990",url:"https://www.daraz.lk/products/x",snippet:"phone price sri lanka"},q));
+  assert.equal(isRelevant({title:"Physics - Wikipedia",url:"https://en.wikipedia.org/wiki/Physics",snippet:"past papers"}, "physics past papers"),false);
+  assert.ok(isRelevant({title:"Physics past papers with answers",url:"https://example.lk/physics-past-papers",snippet:"a/l"}, "physics past papers"));
+});
+t("news rss parse (bing apiclick + image)",()=>{
+  const r=parseNewsRss(`<item><title>Sri Lanka win &amp; celebrate</title><link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fexample.lk%2fstory</link><description>Match report</description><pubDate>Sun, 20 Dec 2026 05:54:29 GMT</pubDate><News:Source>Ada Derana</News:Source><News:Image>http://img.example/x.jpg?a=1&amp;b=2</News:Image></item>`);
+  assert.equal(r.length,1);assert.equal(r[0].url,"https://example.lk/story");assert.equal(r[0].source,"Ada Derana");assert.ok(r[0].thumb.includes("a=1&b=2"));
+});
+t("youtube search scrape parse",()=>{
+  const html=`{"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka Cricket Highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2 days ago"}}}`;
+  const v=parseYouTubeSearch(html);assert.equal(v.length,1);assert.equal(v[0].channel,"Sri Lanka Cricket");assert.ok(v[0].thumb.includes("abc123XYZ_-"));
+});
+t("og:image parse",()=>{
+  assert.equal(parseOgImage(`<meta property="og:image" content="/img/a.jpg">`,"https://example.lk/page"),"https://example.lk/img/a.jpg");
+});
+console.log("v156 "+n+" passed");

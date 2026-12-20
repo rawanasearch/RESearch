@@ -1107,7 +1107,7 @@ async function renderBraveNews(q){
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
-  $("#rb").innerHTML=rs.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join("");
+  $("#rb").innerHTML=rs.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),x.source||null,x)).join("");
   return true;
 }
 /* Mobile bottom navigation */
@@ -1987,6 +1987,13 @@ async function webRes(w,q){
   w.appendChild(updBox);
   const imgBox=document.createElement("div");imgBox.className="img-strip";w.appendChild(imgBox);
   const vBox=document.createElement("div");vBox.className="vid-strip";w.appendChild(vBox);
+  const nBox=document.createElement("div");nBox.className="news-strip";w.appendChild(nBox);
+  if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")&&/\b(news|today|breaking|cricket|football|match|election|live score)\b/i.test(q)){
+    gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}`).then(d=>{
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,5);if(!rs.length)return;
+      nBox.innerHTML=`<div class="img-h">📰 Top stories</div>`+rs.map(x=>`<article class="rc"><a class="rc-t" target="_blank" rel="noopener" href="${esc(x.url)}">${esc(x.title||x.url)}</a><p class="rc-s">${x.date?`<span class="rc-date">${esc(String(x.date).slice(0,16))} — </span>`:""}${esc(x.snippet||"")}</p><div class="mu" style="font-size:12px">${esc(x.source||"")}</div>${x.thumb?`<img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:220px;border-radius:10px;margin-top:6px">`:""}</article>`).join("");
+    }).catch(()=>{});
+  }
   const pBox=document.createElement("div");pBox.className="img-strip";w.appendChild(pBox);
   const qBox=document.createElement("div");qBox.className="img-strip";w.appendChild(qBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
@@ -2017,7 +2024,7 @@ async function webRes(w,q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
+      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
 applySafety();
     }).catch(()=>{});
   }
@@ -2035,7 +2042,7 @@ applySafety();
      (AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_"))?gj(`${AI_WORKER_URL}?type=suggest&q=${encodeURIComponent(q)}`):Promise.reject(new Error("no worker")),
    ]).then(([wiki,sug])=>{
      if(k!==Q)return;
-     const t=[...new Set([...((sug.status==="fulfilled"&&sug.value.suggestions)||[]),...((wiki.status==="fulfilled"&&wiki.value[1])||[])])]
+     const t=[...new Set([...((sug.status==="fulfilled"&&sug.value.suggestions)||[]),...(window.WEB_RELATED||[]),...((wiki.status==="fulfilled"&&wiki.value[1])||[])])]
        .filter(x=>x&&x.toLowerCase()!==q.toLowerCase()).slice(0,8);
      if(t.length)rb.innerHTML=`<div class="rel-h">Related searches</div><div class="rel-g">${t.map(x=>`<a href="#" data-q="${esc(x)}">${esc(x)}</a>`).join("")}</div>`;
    }).catch(()=>{})}
@@ -7630,7 +7637,7 @@ td,th{overflow-wrap:anywhere}
   let curPage=1;
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb)return;
-    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip").forEach(el=>{el.style.display="none";});
+    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
     /* Summary box (sourced, from worker: domain meta / Wikipedia extract) */
     if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
       const sm=window.WEB_SUMMARY;

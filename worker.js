@@ -1359,15 +1359,21 @@ async function readPage(rawUrl) {
   return { error: "Too many redirects.", status: 502 };
 }
 async function suggestFor(q) {
-  try {
-    const r = await fetchT(`https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA } }, 2500);
-    if (r.ok) { const d = await r.json(); if (Array.isArray(d?.[1]) && d[1].length) return d[1].slice(0, 8); }
-  } catch {}
-  try {
-    const r = await fetchT(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=8&format=json&origin=*`, { headers: { "User-Agent": UA } }, 2500);
-    if (r.ok) { const d = await r.json(); return (d?.[1] || []).slice(0, 8); }
-  } catch {}
-  return [];
+  const out = [], seen = new Set();
+  const push = (x) => { const t = String(x || "").trim().toLowerCase(); if (t && t !== q.toLowerCase() && !seen.has(t)) { seen.add(t); out.push(t); } };
+  // Bing + DuckDuckGo autosuggest work keyless from the Worker; Google
+  // suggest is blocked from datacenter IPs (was returning [] for most queries).
+  const jobs = [
+    fetchT(`https://api.bing.com/osjson.aspx?query=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA } }, 2500)
+      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
+    fetchT(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list`, { headers: { "User-Agent": UA } }, 2500)
+      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
+    fetchT(`https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA } }, 2500)
+      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
+  ];
+  await Promise.allSettled(jobs);
+  if (out.length < 4) relatedFor(q).forEach(push); // honest generated related searches as fallback
+  return out.slice(0, 8);
 }
 
 
@@ -2049,7 +2055,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2282,8 +2288,8 @@ export default {
             console.error("Brave images error:", e);
           }
         }
-                if (!results.length) results = await fetchBingImages(query);
-        if (!results.length) results = await commonsImages(query);
+                if (!results.length) results = await fetchImages(query);
+        if (!results.length) results = relevantOnly(await commonsImages(query), query);
         return new Response(JSON.stringify({ results }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
@@ -2312,7 +2318,7 @@ export default {
             console.error("Brave news error:", e);
           }
         }
-                if (!env.BRAVE_API_KEY && !results.length) results = await googleNewsRss(query);
+                if (!results.length) results = await fetchNews(query);
         return new Response(JSON.stringify({ results }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
@@ -2372,7 +2378,7 @@ export default {
           lastSearchEnqueue = Date.now();
           ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
-        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null }), {
+        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null, related: web.related || relatedFor(query) }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
       }
