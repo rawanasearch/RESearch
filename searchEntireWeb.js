@@ -518,6 +518,9 @@ export function relatedFor(query) {
 }
 export function queryVariants(query, page = 1) {
   const op = parseOperators(query);
+  // Google OR: results for either side — fan out each alternative, not the
+  // literal "kiribath OR pol sambol" phrase (live n=2 curated junk titles).
+  if (op.orGroups.length) return [...new Set(op.orGroups.flatMap((g) => queryVariants(g.join(" "), page)))].slice(0, 8);
   if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
   // -site:/inurl:/after:/before: tokens sent to Bing as topic words collapsed
   // the pool (live: "cricket inurl:score" n=0, "cricket after:..." n=1).
@@ -715,6 +718,8 @@ export function coreTopic(query) {
 }
 const LK_FOOD_WORDS = /\b(kiribath|sambol|curry|hoppers|pittu|kottu|biryani|mallum|achcharu|watalappan|kavum|kokis|parippu|dhal)\b/;
 export function curatedFoodResults(query) {
+  const sides = String(query || "").split(/\s+(?:OR|\|)\s+/);
+  if (sides.length > 1) return sides.flatMap((side) => curatedFoodResults(side));
   const topic = coreTopic(query);
   if (!LK_FOOD_WORDS.test(topic)) return [];
   const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
@@ -727,7 +732,7 @@ export function curatedFoodResults(query) {
 }
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
-  if (page === 1) { const food = curatedFoodResults(q); if (food.length) return food; }
+  if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -1077,12 +1082,31 @@ export function parseOperators(query) {
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
-  const rest = q.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
-    .replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+  // allintitle:/allinurl:/allintext: — EVERY following plain word (until the
+  // next operator or OR) must appear in the title / URL / page text.
+  const allin = { title: [], url: [], text: [] };
+  for (const m of q.matchAll(/\ballin(title|url|text):([^|]+?)(?=\s+(?:OR\s|\||-?\b(?:site|filetype|intitle|inurl|allintitle|allinurl|allintext|after|before):)|$)/gi))
+    allin[m[1].toLowerCase()] = m[2].replace(/"/g, " ").toLowerCase().split(/\s+/).filter((w) => w && !w.startsWith("-"));
+  // OR / | (uppercase OR only; lowercase "or" is a normal word): a result
+  // matching ANY alternative counts. Operator tokens are stripped per side.
+  const stripOps = (t) => t.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
+    .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ");
+  const sides = q.split(/\s+(?:OR|\|)\s+/);
+  let orGroups = [];
+  if (sides.length > 1) {
+    orGroups = sides.map((side) => {
+      const ph = [...side.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+      const words = stripOps(side).replace(/"[^"]+"/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
+      return [...ph, ...words];
+    }).filter((g) => g.length);
+    if (orGroups.length < 2) orGroups = [];
+  }
+  const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
-      after !== null || before !== null || exclude.length || phrases.length) };
+      after !== null || before !== null || exclude.length || phrases.length ||
+      allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
 }
 export function applyOperators(items, query) {
   const op = parseOperators(query);
@@ -1095,6 +1119,9 @@ export function applyOperators(items, query) {
     if (op.excludeSites.some((dom) => hostMatch(host, dom))) return false;
     if (op.filetype && !path.endsWith("." + op.filetype)) return false;
     if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    const titleLc = String(it.title || "").toLowerCase();
+    if (op.allin.title.some((w) => !titleLc.includes(w))) return false;
+    if (op.allin.url.some((w) => !path.includes(w) && !host.includes(w))) return false;
     if (op.inurl.some((w) => !path.includes(w))) return false;
     if (op.after !== null || op.before !== null) {
       // Date operators are a hard filter like Google's: a result with no
@@ -1106,8 +1133,10 @@ export function applyOperators(items, query) {
       if (op.before !== null && t >= op.before) return false;
     }
     const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.allin.text.some((w) => !hay.includes(w))) return false;
+    if (op.orGroups.length && !op.orGroups.some((g) => g.every((w) => hay.includes(w)))) return false;
     if (op.exclude.some((w) => hay.includes(w))) return false;
-    if (op.phrases.some((ph) => !hay.includes(ph))) return false;
+    if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
 }
@@ -1224,6 +1253,15 @@ export function isRelevant(item, query, brandTerms = []) {
     // gate below dropped every real result (n=0-1 live). An LK exam-context
     // result IS the match for a si/ta exam query.
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
+  }
+  const opRel = parseOperators(query);
+  if (opRel.orGroups.length) {
+    // Either alternative fully present (stopwords like recipe ignored),
+    // with at least one term in title/URL so snippet junk stays out.
+    return opRel.orGroups.some((g) => {
+      const gt = g.filter((w) => w.includes(" ") || ((w.length > 2 || /[^\x00-\x7F]/.test(w)) && !STOP_WORDS.has(w)));
+      return gt.length && gt.every((w) => termHit(hay, w)) && gt.some((w) => termHit(titleUrl, w));
+    });
   }
   const titleHits = terms.filter((t) => termHit(titleUrl, t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
@@ -2068,7 +2106,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v21/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2091,7 +2129,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v30:lk:${query}`;
+  return `web_search:v31:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
