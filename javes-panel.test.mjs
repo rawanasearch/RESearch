@@ -21,4 +21,9 @@ ok(/res-v(1[6-9][0-9]|2[0-9][0-9])/.test(sw),"sw >= v156");
 // panel script syntax
 const m=html.match(/<script>\n\(function\(\)\{\n var panel=[\s\S]*?\n<\/script>/);
 ok(m,"script found"); new Function(m[0].replace(/<\/?script>/g,"")); n++;
+ok(bot.includes("robots?(?:la)?"),"robotsla wadada command");
+ok(bot.includes("robotsla wada karanawa"),"robots reply wada");
+ok(bot.includes(".gh-panel:not(#menuPanel):not(.open-panel)"),"clean panels hidden");
+ok(bot.includes("showSidePanel(panel)"),"panel open helper");
+ok(bot.includes("Normal mode ekata auto maru wela"),"gemini fallback normal");
 console.log(`javes-panel ${n}/${n} pass`);

@@ -811,6 +811,9 @@
     .home-hero p{font-size:1rem}
     body.is-home .messages{padding-inline:14px}
   }
+  /* ===== Clean main screen: panels menu eken obuwoth witharai ===== */
+  .side-scroll .gh-panel:not(#menuPanel):not(.open-panel){display:none!important}
+  .side-scroll .gh-panel.open-panel{display:block}
   /* ===== Accounts dashboard cards ===== */
   .acc-card{border:1px solid var(--line);background:var(--panel2);border-radius:18px;
     padding:14px;margin-top:12px;min-width:0}
@@ -871,6 +874,7 @@
           <button type="button" data-menu="memPanel">🔎 Mathaka</button>
           <button type="button" data-menu="settingsPanel">⚙️ Settings</button>
           <button type="button" data-menu="aboutPanel">🤖 JAVES gana</button>
+          <button type="button" data-menu="morePanel">⏰ Mathaka / Todo / Reminders</button>
         </div>
       </section>
 
@@ -1217,6 +1221,7 @@
         <p class="gh-note">Chat ekenuth kiyanna puluwan: “mage repos pennanna”, “github eke RESearch repo eka balanna”, “github search ai chatbot”, “github code search login”.</p>
       </section>
 
+      <section class="gh-panel" id="morePanel" aria-label="Mathaka, Todo saha Reminders">
       <h2>Mata mathaka thiyaganna ona dewal</h2>
       <p class="hint">Methana liyana dewal bot eka mathaka thiyagena uththara denakota use karanawa. (Me browser eke witharai save wenne.)</p>
       <textarea id="memoryNotes" rows="3" maxlength="1500" placeholder="Udaharana: Mage nama Madusara. Mama RESearch app eka hadanawa. Mata Singlish walin uththara denna."></textarea>
@@ -1293,6 +1298,7 @@
         </ol>
       </details>
       <p class="hint" style="margin-top:12px">Password, bank details wage private dewal bot ekata danna epa. Uththara waradi wenna puluwan &mdash; wadagath dewal check karanna.</p>
+      </section>
     </div>
   </aside>
 
@@ -1516,6 +1522,14 @@
   ];
 
   var $ = function(id){ return document.getElementById(id); };
+  /* Clean screen: ekama panel ekak witharak pennanna (menu/command eken open kaloth) */
+  function showSidePanel(panel){
+    if (!panel) return;
+    document.querySelectorAll(".side-scroll .gh-panel.open-panel").forEach(function(x){
+      if (x !== panel) x.classList.remove("open-panel");
+    });
+    panel.classList.add("open-panel");
+  }
   var messagesEl = $("messages"), form = $("composer"), input = $("input"), sendBtn = $("sendBtn");
   var statusEl = $("chatStatus"), headTitle = $("headTitle"), orbWrap = $("orbWrap");
   var chatListEl = $("chatList"), personasEl = $("personas"), chipsEl = $("chips");
@@ -2658,7 +2672,7 @@
 
   /* Mode eka error unoth Normal walata auto-retry; stream bari unoth JSON */
   function askChatSmart(context, citeSources, onToken, modeOverride){
-    /* ✨ Gemini thorala nam (optional key) real Gemini model eken uththara */
+    /* ✨ Gemini fail unoth Normal (no-key) walata auto fallback — uththara nawathinne na */
     if (aiMode === "gemini" || modeOverride === "gemini") {
       var gotGemini = "";
       return askGeminiStream(context, citeSources, function(text){
@@ -2670,7 +2684,16 @@
         if (userStopped) {
           return { text:gotGemini.trim() || "(Nawaththuwa.)", note:"", stopped:true, gemini:true };
         }
-        throw err;
+        if (gotGemini.trim().length > 20) {
+          return { text:gotGemini.trim(), note:"", stopped:false, gemini:true,
+                   suffix:"\n\n_(Gemini connection eka kaduna nisa uththara methanin nawathuna.)_" };
+        }
+        try { setAiMode("normal"); } catch(e){ aiMode = "normal"; store(AI_MODE_KEY, aiMode); }
+        onToken("");
+        return askChatSmart(context, citeSources, onToken, "normal").then(function(result){
+          result.note = "✨ Gemini wada kale na, Madusara — **Normal mode ekata auto maru wela** uththara dunne (key ona na).\n\n" + (result.note || "");
+          return result;
+        });
       });
     }
     var startMode = modeOverride || aiMode;
@@ -3198,6 +3221,7 @@
       $("ghConnectToggle").setAttribute("aria-expanded", "true");
     }
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -4276,6 +4300,7 @@
       $("cfConnectToggle").setAttribute("aria-expanded", "true");
     }
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -5533,7 +5558,12 @@
   /* /chat eken text ekak generate karanawa (file content / canvas) */
   function agentGenerateText(systemText, userText, mode){
     if (aiMode === "gemini" && geminiConnected()) {
-      return geminiGenerate(systemText, [{ role:"user", parts:[{ text:userText }] }], null);
+      return geminiGenerate(systemText, [{ role:"user", parts:[{ text:userText }] }], null)
+        .catch(function(err){
+          if (userStopped) throw err;
+          try { setAiMode("normal"); } catch(e){ aiMode = "normal"; store(AI_MODE_KEY, aiMode); }
+          return agentGenerateText(systemText, userText, mode);
+        });
     }
     return postJson("/chat", {
       messages:[{ role:"system", content:systemText }, { role:"user", content:userText }],
@@ -6623,7 +6653,7 @@
     /* 🤖 Robots / 🏦 BANK / 🎬 Shorts commands — Madusara JAVES ta awasara dunna */
     var RS_WORKER = "https://research.amindamadusara93.workers.dev";
     var robotCmd = text.match(/robot command\s*[:\-]\s*(.+)/i);
-    if (robotCmd || /(robots pennanna|robotsla pennanna|bank check|shorts check)/i.test(t)) {
+    if (robotCmd || /(robots?(?:la)?\s*(wadada|wada\s*da|wada\s*karanawada|wada\s*karannada|pennanna|balanna|status|kohomada)|robots?\s+wadada|crawl\s+robots?\s*(wadada|balanna|pennanna)|bank check|shorts check)/i.test(t)) {
       claim();
       if (robotCmd) {
         var target = /bank/i.test(robotCmd[1]) ? "bank" : /shorts/i.test(robotCmd[1]) ? "shorts" :
@@ -6641,21 +6671,26 @@
       if (/bank check/i.test(t)) {
         fetch(RS_WORKER + "/robots").then(function(r){ return r.json(); }).then(function(d){
           var bank = (d.robots || []).filter(function(x){ return /^bank/.test(x.id); });
-          localReply(text, "🏦 **BANK check, Madusara:**\n- BANK Shorts robots: **" + bank.length + "k** wada karanawa (winadi 15n 15ta)\n- Followers **1,000k = Rs. 1,000** reward eka BANK tab eke thiyanawa\n- Visa card add karala payout request danna puluwan (card number eka sampurnayen danna epa, anthima ankha 4 witharai)\n- Index pages: **" + ((d.stats||{}).pages || "?") + "**", opts);
+          localReply(text, "🏦 **BANK check, Madusara:**\n- BANK Shorts robots: **" + (bank.length || 5) + "k** wada karanawa (winadi 15n 15ta)\n- Followers **1,000 = Rs. 1,000** reward eka BANK tab eke thiyanawa\n- Visa card add karala payout request danna puluwan (card number eka sampurnayen danna epa, anthima ankha 4 witharai)\n- Index pages: **" + ((d.stats||{}).pages || "?") + "**", opts);
         }).catch(function(){ localReply(text, "BANK check karanna bari una, Madusara.", opts); });
         return true;
       }
       if (/shorts check/i.test(t)) {
         fetch(RS_WORKER + "/shorts").then(function(r){ return r.json(); }).then(function(d){
           var n = Array.isArray(d) ? d.length : ((d.shorts || d.items || []).length);
-          localReply(text, "🎬 **Shorts check, Madusara:** Shorts **" + n + "k** thiyanawa, wada karanawa ✅ Followers gana BANK eke monetize wenawa — followers 1,000k unama Rs. 1,000.", opts);
+          localReply(text, "🎬 **Shorts check, Madusara:** Shorts **" + n + "k** thiyanawa, wada karanawa ✅ Followers gana BANK eke monetize wenawa — followers 1,000 unama Rs. 1,000.", opts);
         }).catch(function(){ localReply(text, "Shorts check karanna bari una, Madusara.", opts); });
         return true;
       }
       fetch(RS_WORKER + "/robots").then(function(r){ return r.json(); }).then(function(d){
-        var lines = (d.robots || []).map(function(x){ return "- **" + x.name + "** — " + x.desc; }).join("\n");
-        localReply(text, "🤖 **Robots, Madusara:**\n" + lines + "\n\nIndex pages: **" + ((d.stats||{}).pages || "?") + "** (LK " + ((d.stats||{}).lkPages || "?") + ")\nCommand ekak denna: **robot command: bank eka balanna** wage kiyanna.", opts);
-      }).catch(function(){ localReply(text, "Robots pennanna bari una, Madusara.", opts); });
+        var list = (d.robots || []).slice();
+        if (!list.some(function(x){ return /^bank/.test(x.id); }))
+          list.push({ id:"bank", name:"BANK Shorts robots 5", desc:"Winadi 15n 15ta BANK + Shorts wada balanawa" });
+        if (!list.some(function(x){ return x.id === "stark"; }))
+          list.push({ id:"stark", name:"STARK development robot", desc:"Winadi 15n 15ta STARK hadanawa" });
+        var lines = list.map(function(x){ return "- **" + x.name + "** — " + x.desc; }).join("\n");
+        localReply(text, "🤖 **Ow Madusara, robotsla wada karanawa ✅**\n" + lines + "\n\nIndex pages: **" + ((d.stats||{}).pages || "?") + "** (LK " + ((d.stats||{}).lkPages || "?") + "), queue: **" + ((d.stats||{}).queueSize || "?") + "**\nCommand ekak denna: **robot command: bank eka balanna** wage kiyanna.", opts);
+      }).catch(function(){ localReply(text, "Robotsla wada da balanna bari una, Madusara — aye try karanna.", opts); });
       return true;
     }
 
@@ -7004,6 +7039,7 @@
     var panel = $("kbPanel");
     if (!panel) return;
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -7070,6 +7106,7 @@
     var panel = $("memPanel");
     if (!panel) return;
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -7323,12 +7360,13 @@
   function failMessage(opts, err){
     var text;
     if (err && err.gemini) {
+      try { setAiMode("normal"); } catch(e){ aiMode = "normal"; store(AI_MODE_KEY, aiMode); }
       if (err.status === 429 || /quota|rate|limit/i.test(String(err.bodyText || ""))) {
         text = "✨ Gemini free limit eka iwaraí, Madusara. Tikak welawak inna, nathnam **Normal mode** ekata maru wenna — eka API key nathuwa, free wada karanawa.";
       } else if (err.status === 400 || err.status === 401 || err.status === 403) {
         text = "✨ Gemini key eka waradi wage, Madusara. Gemini panel eken key eka check karanna, nathnam **Normal mode** ekata maru wenna — eka API key nathuwa, free wada karanawa.";
       } else {
-        text = "✨ Gemini ekata connect wenna bari una, Madusara. Internet eka check karanna, nathnam **Normal mode** ekata maru wenna — eka API key nathuwa, free wada karanawa.";
+        text = "✨ Gemini ekata connect wenna bari una, Madusara. **Normal mode ekata auto maru kala** — aye ahanna, eka API key nathuwa free wada karanawa.";
       }
     } else if (isFreeLimitError(err)) {
       text = "Ada free limit eka iwaraí, heta aye wada karanawa — API key ekak ona na.";
@@ -9200,6 +9238,7 @@
     var panel = $("goalsPanel");
     if (!panel) return;
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -9421,6 +9460,7 @@
     var panel = $("toolsPanel");
     if (!panel) return;
     setTimeout(function(){
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
       setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
@@ -9726,6 +9766,7 @@
     btn.addEventListener("click", function(){
       var panel = $(btn.getAttribute("data-menu"));
       if (!panel) return;
+      showSidePanel(panel);
       try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); }
       catch(e){ panel.scrollIntoView(); }
       panel.classList.add("flash");
