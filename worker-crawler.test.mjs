@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -597,5 +597,43 @@ await t("LK-first frontier: all Sri Lanka before foreign", () => {
   ];
   assert.deepEqual(selectBatch(q, 2).map((b) => b.url), ["https://b.lk/", "https://a.lk/page"],
     "batch is all-LK while LK queue remains");
+});
+
+await t("sitemap lastmod: fresh first, build-stamp distrusted", async () => {
+  const now = Date.parse("2026-12-20T12:00:00Z");
+  assert.equal(sitemapLastmodBoost("2026-12-20", now), 18, "today +18");
+  assert.equal(sitemapLastmodBoost("2026-12-15", now), 12, "5d +12");
+  assert.equal(sitemapLastmodBoost("2026-11-25", now), 6, "25d +6");
+  assert.equal(sitemapLastmodBoost("2026-10-01", now), 2, "80d +2");
+  assert.equal(sitemapLastmodBoost("2025-01-01", now), 0, "old +0");
+  assert.equal(sitemapLastmodBoost("2027-06-01", now), 0, "future ignored");
+  assert.equal(sitemapLastmodBoost("junk", now), 0, "invalid ignored");
+  assert.equal(sitemapLastmodBoost("", now), 0, "missing ignored");
+  const stamped = Array.from({ length: 20 }, (_, i) =>
+    ({ url: `https://a.lk/p${i}`, lastmod: "2026-12-20" }));
+  assert.ok(sitemapLastmodTrust(stamped).every((e) => !e.lastmod),
+    "uniform build-stamp lastmod distrusted (Google rule)");
+  const varied = stamped.map((e, i) => ({ ...e, lastmod: `2026-12-${String(1 + i).padStart(2, "0")}` }));
+  assert.ok(sitemapLastmodTrust(varied).every((e) => e.lastmod), "varied lastmod trusted");
+  const idx = parseSitemap(`<sitemapindex>
+    <sitemap><loc>https://a.lk/sitemap-old.xml</loc><lastmod>2025-01-01</lastmod></sitemap>
+    <sitemap><loc>https://a.lk/sitemap-new.xml</loc><lastmod>2026-12-19</lastmod></sitemap></sitemapindex>`);
+  assert.equal(idx[0].url, "https://a.lk/sitemap-new.xml", "freshest child sitemap first");
+  // Enqueue keeps lastmod; selection puts the fresh page first and the
+  // boost never lifts a foreign page over the LK tier.
+  const env = { POSTS_KV: fakeKV() };
+  const fresh = new Date(Date.now() - 3600000).toISOString();
+  await enqueueUrls(env, [
+    { url: "https://a.lk/old-page", lastmod: "2024-01-01" },
+    { url: "https://a.lk/fresh-page", lastmod: fresh },
+  ], 1, "sitemap");
+  const q = JSON.parse(env.POSTS_KV.m.get("crawl:queue"));
+  assert.ok(q.find((x) => x.url.endsWith("fresh-page")).lastmodAt > 0, "lastmod stored");
+  assert.equal(selectBatch(q, 2)[0].url, "https://a.lk/fresh-page", "fresh sitemap page crawled first");
+  const mixed = selectBatch([
+    { url: "https://example.com/fresh", src: "sitemap", depth: 1, at: 1, lastmodAt: Date.now() },
+    { url: "https://a.lk/deep/page", src: "link", depth: 3, at: 2 },
+  ], 2);
+  assert.equal(mixed[0].url, "https://a.lk/deep/page", "lastmod boost never crosses LK tier");
 });
 console.log(n + " passed");
