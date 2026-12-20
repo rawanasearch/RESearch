@@ -1392,6 +1392,43 @@ async function readPage(rawUrl, env) {
   }
   return { ...(last || { error: "Site eka load karanna bari una.", status: 502 }), url: start.toString(), site: start.hostname.replace(/^www\./, ""), embed: start.toString() };
 }
+/* Full original site inside RESearch: proxy HTML (SSRF-guarded), strip frame
+   blockers, base-tag relative assets, keep link clicks inside via /site. */
+export function siteHtml(html, finalUrl, proxyBase) {
+  let doc = String(html || "").slice(0, 2500000);
+  doc = doc.replace(/<meta[^>]+http-equiv=["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, "");
+  const base = `<base href="${finalUrl.replace(/"/g, "%22")}">`;
+  const hook = `<script>(function(){function send(m){try{parent.postMessage({rsSite:m},"*")}catch(e){}}send("loaded");document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var u;try{u=new URL(a.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();location.href="${proxyBase}/site?url="+encodeURIComponent(u.href);},true);})();</` + `script>`;
+  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + base);
+  else doc = base + doc;
+  if (/<\/body>/i.test(doc)) doc = doc.replace(/<\/body>/i, hook + "</body>");
+  else doc += hook;
+  return doc;
+}
+async function sitePage(rawUrl, proxyBase) {
+  let u = readerUrlAllowed(rawUrl);
+  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+  for (let hop = 0; hop <= 4; hop++) {
+    let r;
+    try { r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000); }
+    catch { break; }
+    if ([301,302,303,307,308].includes(r.status)) {
+      const loc = r.headers.get("location"); if (!loc) break;
+      u = readerUrlAllowed(new URL(loc, u).toString());
+      if (!u) break;
+      continue;
+    }
+    const ct = r.headers.get("content-type") || "";
+    if (r.ok && /text\/html|application\/xhtml/i.test(ct)) {
+      const html = siteHtml(await r.text(), u.toString(), proxyBase);
+      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" } });
+    }
+    break;
+  }
+  const err = `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><h2>Site eka athulen pennanna bari una</h2><p>Reader button eka obala balanna.</p><script>parent.postMessage({rsSite:"error"},"*")</` + `script></body>`;
+  return new Response(err, { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Access-Control-Allow-Origin": "*" } });
+}
 /* Autocomplete, Google-style: predictions reflect real searches, weighed by
    language, location (Sri Lanka), trending interest and past searches (the
    client puts history first). Sources are asked for LK-localised lists and
@@ -1476,10 +1513,22 @@ export function rankSuggestions(q, lists) {
     (list || []).forEach((x, i) => {
       const t = String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
       if (!t || t === query || t.length > 80 || /^https?:\/\//.test(t)) return;
+      // Source junk Google would not predict: "ada newspaper ada ok" /
+      // "ada newsletter" / "ada news crypto" for "ada news" (ADA is also a
+      // crypto ticker). Drop only when the user did not type that word.
+      if (/\bada ok\b/.test(t) && !/\bada ok\b/.test(query)) return;
+      if (/\bnewsletter\b/.test(t) && !/\bnewsletter\b/.test(query)) return;
+      if (/\bcrypto\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\bcrypto\b/.test(query)) return;
       let s = weight / (i + 1);
       if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
-      if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
+      // Keep the words typed: a prediction that drops a typed content word
+      // ("a level sri lanka" for "a level results balanna") ranks below true
+      // completions. Singlish/Tanglish filler words are exempt.
+      if (query) for (const tok of query.split(" "))
+        if (tok.length > 2 && !SINGLISH_WORDS.has(tok) && !TANGLISH_WORDS.has(tok) && !t.split(/[^a-z0-9]+/).some((x) => x.startsWith(tok) || tok.startsWith(x))) s -= 2.0;
+      if (/sri lanka|colombo|\.lk\b/.test(t)) s += 1.0;        // location signal
+      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 1.0; // US carrier junk, not LK
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1488,6 +1537,22 @@ export function rankSuggestions(q, lists) {
     });
   });
   return [...scores.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).map(([t]) => t);
+}
+/* Empty-box trending, LK-weighted: the LK Trends feed still leads with
+   foreign football/reality rows ("arsenal vs man utd", "bigg boss tamil")
+   above Sri Lankan ones. Google weighs location, so Sinhala/Tamil-script
+   and LK rows rise first; nothing is dropped, order only. */
+export function rankTrending(list) {
+  const lk = /sri lanka|colombo|kandy|galle|jaffna|\.lk\b|derana|hiru|doenets|lkr|rupee|a\/l|o\/l|sl w|sl vs|sinhala|tamilwin|virakesari|thinakaran/;
+  const foreign = /arsenal|man utd|manchester|liverpool|chelsea|al-nassr|al hilal|bigg boss|premier league|la liga|nba|nfl|real madrid|barcelona/;
+  return (list || []).map((t, i) => {
+    const s = String(t || "").toLowerCase();
+    let score = -i * 0.01; // keep feed order within a band
+    if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score += 3;
+    if (lk.test(s)) score += 2;
+    if (foreign.test(s)) score -= 2;
+    return { t, score };
+  }).sort((a, b) => b.score - a.score).map((x) => x.t);
 }
 export function parseTrendingRss(xml) {
   const out = [], seen = new Set();
@@ -1505,7 +1570,7 @@ async function trendingFor() {
   try {
     const r = await fetchT("https://trends.google.com/trending/rss?geo=LK", { headers: { "User-Agent": UA } }, 3000);
     if (r.ok) {
-      const list = parseTrendingRss(await r.text()).slice(0, 8);
+      const list = rankTrending(parseTrendingRss(await r.text()).slice(0, 20)).slice(0, 8);
       if (list.length) { trendingCache = { at: Date.now(), list }; return list; }
     }
   } catch {}
@@ -2761,6 +2826,9 @@ export default {
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+    }
+    if (reqUrl.pathname === "/site" && request.method === "GET") {
+      return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "", env);
