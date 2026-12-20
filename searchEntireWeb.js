@@ -1569,6 +1569,22 @@ export function newsWeatherOk(item, query) {
   const places = terms.filter((t) => !weatherTerms.includes(t));
   return !places.length || places.some((t) => termMatches(hay, t));
 }
+export async function backfillNewsThumbs(items, fetchPage) {
+  const get = fetchPage || (async (url) => parseOgImage((await fetchText(url, 250000)).text, url));
+  const seen = new Set(items.map((x) => x.thumb).filter(Boolean));
+  const targets = items.filter((x) => {
+    if (x.thumb || !/^https?:/i.test(x.url || "")) return false;
+    try { const h = new URL(x.url).hostname.toLowerCase();
+      return !/(news\.google\.com|bing\.com)$/.test(h); } catch { return false; }
+  }).slice(0, 10);
+  await Promise.allSettled(targets.map(async (x) => {
+    const thumb = await get(x.url);
+    if (thumb && /^https?:/i.test(thumb) && !isJunkImageUrl(thumb) && !seen.has(thumb)) {
+      seen.add(thumb); x.thumb = thumb;
+    }
+  }));
+  return items;
+}
 export async function fetchNews(query) {
   const q = normalizeQuery(query);
   const lang = queryLang(query);
@@ -1599,7 +1615,7 @@ export async function fetchNews(query) {
       if (seenP.has(k) || seenP.has(x.url) || !newsFromPublisher(x, pub)) continue;
       seenP.add(k); seenP.add(x.url); mine.push(x);
     }
-    if (mine.length) return rankNews(mine);
+    if (mine.length) return backfillNewsThumbs(rankNews(mine));
   }
   const terms = relevanceTerms(query).filter((t) => !["today", "news", "latest", "breaking"].includes(t));
   const seen = new Set(), out = [];
@@ -1624,7 +1640,7 @@ export async function fetchNews(query) {
     if (!terms.length && !isLkFeed && !/sri lanka|lanka/.test(hay)) continue;
     seen.add(k); seen.add(x.url); out.push(x);
   }
-  return rankNews(out);
+  return backfillNewsThumbs(rankNews(out));
 }
 /* Images without an API key. Bing Images from datacenter IPs returns junk
    (dinosaurs for "sri lanka cricket"), so relevant images come from:
@@ -1641,8 +1657,8 @@ export function imageDims(url, w = 0, h = 0) {
   return m ? { w: +m[1], h: +m[2] } : { w: w || 0, h: h || 0 };
 }
 export function parseOgImage(html, baseUrl) {
-  const m = String(html || "").match(/<meta[^>]+(?:property|name)=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i)
-    || String(html || "").match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']/i);
+  const m = String(html || "").match(/<meta[^>]+(?:property|name)=["'](?:og:image(?::url|:secure_url)?|twitter:image(?::src)?)["'][^>]+content=["']([^"']+)["']/i)
+    || String(html || "").match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
   if (!m) return "";
   try { const u = new URL(decodeEntities(m[1]), baseUrl);
     return /^https?:$/.test(u.protocol) && !isJunkImageUrl(u.toString()) ? u.toString() : ""; } catch { return ""; }
@@ -1703,11 +1719,14 @@ export function rankVideos(items, query = "", trusted = new Set()) {
   // blue-whale documentaries. Official-channel rows stay first (trusted,
   // Sinhala titles may not match); the rest sort by term coverage, stable.
   const terms = relevanceTerms(query).filter((t) => t !== "lk");
-  if (terms.length < 2) return items;
   return items.map((x, i) => {
     const hay = `${x.title || ""} ${x.channel || ""}`.toLowerCase();
     const hits = terms.filter((t) => termMatches(hay, t)).length;
-    return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
+    // Google Videos rows carry duration + date; a bare row is a weaker
+    // result than a complete one at the same relevance.
+    const complete = (x.duration ? 2 : 0) + (x.date ? 1 : 0)
+      + (x.channel && x.channel !== "YouTube" ? 1 : 0);
+    return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 + complete };
   }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
 }
 /* Google Images grid mixes source sites: one host must not fill the first
