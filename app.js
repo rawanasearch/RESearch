@@ -1365,11 +1365,30 @@ function rsWikiAllowed(q){
   return true;
 }
 let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
+/* Speed/mobile (web.dev INP): rendering up to 80 result cards in one innerHTML
+   is a long task on phones - taps/scroll freeze until it finishes. First 8 cards
+   paint immediately; the rest append in chunks of 8, yielding via rsYield
+   (scheduler.yield, setTimeout fallback for iPhone Safari) between chunks so
+   input and paint get a turn. Token + stats-node guard: a new search (skeleton
+   replaces the box) cancels stale chunks instead of appending old cards. */
+function rsChunkCards(box,items,mapFn){
+  const tok=(box._rsChunk=(box._rsChunk||0)+1);
+  const anchor=box.querySelector(".stats");
+  let i=0;
+  (async()=>{
+    while(i<items.length){
+      if(box._rsChunk!==tok||!box.isConnected||(anchor&&!box.contains(anchor)))return;
+      const part=items.slice(i,i+8);i+=part.length;
+      box.insertAdjacentHTML("beforeend",part.map(mapFn).join(""));
+      if(i<items.length)await window.rsYield();
+    }
+  })();
+}
 function renderWebPage(box){
   const total=WEB_RS.length;
   const stats=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`;
   const ent=window.WEB_ENTITY;
-  if(!ent||!WEB_RS.length){box.innerHTML=stats+WEB_RS.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");return;}
+  if(!ent||!WEB_RS.length){box.innerHTML=stats+WEB_RS.slice(0,8).map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");rsChunkCards(box,WEB_RS.slice(8),x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x));return;}
   /* Google-style entity SERP (Madusara's screenshot order):
      official site + sitelinks -> YouTube channel + videos -> Images row ->
      Summary (sourced bullets) -> Facebook/Instagram/social -> more results. */
@@ -1409,7 +1428,8 @@ function renderWebPage(box){
       +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:`<p>${esc(sm.text||"")}</p>`)
       +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div></div>`:"")
     +social.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
-    +WEB_RS.filter(x=>!used.has(x.url)).map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");
+    +WEB_RS.filter(x=>!used.has(x.url)).slice(0,8).map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");
+  rsChunkCards(box,WEB_RS.filter(x=>!used.has(x.url)).slice(8),x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x));
 }
 document.addEventListener("click",e=>{
   const paa=e.target.closest(".paa-q");if(paa){e.preventDefault();const v=paa.dataset.sq;const q1=document.getElementById("q");if(q1)q1.value=v;doSearch(v);return;}
@@ -2086,7 +2106,7 @@ function rcard(title,url,snip,site,extra){
   const siteName=host.split(".")[0].replace(/[-_]/g," ").replace(/\b\w/g,ch=>ch.toUpperCase());
   const date=extra&&extra.date?String(extra.date).slice(0,10):"";
   const sitelinks=extra&&extra.sitelinks&&extra.sitelinks.length?`<div class="rc-sitelinks">${extra.sitelinks.map(x=>`<a href="${esc(x.url)}">${esc(x.title)}</a>`).join("")}</div>`:"";
-  return `<article class="rc"><div class="rc-src"><img loading="lazy" decoding="async" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
+  return `<article class="rc"><div class="rc-src"><img loading="lazy" decoding="async" width="18" height="18" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
 function aiCard(q){
   const el=document.createElement("div");el.className="card aio";
