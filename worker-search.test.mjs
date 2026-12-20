@@ -694,31 +694,30 @@ t("ranking5 today price is shopping not news; model price LK shops, no model jun
 });
 console.log("ranking5 "+n+" passed");
 
-// Entity robot run 5: teacher panel name/type, sibling deferral, image junk
-const { peopleAlsoSearchFor, deferSiblingResults, isSiblingResult } = await import("./searchEntireWeb.js");
-t("entity5 teacher panel name/type",()=>{
-  assert.equal(entityOfQuery("amila dasanayake").name,"Amila Dasanayake");
-  assert.match(entityOfQuery("amila dasanayake").type,/Chemistry teacher/);
-  assert.equal(entityOfQuery("rwphysics.com").name,"Roshan Wickramaarachchi");
-  assert.equal(entityOfQuery("RW Physics").name,"Roshan Wickramaarachchi");
-  assert.equal(entityOfQuery("hirosh mendis").name,"Hirosh Mendis");
-  assert.ok(peopleAlsoSearchFor(entityOfQuery("amila dasanayake")).some(x=>/Roshan/.test(x)));
-  assert.ok(peopleAlsoSearchFor(entityOfQuery("university of colombo")).some(x=>/Peradeniya/.test(x)));
+// Overall robot run 7: OR / allintitle / allinurl / allintext (Google operators)
+t("operators OR + allin",()=>{
+  const items=[
+    {title:"Kiribath recipe",url:"https://hungrylankan.com/kiribath",snippet:"milk rice"},
+    {title:"Pol sambol recipe",url:"https://islandsmile.org/pol-sambol",snippet:"coconut sambol"},
+    {title:"Chicken curry recipe",url:"https://example.com/curry",snippet:"spicy"},
+    {title:"Sri Lanka Cricket official",url:"https://srilankacricket.lk/",snippet:"team news"},
+    {title:"Cricket news",url:"https://news.lk/cricket",snippet:"sri lanka team"}];
+  assert.deepEqual(applyOperators(items,"kiribath OR pol sambol").map(x=>x.url),
+    ["https://hungrylankan.com/kiribath","https://islandsmile.org/pol-sambol"]);
+  assert.deepEqual(applyOperators(items,'"kiribath" OR "pol sambol"').length,2);
+  assert.deepEqual(applyOperators(items,"kiribath | pol sambol").length,2);
+  assert.equal(parseOperators("kiribath or pol sambol").orGroups.length,0); // lowercase or = word
+  assert.deepEqual(applyOperators(items,"allintitle:sri lanka cricket").map(x=>x.url),["https://srilankacricket.lk/"]);
+  assert.deepEqual(applyOperators(items,"allinurl:pol sambol").map(x=>x.url),["https://islandsmile.org/pol-sambol"]);
+  assert.deepEqual(applyOperators(items,"allintext:coconut sambol").map(x=>x.url),["https://islandsmile.org/pol-sambol"]);
+  assert.equal(parseOperators("allintitle:sri lanka cricket").rest,"sri lanka cricket");
+  assert.ok(qvOps("kiribath OR pol sambol recipe").some(x=>x.includes("kiribath")));
+  assert.ok(qvOps("kiribath OR pol sambol recipe").some(x=>x.includes("pol sambol")));
+  assert.ok(!qvOps("kiribath OR pol sambol recipe").some(x=>/\bOR\b/.test(x)));
+  assert.ok(isRelevant(items[0],"kiribath OR pol sambol recipe"));
+  assert.ok(isRelevant(items[1],"kiribath OR pol sambol recipe"));
+  assert.equal(isRelevant(items[2],"kiribath OR pol sambol recipe"),false);
+  const food=curatedFoodResults("kiribath OR pol sambol recipe");
+  assert.equal(food.length,4); assert.ok(food.some(x=>x.title.startsWith("Kiribath"))); assert.ok(food.some(x=>x.title.startsWith("Pol Sambol")));
 });
-t("entity5 sibling deferral deep pool only",()=>{
-  const mk=(h,i)=>({title:"Daraz item "+i,url:"https://"+h+"/p"+i,snippet:"daraz",source:"web"});
-  const ranked=[mk("daraz.lk",0),mk("daraz.pk",1),mk("daraz.com.np",2),
-    ...Array.from({length:10},(_,i)=>mk("shop"+i+".lk",i+3))];
-  const out=deferSiblingResults(ranked,"daraz");
-  assert.ok(!out.slice(0,10).some(x=>/daraz\.(pk|com)/.test(x.url)));
-  assert.equal(out.length,ranked.length);
-  const thin=ranked.slice(0,6);
-  assert.deepEqual(deferSiblingResults(thin,"daraz"),thin);
-  assert.ok(isSiblingResult(entityOfQuery("university of peradeniya"),"https://jfn.ac.lk/"));
-  assert.ok(!isSiblingResult(entityOfQuery("daraz"),"https://daraz.lk/shop/x"));
-});
-t("entity5 panel image junk dropped",()=>{
-  const imgs=extractSiteImages(`<meta property="og:image" content="https://www.bw2023.lk/vote4us.png"><img src="/og-default.jpg" width="800"><img src="/team-photo.jpg" width="800" alt="Team">`,"srilankacricket.lk","Sri Lanka Cricket");
-  assert.deepEqual(imgs.map(i=>i.thumb),["https://srilankacricket.lk/team-photo.jpg"]);
-});
-console.log("entity5 "+n+" passed");
+console.log("operators-or-allin "+n+" passed");

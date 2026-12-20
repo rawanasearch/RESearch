@@ -137,9 +137,9 @@ export function domainOfQuery(query) {
    it like a domain query: official site/pages/social/videos first, strict
    relevance (brand or person name only). */
 export const TEACHER_ENTITIES = [
-  { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry", name: "Amila Dasanayake", type: "Chemistry teacher \u00b7 Sri Lanka" },
-  { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics", name: "Roshan Wickramaarachchi", type: "Physics teacher \u00b7 Sri Lanka" },
-  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science", name: "Hirosh Mendis", type: "Science teacher \u00b7 Sri Lanka" },
+  { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry" },
+  { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics" },
+  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science" },
 ];
 /* Google knowledge panels trigger on the entity NAME (person, organisation,
    university, brand), not only its domain. These verified Sri Lankan
@@ -176,11 +176,6 @@ export const NAME_ENTITIES = [
    siblings belong in that group, not as top results for this entity. */
 export function peopleAlsoSearchFor(ent) {
   if (!ent) return [];
-  if (TEACHER_ENTITIES.some((e) => e.dom === ent.dom)) {
-    const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
-    return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
-      .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
-  }
   if (ent.name || ent.panel) {
     const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
     if (!me) return [];
@@ -190,28 +185,6 @@ export function peopleAlsoSearchFor(ent) {
   const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
   return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
     .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
-}
-/* Siblings (other universities, daraz.pk for daraz.lk) belong in
-   "People also search for", not the top 10 \u2014 but only defer them when
-   the pool is deep enough that page 1 stays full without them. */
-export function isSiblingResult(ent, url, title = "") {
-  if (!ent?.dom) return false;
-  let h; try { h = new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return false; }
-  if (h === ent.dom || h.endsWith("." + ent.dom)) return false;
-  const siblings = siblingEntityHosts(ent);
-  if ([...siblings].some((d) => h === d || h.endsWith("." + d))) return true;
-  if (/university/i.test(ent.type || "") && /\.ac\.lk$/.test(h)) return true;
-  const base = ent.dom.split(".")[0];
-  if (base.length >= 4 && h.split(".")[0] === base) return true;
-  return false;
-}
-export function deferSiblingResults(ranked, query = "") {
-  const ent = entityOfQuery(query);
-  if (!ent?.panel || ranked.length <= 10) return ranked;
-  const isSib = (x) => x.source !== "official-site" && isSiblingResult(ent, x.url);
-  const keep = ranked.filter((x) => !isSib(x));
-  if (keep.length < 10) return ranked;
-  return [...keep, ...ranked.filter(isSib)];
 }
 export function siblingEntityHosts(ent) {
   if (!ent?.dom) return new Set();
@@ -247,7 +220,7 @@ export function entityOfQuery(query) {
     const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
     const named = NAME_ENTITIES.find((e) => e.dom === dom);
     return { dom, person: reg?.person || [], subject: reg?.subject || named?.type || "",
-      name: named?.name || reg?.name || "", type: named?.type || reg?.type || "", candidate: false };
+      name: named?.name || "", type: named?.type || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
   /* Google's knowledge panel triggers on the entity's NAME, not only its
@@ -266,7 +239,7 @@ export function entityOfQuery(query) {
       || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
       || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
       || (surname && surname.length >= 7 && words.includes(surname)))
-      return { dom: e.dom, person: e.person, subject: e.subject, name: e.name, type: e.type, candidate: false };
+      return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
   }
   // Name entities: the query is the entity name plus only panel context
   // words ("university of colombo official site", "daraz login",
@@ -492,6 +465,9 @@ export function relatedFor(query) {
 }
 export function queryVariants(query, page = 1) {
   const op = parseOperators(query);
+  // Google OR: results for either side — fan out each alternative, not the
+  // literal "kiribath OR pol sambol" phrase (live n=2 curated junk titles).
+  if (op.orGroups.length) return [...new Set(op.orGroups.flatMap((g) => queryVariants(g.join(" "), page)))].slice(0, 8);
   if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
   // -site:/inurl:/after:/before: tokens sent to Bing as topic words collapsed
   // the pool (live: "cricket inurl:score" n=0, "cricket after:..." n=1).
@@ -687,6 +663,8 @@ export function coreTopic(query) {
 }
 const LK_FOOD_WORDS = /\b(kiribath|sambol|curry|hoppers|pittu|kottu|biryani|mallum|achcharu|watalappan|kavum|kokis|parippu|dhal)\b/;
 export function curatedFoodResults(query) {
+  const sides = String(query || "").split(/\s+(?:OR|\|)\s+/);
+  if (sides.length > 1) return sides.flatMap((side) => curatedFoodResults(side));
   const topic = coreTopic(query);
   if (!LK_FOOD_WORDS.test(topic)) return [];
   const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
@@ -699,7 +677,7 @@ export function curatedFoodResults(query) {
 }
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
-  if (page === 1) { const food = curatedFoodResults(q); if (food.length) return food; }
+  if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -853,7 +831,7 @@ export function extractSiteImages(html, dom, brand = "") {
   const add = (src, title) => {
     let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
-    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb)|og[-_]?default|vote\d|vote[-_]?for|campaign)/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb))/i.test(u.pathname)) return;
     const k = u.toString(); if (seen.has(k)) return; seen.add(k);
     out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
   };
@@ -1047,12 +1025,31 @@ export function parseOperators(query) {
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
-  const rest = q.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
-    .replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+  // allintitle:/allinurl:/allintext: — EVERY following plain word (until the
+  // next operator or OR) must appear in the title / URL / page text.
+  const allin = { title: [], url: [], text: [] };
+  for (const m of q.matchAll(/\ballin(title|url|text):([^|]+?)(?=\s+(?:OR\s|\||-?\b(?:site|filetype|intitle|inurl|allintitle|allinurl|allintext|after|before):)|$)/gi))
+    allin[m[1].toLowerCase()] = m[2].replace(/"/g, " ").toLowerCase().split(/\s+/).filter((w) => w && !w.startsWith("-"));
+  // OR / | (uppercase OR only; lowercase "or" is a normal word): a result
+  // matching ANY alternative counts. Operator tokens are stripped per side.
+  const stripOps = (t) => t.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
+    .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ");
+  const sides = q.split(/\s+(?:OR|\|)\s+/);
+  let orGroups = [];
+  if (sides.length > 1) {
+    orGroups = sides.map((side) => {
+      const ph = [...side.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+      const words = stripOps(side).replace(/"[^"]+"/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
+      return [...ph, ...words];
+    }).filter((g) => g.length);
+    if (orGroups.length < 2) orGroups = [];
+  }
+  const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
-      after !== null || before !== null || exclude.length || phrases.length) };
+      after !== null || before !== null || exclude.length || phrases.length ||
+      allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
 }
 export function applyOperators(items, query) {
   const op = parseOperators(query);
@@ -1065,6 +1062,9 @@ export function applyOperators(items, query) {
     if (op.excludeSites.some((dom) => hostMatch(host, dom))) return false;
     if (op.filetype && !path.endsWith("." + op.filetype)) return false;
     if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    const titleLc = String(it.title || "").toLowerCase();
+    if (op.allin.title.some((w) => !titleLc.includes(w))) return false;
+    if (op.allin.url.some((w) => !path.includes(w) && !host.includes(w))) return false;
     if (op.inurl.some((w) => !path.includes(w))) return false;
     if (op.after !== null || op.before !== null) {
       // Date operators are a hard filter like Google's: a result with no
@@ -1076,8 +1076,10 @@ export function applyOperators(items, query) {
       if (op.before !== null && t >= op.before) return false;
     }
     const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.allin.text.some((w) => !hay.includes(w))) return false;
+    if (op.orGroups.length && !op.orGroups.some((g) => g.every((w) => hay.includes(w)))) return false;
     if (op.exclude.some((w) => hay.includes(w))) return false;
-    if (op.phrases.some((ph) => !hay.includes(ph))) return false;
+    if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
 }
@@ -1194,6 +1196,15 @@ export function isRelevant(item, query, brandTerms = []) {
     // gate below dropped every real result (n=0-1 live). An LK exam-context
     // result IS the match for a si/ta exam query.
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
+  }
+  const opRel = parseOperators(query);
+  if (opRel.orGroups.length) {
+    // Either alternative fully present (stopwords like recipe ignored),
+    // with at least one term in title/URL so snippet junk stays out.
+    return opRel.orGroups.some((g) => {
+      const gt = g.filter((w) => w.includes(" ") || ((w.length > 2 || /[^\x00-\x7F]/.test(w)) && !STOP_WORDS.has(w)));
+      return gt.length && gt.every((w) => termHit(hay, w)) && gt.some((w) => termHit(titleUrl, w));
+    });
   }
   const titleHits = terms.filter((t) => termHit(titleUrl, t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
@@ -1737,7 +1748,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
       ...grp("youtube"), ...pages.slice(6),
       ...ranked.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
   }
-  ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
+  ranked = diversifyHosts(ranked, query);
   // Sitelinks: other pages from the top result's host, Google-style.
   if (ranked.length) {
     try {
