@@ -1397,8 +1397,15 @@ async function readPage(rawUrl, env) {
    client puts history first). Sources are asked for LK-localised lists and
    merged by a deterministic score -- source agreement + position + prefix
    match + a small LK bonus -- instead of whichever fetch finished first. */
+export function suggestLang(q) {
+  const s = String(q || "");
+  if (/[\u0D80-\u0DFF]/.test(s)) return "si"; // Sinhala script
+  if (/[\u0B80-\u0BFF]/.test(s)) return "ta"; // Tamil script
+  return "en";
+}
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
+  const qLang = suggestLang(query);
   const scores = new Map();
   (lists || []).forEach((list, li) => {
     const weight = [3, 3, 2][li] ?? 1; // DDG-LK, Bing, Google
@@ -1409,6 +1416,7 @@ export function rankSuggestions(q, lists) {
       if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
       if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
+      if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       const prev = scores.get(t);
       scores.set(t, prev ? prev + s + 1.2 : s);                 // agreement across sources
     });
@@ -1449,7 +1457,7 @@ async function suggestFor(q) {
   const jobs = [
     grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=lk-en`),
     grab(`https://api.bing.com/osjson.aspx?query=${encodeURIComponent(q)}`),
-    grab(`https://suggestqueries.google.com/complete/search?client=firefox&hl=en&gl=lk&q=${encodeURIComponent(q)}`),
+    grab(`https://suggestqueries.google.com/complete/search?client=firefox&hl=${suggestLang(q)}&gl=lk&q=${encodeURIComponent(q)}`),
   ];
   // Location signal the datacenter IP cannot give: for local/commercial
   // intent ("best phone", "gold price") also ask for the Sri Lanka form of
