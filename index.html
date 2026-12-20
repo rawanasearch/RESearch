@@ -5385,27 +5385,10 @@ async function myPull(){
     if(!myLoggedIn())seen=false;
   },1500);
 })();
-// RS_FREE_STORAGE1: photo upload weddi phone ekenma compress karanawa,
-// R2 free 10GB eka ithuru karaganna. Video wenas karanne na.
-async function rsCompressPhoto(f){
-  try{
-    if(!f||!f.type||!f.type.startsWith("image/")||f.size<600*1024)return f;
-    const bmp=await createImageBitmap(f);
-    const scale=Math.min(1,1440/Math.max(bmp.width,bmp.height));
-    if(scale>=1&&f.size<1500*1024)return f;
-    const cv=document.createElement("canvas");
-    cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
-    cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
-    const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",0.82));
-    if(!blob||blob.size>=f.size)return f;
-    return new File([blob],(f.name||"photo").replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"});
-  }catch(e){return f;}
-}
 // Uploads: logged-in users upload to their own folder; others use the anonymous upload
 const _svUploadFile0=svUploadFile;
 svUploadFile=async function(f){
   if(!f)return;
-  f=await rsCompressPhoto(f);
   if(!SV_UP_TYPES.includes(f.type))return renderSV("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");
   if(f.size>SV_UP_MAX)return renderSV("File එක 50MB ට වැඩියි.");
   const base=svWorkerBase();if(!base)return renderSV("Upload දැනට ලබාගත නොහැකියි.");
@@ -5416,7 +5399,6 @@ svUploadFile=async function(f){
     const d=await r.json().catch(()=>({}));
     if(r.status===429)return renderSV("විනාඩියකට upload ගොඩක්. ටික වෙලාවකින් උත්සාහ කරන්න.");
     if(r.status===401)return renderSV("Upload කරන්න login වෙන්න.");
-    if(r.status===507)return renderSV(d.error||"Storage full: free space iwara yi, dan upload karanna ba.");
     if(!r.ok)return renderSV(d.error||"Upload වුණේ නැහැ.");
     window.SV_SHARED_LOADED=false;renderSV("Upload කළා ✓ දැන් හැමෝටම පෙනේ.");
   }catch(e){renderSV("Upload වුණේ නැහැ (internet).");}
@@ -6990,9 +6972,9 @@ td,th{overflow-wrap:anywhere}
     });
     inp.click();
   };
-  async function postUpload(){
+  function postUpload(){
     if(!uploadFile)return;
-    const f=await rsCompressPhoto(uploadFile);
+    const f=uploadFile;
     if(typeof SV_UP_TYPES!=="undefined"&&!SV_UP_TYPES.includes(f.type)){toast("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");return;}
     if(typeof SV_UP_MAX!=="undefined"&&f.size>SV_UP_MAX){toast("File එක 50MB ට වැඩියි.");return;}
     const base=svWorkerBase();
@@ -9253,8 +9235,9 @@ if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoo
 /* ===== BANK monetization (Discover wenuwata): wallet points, earnings, payout request.
    Points witharai — real money payout thama na, payment partner ekak set unama enable karanna. ===== */
 const RS_BANK_KEY="rs_bank_v1",RS_BANK_MIN=1000,RS_BANK_DAILY=25;
-function rsBankLoad(){try{const b=JSON.parse(localStorage.getItem(RS_BANK_KEY)||"null");if(b&&typeof b==="object")return{points:+b.points||0,total:+b.total||0,rupees:+b.rupees||0,claimedMilestones:Array.isArray(b.claimedMilestones)?b.claimedMilestones:[],card:(b.card&&typeof b.card==="object")?b.card:null,history:Array.isArray(b.history)?b.history:[],payouts:Array.isArray(b.payouts)?b.payouts:[],lastClaim:b.lastClaim||"",creatorClaimed:+b.creatorClaimed||0,bankAcct:b.bankAcct||null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts:[]};}catch(e){}return{points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[]};}
+function rsBankLoad(){try{const b=JSON.parse(localStorage.getItem(RS_BANK_KEY)||"null");if(b&&typeof b==="object")return{points:Math.max(0,Math.floor(+b.points)||0),total:Math.max(0,Math.floor(+b.total)||0),rupees:Math.max(0,Math.floor(+b.rupees)||0),claimedMilestones:Array.isArray(b.claimedMilestones)?[...new Set(b.claimedMilestones.map(m=>Math.floor(+m)).filter(m=>m>0&&m%1000===0))].sort((x,y)=>x-y):[],card:(b.card&&typeof b.card==="object")?b.card:null,history:Array.isArray(b.history)?b.history:[],payouts:Array.isArray(b.payouts)?b.payouts:[],lastClaim:b.lastClaim||"",creatorClaimed:Math.max(0,Math.floor(+b.creatorClaimed)||0),bankAcct:b.bankAcct||null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts:[]};}catch(e){}return{points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[]};}
 function rsBankSave(b){try{localStorage.setItem(RS_BANK_KEY,JSON.stringify(b));}catch(e){}}
+function rsBankToday(){/*RS_BANK_FIX5*/try{const p=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const g=t=>(p.find(x=>x.type===t)||{}).value;return g("year")+"-"+g("month")+"-"+g("day");}catch(e){return new Date().toISOString().slice(0,10);}}
 function rsBankUser(){try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return u.username||u.name||"";}catch(e){return"";}}
 function rsBankUploads(){try{const a=JSON.parse(localStorage.getItem("rs_shorts_local")||"[]");return Array.isArray(a)?a.length:0;}catch(e){return 0;}}
 function rsBankLevel(p){return p>=5000?"🥇 Gold":p>=2000?"🥈 Silver":"🥉 Bronze";}
@@ -9272,7 +9255,7 @@ function rsBankBase(){return (typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").
 async function rsBankApi(path,opts){const base=rsBankBase();if(!base||base.includes("PASTE_"))throw new Error("Server na");const r=await fetch(base+path,Object.assign({headers:Object.assign({"Content-Type":"application/json"},(typeof authHdr==="function"?authHdr():{}))},opts||{}));const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d;}
 async function rsBankFetchMe(){try{const d=await rsBankApi("/bank/me");const b=rsBankLoad();b.bankAcct=d.details||null;b.serverPayouts=d.payouts||[];rsBankSave(b);if(document.getElementById("bankMsg"))rsBankRender();}catch(e){}}
 function rsBankRender(){
-  const b=rsBankLoad(),user=rsBankUser(),today=new Date().toISOString().slice(0,10);
+  const b=rsBankLoad(),user=rsBankUser(),today=rsBankToday();
   const claimed=b.lastClaim===today,uploads=rsBankUploads(),creatorDue=Math.max(0,uploads*50-b.creatorClaimed);
   const pct=Math.min(100,Math.round(b.points/RS_BANK_MIN*100));
   const pending=b.payouts.filter(p=>p.status==="Pending"||p.status==="Review").reduce((s,p)=>s+(+p.points||0),0);/*rs-bank-safe3*/
@@ -9337,17 +9320,17 @@ function rsBankRender(){
     <input id="bankCardBank" class="fi" placeholder="Bank eke nama (BOC / People's / Sampath…)" style="min-height:48px" autocomplete="off">
     <div class="row" style="gap:8px"><input id="bankCardLast4" class="fi" placeholder="Card anthima digits 4" inputmode="numeric" maxlength="4" style="flex:1;min-height:48px" aria-label="Card last 4 digits" autocomplete="off"><input id="bankCardExp" class="fi" placeholder="MM/YY (optional)" inputmode="numeric" maxlength="5" style="flex:1;min-height:48px" aria-label="Expiry MM/YY" autocomplete="off"></div>
     <button type="button" class="btn pri" data-bank-card-add style="min-height:48px">💳 Visa card eka add karanna</button>
-    <p class="mu" style="font-size:12px;margin:0">🔒 Safety: full card number, CVV, PIN methana danna epa — anthima digits 4 witharai save wenne. Real Visa payout eka payment partner set unama enable wenawa.</p>
+    <p class="mu" style="font-size:12px;margin:0">🔒 Safety: full card number, CVV, PIN, OTP methana danna epa — anthima digits 4 witharai save wenne. Real Visa payout eka payment partner set unama enable wenawa.</p>
   </div>`}
   <h4 style="margin:16px 0 6px">🏦 Bank Account (athin gewanna)</h4>
   ${b.bankAcct?`<div style="background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-radius:16px;padding:16px"><div style="font-size:13px;opacity:.85">${esc(b.bankAcct.bank)}${b.bankAcct.branch?" · "+esc(b.bankAcct.branch):""}</div><div style="font-size:22px;letter-spacing:2px;margin:10px 0">${esc(b.bankAcct.accountMasked)}</div><div style="font-size:13px">${esc(b.bankAcct.name)}</div></div>
   <button type="button" class="btn" data-bank-acct-remove style="min-height:48px;margin-top:8px">Bank account eka ain karanna</button>`
   :`<div style="display:grid;gap:8px">
-    <input id="bankAcctName" class="fi" placeholder="Account eke nama (account holder name)" style="min-height:48px">
-    <div class="row" style="gap:8px"><input id="bankAcctBank" class="fi" placeholder="Bank eka (BOC / People's…)" style="flex:1;min-height:48px"><input id="bankAcctBranch" class="fi" placeholder="Branch eka" style="flex:1;min-height:48px"></div>
-    <input id="bankAcctNumber" class="fi" placeholder="Account number eka" inputmode="numeric" style="min-height:48px" aria-label="Bank account number">
+    <input id="bankAcctName" class="fi" placeholder="Account eke nama (account holder name)" style="min-height:48px" autocomplete="off">
+    <div class="row" style="gap:8px"><input id="bankAcctBank" class="fi" placeholder="Bank eka (BOC / People's…)" style="flex:1;min-height:48px" autocomplete="off"><input id="bankAcctBranch" class="fi" placeholder="Branch eka" style="flex:1;min-height:48px" autocomplete="off"></div>
+    <input id="bankAcctNumber" class="fi" placeholder="Account number eka" inputmode="numeric" style="min-height:48px" aria-label="Bank account number" autocomplete="off">
     <button type="button" class="btn pri" data-bank-acct-add style="min-height:48px">🏦 Bank account eka add karanna</button>
-    <p class="mu" style="font-size:12px;margin:0">🔒 Account details server eke save wela admin ta witharai pennanawa, athin gewanna. Card number/CVV/PIN danna epa. Login wenna ona.</p>
+    <p class="mu" style="font-size:12px;margin:0">🔒 Account details server eke save wela admin ta witharai pennanawa, athin gewanna. Card number/CVV/PIN/OTP danna epa. Login wenna ona.</p>
   </div>`}
   <h4 style="margin:16px 0 6px">💸 Payout request</h4>
   <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -9372,22 +9355,22 @@ function openBank(){openM("🏦 BANK — Monetization","",()=>{rsBankRender();rs
 if(typeof window!=="undefined")window.openBank=openBank;
 document.addEventListener("click",e=>{
   const c=e.target.closest&&e.target.closest("[data-bank-claim],[data-bank-creator],[data-bank-payout],[data-bank-milestone],[data-bank-milestone-all],[data-bank-card-add],[data-bank-card-remove],[data-bank-rupee-payout],[data-bank-acct-add],[data-bank-acct-remove],[data-bank-admin-load],[data-bank-admin-paid]");if(!c)return;
-  const b=rsBankLoad(),today=new Date().toISOString().slice(0,10);
+  const b=rsBankLoad(),today=rsBankToday();
   if(c.hasAttribute("data-bank-claim")){if(b.lastClaim!==today){b.lastClaim=today;rsBankAdd(b,RS_BANK_DAILY,"Daily check-in");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-creator")){const due=Math.max(0,rsBankUploads()*50-b.creatorClaimed);if(due>0){b.creatorClaimed+=due;rsBankAdd(b,due,"Creator bonus (Shorts uploads)");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-milestone-all")){const due=[];for(let mm=1000;mm<=(rsBankFollowers||0);mm+=1000){if(!b.claimedMilestones.includes(mm))due.push(mm);}if(due.length){due.forEach(mm=>b.claimedMilestones.push(mm));const amt=due.length*1000;b.rupees+=amt;b.history.unshift({at:Date.now(),pts:amt,label:"Followers reward Rs. "+amt.toLocaleString()+" ("+due.length+" x 1,000 followers)"});b.history=b.history.slice(0,30);rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. "+amt.toLocaleString()+" reward eka BANK balance ekata add kala!";}return;}
   if(c.hasAttribute("data-bank-milestone")){const m=+c.getAttribute("data-bank-milestone")||0;if(m&&m%1000===0&&!b.claimedMilestones.includes(m)&&(rsBankFollowers||0)>=m){b.claimedMilestones.push(m);b.rupees+=1000;b.history.unshift({at:Date.now(),pts:1000,label:"Followers reward Rs. 1,000 ("+m.toLocaleString()+" followers)"});b.history=b.history.slice(0,30);rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. 1,000 reward eka BANK balance ekata add kala!";}return;}
   if(c.hasAttribute("data-bank-card-add")){const name=((document.getElementById("bankCardName")||{}).value||"").trim(),bank=((document.getElementById("bankCardBank")||{}).value||"").trim(),last4=((document.getElementById("bankCardLast4")||{}).value||"").replace(/\D/g,""),exp=((document.getElementById("bankCardExp")||{}).value||"").trim();const fail=t=>{const msg=document.getElementById("bankMsg");if(msg)msg.textContent=t;};const digits=(name+" "+bank).replace(/\D/g,"");if(digits.length>=9){fail("⛔ Full card number eka danna epa! Nama, bank eka, anthima digits 4 witharai danna. CVV/PIN kawadawath danna epa.");return;}if(!name||!bank||last4.length!==4){fail("⚠️ Card eke nama, bank eke nama, anthima digits 4 danna.");return;}let expOk="";if(exp){const mm=exp.match(/^(0[1-9]|1[0-2])\/(\d{2})$/);if(!mm){fail("⚠️ Expiry eka MM/YY widihata danna (nathnam his thiyanna).");return;}const now=new Date(),ey=2000+ +mm[2],em=+mm[1];if(ey<now.getFullYear()||(ey===now.getFullYear()&&em<now.getMonth()+1)){fail("⚠️ Me card eka expire wela. Wena card ekak danna.");return;}expOk=exp;}b.card={name:name.slice(0,60),bank:bank.slice(0,60),last4:last4,exp:expOk};rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Visa card eka add kala (•••• "+last4+"). Full number eka save une na.";return;}
   if(c.hasAttribute("data-bank-card-remove")){if(!confirm("Visa card eka (•••• "+((b.card||{}).last4||"")+") ain karannada?"))return;b.card=null;rsBankSave(b);rsBankRender();return;}
-  if(c.hasAttribute("data-bank-acct-add")){const name=(document.getElementById("bankAcctName")||{}).value||"",bank=(document.getElementById("bankAcctBank")||{}).value||"",branch=(document.getElementById("bankAcctBranch")||{}).value||"",account=((document.getElementById("bankAcctNumber")||{}).value||"").replace(/[\s-]/g,"");const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Save karanawa…";rsBankApi("/bank/details",{method:"POST",body:JSON.stringify({name:name,bank:bank,branch:branch,account:account})}).then(d=>{b.bankAcct=d.details;rsBankSave(b);rsBankRender();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Bank account eka add kala ("+d.details.accountMasked+").";}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
+  if(c.hasAttribute("data-bank-acct-add")){const name=(document.getElementById("bankAcctName")||{}).value||"",bank=(document.getElementById("bankAcctBank")||{}).value||"",branch=(document.getElementById("bankAcctBranch")||{}).value||"",account=((document.getElementById("bankAcctNumber")||{}).value||"").replace(/[\s-]/g,"");const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Save karanawa…";c.disabled=true;c.style.opacity=".55";rsBankApi("/bank/details",{method:"POST",body:JSON.stringify({name:name,bank:bank,branch:branch,account:account})}).then(d=>{b.bankAcct=d.details;rsBankSave(b);rsBankRender();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Bank account eka add kala ("+d.details.accountMasked+").";}).catch(e=>{c.disabled=false;c.style.opacity="";const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
   if(c.hasAttribute("data-bank-acct-remove")){rsBankApi("/bank/details",{method:"DELETE"}).catch(()=>{});b.bankAcct=null;rsBankSave(b);rsBankRender();return;}
   if(c.hasAttribute("data-bank-admin-load")){const tok=((document.getElementById("bankAdminToken")||{}).value||"").trim();const box=document.getElementById("bankAdminList");if(box)box.textContent="⏳ Load karanawa…";fetch(rsBankBase()+"/bank/admin/payouts",{headers:{"x-admin-token":tok}}).then(r=>r.json()).then(d=>{if(!box)return;if(d.error){box.textContent="⚠️ "+d.error;return;}box.innerHTML=(d.payouts||[]).length?d.payouts.map(p=>`<div style="border:1px solid var(--line,#3333);border-radius:12px;padding:10px;margin:6px 0"><b>Rs. ${(+p.amount).toLocaleString()}</b> · @${esc(p.username||p.uid)} · ${esc(p.status)}<br>${esc(p.details.bank)}${p.details.branch?" · "+esc(p.details.branch):""}<br>${esc(p.details.name)}<br>Account: <b>${esc(p.details.account)}</b><br><span class="mu">${new Date(p.at).toLocaleString()}</span>${p.status!=="Paid"?`<br><button type="button" class="btn pri" data-bank-admin-paid="${esc(p.id)}" style="min-height:48px;margin-top:8px">✅ Gewuwa — Paid mark karanna</button>`:""}</div>`).join(""):"Payout requests na.";}).catch(e=>{if(box)box.textContent="⚠️ "+e.message;});return;}
   if(c.hasAttribute("data-bank-admin-paid")){const tok=((document.getElementById("bankAdminToken")||{}).value||"").trim();const id=c.getAttribute("data-bank-admin-paid");fetch(rsBankBase()+"/bank/admin/paid",{method:"POST",headers:{"Content-Type":"application/json","x-admin-token":tok},body:JSON.stringify({id:id})}).then(r=>r.json()).then(d=>{const m=document.getElementById("bankMsg");if(m)m.textContent=d.error?("⚠️ "+d.error):"✅ Paid mark kala.";const lb=document.querySelector("[data-bank-admin-load]");if(lb&&!d.error)lb.click();}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
-  if(c.hasAttribute("data-bank-rupee-payout")){if(b.rupees<1000||!b.bankAcct)return;const amt=b.rupees;if(!confirm("Rs. "+amt.toLocaleString()+" payout request eka bank account ekata yawannada?\nReward balance eka 0 wenawa, admin review ekata yanawa."))return;const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Payout request eka yawanawa…";rsBankApi("/bank/payout",{method:"POST",body:JSON.stringify({amount:amt})}).then(()=>{b.rupees=0;b.history.unshift({at:Date.now(),pts:-amt,label:"Bank payout request Rs. "+amt.toLocaleString()});rsBankSave(b);rsBankRender();rsBankFetchMe();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Rs. "+amt.toLocaleString()+" payout request eka yawwa. Admin ta notify kala, athin gewanawa.";}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
+  if(c.hasAttribute("data-bank-rupee-payout")){if(b.rupees<1000||!b.bankAcct)return;const amt=b.rupees;if(!confirm("Rs. "+amt.toLocaleString()+" payout request eka "+((b.bankAcct.bank||"Bank")+" "+(b.bankAcct.accountMasked||""))+" ekata yawannada?\nReward balance eka 0 wenawa, admin review ekata yanawa."))return;const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Payout request eka yawanawa…";c.disabled=true;c.style.opacity=".55";rsBankApi("/bank/payout",{method:"POST",body:JSON.stringify({amount:amt})}).then(()=>{b.rupees=0;b.history.unshift({at:Date.now(),pts:-amt,label:"Bank payout request Rs. "+amt.toLocaleString()});rsBankSave(b);rsBankRender();rsBankFetchMe();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Rs. "+amt.toLocaleString()+" payout request eka yawwa. Admin ta notify kala, athin gewanawa.";}).catch(e=>{c.disabled=false;c.style.opacity="";const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
   if(c.hasAttribute("data-bank-payout")){
     if(b.points<RS_BANK_MIN)return;
     const m=(document.getElementById("bankMethod")||{}).value||"Bank transfer";const pmsg=document.getElementById("bankMsg");if(m.startsWith("Visa")&&!b.card){if(pmsg)pmsg.textContent="⚠️ Issella Visa card eka add karanna (anthima digits 4 witharai), ita passe payout request karanna.";return;}if(m==="Bank transfer"&&!b.bankAcct){if(pmsg)pmsg.textContent="⚠️ Issella bank account eka add karanna, ita passe payout request karanna.";return;}
-    if(!confirm(b.points.toLocaleString()+" points payout request eka "+m+" haraha yawannada?\nPoints balance eka 0 wenawa, admin review ekata yanawa."))return;
+    const dest=m.startsWith("Visa")&&b.card?("Visa •••• "+b.card.last4):m==="Bank transfer"&&b.bankAcct?((b.bankAcct.bank||"Bank")+" "+(b.bankAcct.accountMasked||"")):m;if(!confirm(b.points.toLocaleString()+" points payout request eka "+dest+" ekata yawannada?\nPoints balance eka 0 wenawa, admin review ekata yanawa."))return;
     b.payouts.unshift({at:Date.now(),points:b.points,method:m,status:"Pending"});
     rsBankAdd(b,-b.points,"Payout request ("+m+")");rsBankSave(b);rsBankRender();
     const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Payout request eka save kala. Admin review eken passe kiyannam.";
