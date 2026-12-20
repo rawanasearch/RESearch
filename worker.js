@@ -320,7 +320,7 @@ async function apiSearch(request, env, url, ctx) {
   //    Free sources (Wikipedia, DuckDuckGo) only when that returns nothing.
   const web = await searchEntireWeb(q, env, ctx);
   let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source }));
-  if (!results.length && !domainOfQuery(normalizeQuery(q))) results = (await freeWeb(q, env)).filter((r) => isRelevant(r, q));
+  if (!results.length && !entityOfQuery(q)) results = (await freeWeb(q, env)).filter((r) => isRelevant(r, q));
 
   return new Response(JSON.stringify({
     version: "v1",
@@ -1416,10 +1416,10 @@ const CRAWL_SEEDS = [
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
-  "https://rwphysics.com/", "https://www.mytutor.lk/", "https://edumix.lk/institutes",
+  "https://rwphysics.com/", "https://echem.lk/", "https://www.mytutor.lk/", "https://edumix.lk/institutes",
   "https://www.vertexaca.lk/",
 ];
-export const LK_TEACHER_HOSTS = ["rwphysics.com", "mytutor.lk", "edumix.lk", "vertexaca.lk"];
+export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
@@ -1862,7 +1862,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, normalizeQuery } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2065,7 +2065,8 @@ export default {
             console.error("YouTube API error:", e);
           }
         }
-        if (!videos.length) videos = (await fetchBingVideos(query)).map((v) => ({ title: v.title, url: v.url, snippet: "", channel: "", thumb: "" }));
+        videos = relevantOnly(videos, query);
+        if (!videos.length) videos = (await fetchBingVideos(query)).map((v) => ({ title: v.title, url: v.url, snippet: "", channel: "", thumb: v.thumb || "" }));
         return new Response(JSON.stringify({ videos }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
         });
@@ -2173,7 +2174,7 @@ export default {
         const page = Math.min(10, Math.max(1, parseInt(new URL(request.url).searchParams.get("page") || "1", 10) || 1));
         const web = await searchEntireWeb(query, env, ctx, page);
         let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", thumb: r.thumb || undefined, sitelinks: r.sitelinks || undefined }));
-        if (page === 1 && results.length < 5 && !domainOfQuery(normalizeQuery(query))) {
+        if (page === 1 && results.length < 5 && !entityOfQuery(query)) {
           // Extra free sources must pass the same strict relevance gate —
           // unfiltered, this is where Microsoft/Crossref junk leaked in.
           const extra = (await freeWeb(query, env)).filter((r) => isRelevant(r, query));

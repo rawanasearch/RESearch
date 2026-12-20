@@ -1428,6 +1428,20 @@ function checkDidYouMean(q){
   }else dym.style.display="none";
 }
 
+function videoRelevant(v,q){
+  // Same gate as web results: brand/person/meaningful terms must match
+  // title/channel — no movie junk for teacher queries.
+  const stop=new Set(["lk","sri","lanka","the","and","for"]);
+  const terms=String(q||"").toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>2&&!stop.has(t));
+  if(!terms.length)return true;
+  const hay=((v.title||"")+" "+(v.channel||"")+" "+(v.url||"")).toLowerCase();
+  const squashed=hay.replace(/[^a-z0-9]/g,"");
+  if(terms.some(t=>squashed.includes(t))) {
+    const hits=terms.filter(t=>hay.includes(t)||squashed.includes(t)).length;
+    return hits>=Math.max(1,Math.min(2,Math.ceil(terms.length/2)));
+  }
+  return false;
+}
 async function fetchLiveVideos(q){
   let items=[];
   // 1. YouTube Data API v3 (if user configured key)
@@ -1452,7 +1466,7 @@ async function fetchLiveVideos(q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     try{
       const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`);
-      if(wr.videos?.length)return wr.videos.map(v=>({...v,provider:"yt",date:new Date(v.date||Date.now()).getTime()}));
+      if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",date:new Date(v.date||Date.now()).getTime()}));
     }catch(e){}
   }
   // 3. Free CORS-enabled live video search: Dailymotion API + Wikimedia Commons videos
@@ -1486,7 +1500,7 @@ async function fetchLiveVideos(q){
       }
     });
   }
-  return items;
+  return items.filter(v=>videoRelevant(v,q));
 }
 
 let NAV=[{view:"home",q:"",tab:"all"}],NAV_I=0;
