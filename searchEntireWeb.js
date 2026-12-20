@@ -670,7 +670,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "cut off marks sri lanka", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -685,7 +685,7 @@ export const LK_OFFICIAL = [
     aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
+    aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -777,9 +777,50 @@ export function curatedFoodResults(query) {
       snippet: `Authentic Sri Lankan ${topic} recipe, ingredients and cooking tips — Island Smile.`, source: "curated-lk", date: "" },
   ];
 }
+/* Google LK teacher directory: "<subject> teacher/classes sri lanka" means a
+   known Sri Lankan teacher's own site first, not a random YouTube video
+   (live: physics/maths teacher queries returned n=2, YouTube junk 1st,
+   rwphysics.com absent). Only verified teacher sites already in the index
+   seeds/entities; subjects without one fall through to normal search. */
+export function lkTeacherResults(query) {
+  const q = normalizeQuery(query);
+  if (!q || domainOfQuery(q)) return [];
+  if (/past papers?|marking scheme|\bresults?\b|ප්‍රතිඵල/.test(q)) return []; // exam intent keeps its set
+  if (/\b(india|indian|pakistan|usa|america|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+      && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
+  const wantsTeacher = /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති|ஆசிரியர்|வகுப்பு/.test(q);
+  if (!wantsTeacher) return [];
+  const subject = /physics|භෞතික|பௌதிக/.test(q) ? "physics"
+    : /chemistry|රසායන|இரசாயன/.test(q) ? "chemistry"
+    : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
+    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
+  if (!subject) return [];
+  const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
+    || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
+  if (!lkSignal) return [];
+  const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
+    snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
+  const bySubject = {
+    physics: [
+      { title: "RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes", url: "https://rwphysics.com/",
+        snippet: "A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).", source: "curated-lk", date: "" },
+      vertex],
+    chemistry: [
+      { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
+        snippet: "A/L Chemistry classes by Amila Dasanayake (අමිල දසනායක), Sri Lanka — Echem.lk.", source: "curated-lk", date: "" },
+      vertex],
+    maths: [vertex],
+    science: [
+      { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
+        snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
+      vertex],
+  };
+  return bySubject[subject] || [];
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
+  if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -2200,7 +2241,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v24/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v25/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2223,7 +2264,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v34:lk:${query}`;
+  return `web_search:v35:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

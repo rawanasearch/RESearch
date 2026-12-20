@@ -922,6 +922,30 @@ t("curated stub is not a bullet; card snippet cleaned + not mid-word",()=>{
 });
 console.log("ai-overview9 "+n+" passed");
 
+// LK robot run 9: meteo/z-score official aliases + subject-teacher directory
+const { lkTeacherResults } = await import("./searchEntireWeb.js");
+t("lk9 meteo + z score official first",()=>{
+  assert.ok(lkOfficialResults("meteo sri lanka")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("sri lanka meteo")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("කාලගුණ දෙපාර්තමේන්තුව")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("z score sri lanka")[0].url.includes("ugc.ac.lk"));
+  assert.ok(lkOfficialResults("z-score sri lanka 2025")[0].url.includes("ugc.ac.lk"));
+  assert.equal(lkOfficialResults("meteo italia").length,0);
+  assert.equal(lkOfficialResults("z score calculator").length,0);
+});
+t("lk9 subject teacher directory, teacher site first",()=>{
+  assert.ok(lkTeacherResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.ok(lkTeacherResults("best chemistry teacher sri lanka")[0].url.includes("echem.lk"));
+  assert.ok(lkTeacherResults("maths classes sri lanka")[0].url.includes("vertexaca.lk"));
+  assert.ok(lkTeacherResults("භෞතික විද්‍යා ගුරුවරයා").length>=1);
+  assert.ok(curatedIntentResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.equal(lkTeacherResults("physics past papers sri lanka").length,0);
+  assert.equal(lkTeacherResults("physics teacher india").length,0);
+  assert.equal(lkTeacherResults("biology teacher sri lanka").length,0); // no verified site yet
+  assert.equal(lkTeacherResults("rwphysics.com").length,0);
+});
+console.log("lk-run9 "+n+" passed");
+
 // ranking6 (robot 3 run 6): foreign utility junk sink, shops above
 // YouTube on price intent, budget category shopping beyond phones.
 const { curatedIntentResults: curated6 } = await import("./searchEntireWeb.js");
