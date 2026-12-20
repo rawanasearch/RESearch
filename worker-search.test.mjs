@@ -343,7 +343,7 @@ t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
 console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -375,6 +375,21 @@ t("trending LK-weighted, nothing dropped",()=>{
   assert.equal(r[0],"දිවයින");
   assert.ok(r.indexOf("sl w vs aus w")<r.indexOf("arsenal vs man utd"), r.join("|"));
   assert.ok(r.indexOf("bigg boss tamil season 10")>r.indexOf("harshitha samarawickrama"), r.join("|"));
+});
+t("suggest run8: newsday junk out, LK exam first, teacher prefix kept",()=>{
+  const ada=rankSuggestions("ada news",[[],["ada news sinhala","ada newsday resort and spa","ada newday resort hotel","ada news today"],[]]);
+  assert.ok(!ada.some(x=>/newsday|newday|resort/.test(x)), ada.join("|"));
+  assert.equal(ada[0],"ada news sinhala");
+  const ex=rankSuggestions("a level result",[lkExamSuggestions("a level result"),["a level results day 2026","a level results 2026","a level results day 2026 sri lanka"],[]]);
+  assert.ok(/sri lanka|doenets/.test(ex[0]), ex.join("|"));
+  assert.ok(ex.indexOf("a level results day 2026")>2, ex.join("|"));
+  assert.deepEqual(lkExamSuggestions("best phone"),[]);
+  const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rw physical therapy","rw physics classes"],[]]);
+  assert.equal(rw[0],"rw physics", rw.join("|"));
+  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
+  assert.ok(rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|"));
+  const bp=rankSuggestions("best phone",[[],["best phone plans","best phones 2026","best phone in sri lanka"],[]]);
+  assert.equal(bp[bp.length-1],"best phone plans", bp.join("|"));
 });
 console.log("autocomplete "+n+" passed");
 

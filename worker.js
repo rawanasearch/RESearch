@@ -1502,6 +1502,13 @@ export function tanglishSuggestions(q) {
   if (!/sri lanka|ilankai|tamil/.test(query)) { push(query + " sri lanka"); push(query + " tamil"); }
   return out.slice(0, 6);
 }
+export function lkExamSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const m = query.match(/^(a level|o level|a\/l|o\/l|scholarship)(\s+results?)?$/);
+  if (!m) return [];
+  const base = m[1] + " results";
+  return [base + " sri lanka", base + " doenets.lk", base + " online sri lanka", base + " release date sri lanka"];
+}
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
   const qLang = suggestLang(query);
@@ -1519,6 +1526,11 @@ export function rankSuggestions(q, lists) {
       if (/\bada ok\b/.test(t) && !/\bada ok\b/.test(query)) return;
       if (/\bnewsletter\b/.test(t) && !/\bnewsletter\b/.test(query)) return;
       if (/\bcrypto\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\bcrypto\b/.test(query)) return;
+      // "ada newsday resort and spa" / "ada newday resort hotel" for "ada
+      // news": Newsday is a US paper, the resort is in Turkey -- neither is
+      // the Sri Lankan news the user typed. Drop unless typed.
+      if (/\b(newsday|newday)\b/.test(t) && !/\b(newsday|newday)\b/.test(query)) return;
+      if (/\b(resort|spa|hotel)\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\b(resort|spa|hotel)\b/.test(query)) return;
       let s = weight / (i + 1);
       if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
@@ -1528,7 +1540,17 @@ export function rankSuggestions(q, lists) {
       if (query) for (const tok of query.split(" "))
         if (tok.length > 2 && !SINGLISH_WORDS.has(tok) && !TANGLISH_WORDS.has(tok) && !t.split(/[^a-z0-9]+/).some((x) => x.startsWith(tok) || tok.startsWith(x))) s -= 2.0;
       if (/sri lanka|colombo|\.lk\b/.test(t)) s += 1.0;        // location signal
-      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 1.0; // US carrier junk, not LK
+      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 2.5; // US carrier junk, not LK
+      // LK exam intent: "a level result" led with UK "results day 2026"
+      // rows, Sri Lanka rows 5th. Location weighs exam predictions too.
+      if (/\b(a level|o level|a\/l|o\/l|scholarship)\b/.test(query)) {
+        if (/sri lanka|doenets/.test(t)) s += 1.5;
+        if (/\bresults day\b/.test(t) && !/sri lanka/.test(t)) s -= 1.5; // UK results day
+      }
+      // Teacher/domain token: "rwphysics" -> "physics" drops the typed
+      // prefix; "rw physical therapy" is a US clinic chain, not RW Physics.
+      if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 2.0;
+      if (/\b(physical therapy|physiotherapy|physiotherapist)\b/.test(t) && !/therap|physio/.test(query)) s -= 1.5;
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1607,7 +1629,7 @@ async function suggestFor(q) {
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q)], ...(await Promise.all(jobs))];
+  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
