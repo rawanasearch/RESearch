@@ -319,3 +319,20 @@ t("trending rss parse",()=>{
   assert.deepEqual(r,["sri lanka cricket","gold price & lk"]);
 });
 console.log("autocomplete "+n+" passed");
+
+// Ranking/relevance: intent words are not topic terms (2026-12-20 robot 3)
+t("how-to junk matching only intent words dropped",()=>{
+  assert.equal(isRelevant({title:"How to Make Anything - Popular Mechanics",url:"https://popularmechanics.com/how-to-make-anything-diy/",snippet:"how to make diy projects"},"how to make kiribath"),false);
+  assert.ok(isRelevant({title:"Kiribath Recipe | Sri Lankan Milk Rice",url:"https://example.lk/kiribath-recipe",snippet:"ingredients and steps"},"how to make kiribath"));
+  assert.ok(isRelevant({title:"Pol sambol",url:"https://en.wikipedia.org/wiki/Pol_sambol",snippet:"coconut relish"},"how to make pol sambol"));
+  const v=queryVariants("how to make kiribath",1);
+  assert.ok(v.some(x=>x==="kiribath recipe"), v.join("|"));
+  assert.ok(v.some(x=>x.includes("sri lanka")));
+  assert.ok(queryVariants("how to reset router",1).some(x=>x==="reset router guide"));
+  const r=rankResults([
+    {title:"How to Make Anything",url:"https://popularmechanics.com/x",snippet:"how to make"},
+    {title:"Kiribath recipe",url:"https://example.com/kiribath",snippet:"kiribath ingredients"},
+  ],"how to make kiribath");
+  assert.equal(r[0].url,"https://example.com/kiribath");
+});
+console.log("howto-ranking "+n+" passed");
