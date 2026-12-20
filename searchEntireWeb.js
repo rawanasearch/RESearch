@@ -22,6 +22,29 @@ export function normalizeQuery(raw) {
     .slice(0, 200);
 }
 
+/* Google: "The language of your query determines how most results will be
+   displayed" (How Search Works). RESearch media ignored this: a Sinhala
+   query (අලියා) got setlang=en Bing, en Wikipedia and no LK news feeds,
+   so Images/News returned 0. Detect the script typed and ask every
+   upstream in that language (si/ta), like autocomplete already does. */
+export function queryLang(q) {
+  const t = String(q || "");
+  if (/[\u0D80-\u0DFF]/.test(t)) return "si";
+  if (/[\u0B80-\u0BFF]/.test(t)) return "ta";
+  return "en";
+}
+/* Sinhala/Tamil words inflect (අලියා -> අලියෙකු/අලින්): an exact-substring
+   gate drops real LK headlines. Non-ASCII terms also match on their stem
+   (all but the last two code units, min 3). */
+export function termMatches(hay, term) {
+  const h = String(hay || ""), t = String(term || "");
+  if (!t) return false;
+  if (h.includes(t)) return true;
+  if (/^[^\x00-\x7F]+$/.test(t) && t.length >= 4)
+    return h.includes(t.slice(0, Math.max(3, t.length - 2)));
+  return false;
+}
+
 function normalizeUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   try {
@@ -97,10 +120,14 @@ export function parseBingVideos(html) {
 }
 async function fetchBing(path, query, page) {
   const u = new URL(`https://www.bing.com${path}`);
+  const lang = queryLang(query);
   u.searchParams.set("q", query); if (path === "/search") u.searchParams.set("mkt", "en-LK"); // mkt breaks images/videos layouts
-  u.searchParams.set("setlang", "en"); u.searchParams.set("count", "20");
+  u.searchParams.set("setlang", lang); u.searchParams.set("count", "20");
   if (page > 1) u.searchParams.set("first", String((page - 1) * 10 + 1));
-  const res = await fetch(u.toString(), { headers: { "User-Agent": BROWSER_UA, "Accept-Language": path === "/search" ? "en-LK,en;q=0.9,si;q=0.8" : "en-US,en;q=0.9" }, signal: timeoutSignal(6000) });
+  const accept = lang === "en"
+    ? (path === "/search" ? "en-LK,en;q=0.9,si;q=0.8" : "en-US,en;q=0.9")
+    : `${lang}-LK,${lang};q=0.9,en;q=0.5`;
+  const res = await fetch(u.toString(), { headers: { "User-Agent": BROWSER_UA, "Accept-Language": accept }, signal: timeoutSignal(6000) });
   if (!res.ok) throw new Error(`bing HTTP ${res.status}`);
   return res.text();
 }
@@ -200,78 +227,6 @@ export function entityOfQuery(query) {
   }
   return null;
 }
-/* Google search operators (Search Help "Refine Google searches"): quotes =
-   exact phrase, site: = only that site/domain suffix, -word = exclude,
-   filetype: = only that file type, before:/after: = date range; intitle:/
-   inurl: work in practice too. Live before: "site:gov.lk passport" leaked
-   usa.gov, "sri lanka cricket -wikipedia" and "intitle:cricket" collapsed
-   to 1 result because operator tokens were treated as topic words. Parse
-   them out, search the plain topic (+ native operator variants upstream),
-   then enforce the operators on the ranked pool. */
-export function parseOperators(raw) {
-  const q = normalizeQuery(raw);
-  const ops = { sites: [], excludeSites: [], filetypes: [], intitle: [], inurl: [],
-    exclude: [], phrases: [], before: "", after: "", plain: q, has: false };
-  let rest = q.replace(/-?"([^"]+)"/g, (m, phrase) => {
-    const p = phrase.trim(); if (!p) return " ";
-    if (m.startsWith("-")) { ops.exclude.push(p); return " "; }
-    ops.phrases.push(p); return ` ${p} `;
-  });
-  rest = rest.replace(/(^|\s)(-?)(site|filetype|ext|intitle|inurl|before|after):([^\s]+)/g,
-    (m, sp, neg, kind, val) => {
-      if (kind === "site") (neg ? ops.excludeSites : ops.sites).push(val.replace(/^www\./, ""));
-      else if (kind === "filetype" || kind === "ext") ops.filetypes.push(val.replace(/^\./, ""));
-      else if (kind === "intitle") { ops.intitle.push(val); return ` ${val} `; }
-      else if (kind === "inurl") { ops.inurl.push(val); return ` ${val} `; }
-      else if (kind === "before") ops.before = val;
-      else if (kind === "after") ops.after = val;
-      return " ";
-    });
-  rest = rest.replace(/(^|\s)-([^\s]+)/g, (m, sp, w) => {
-    if (w.length > 1) ops.exclude.push(w);
-    return " ";
-  });
-  ops.plain = rest.replace(/\s+/g, " ").trim();
-  ops.has = !!(ops.sites.length || ops.excludeSites.length || ops.filetypes.length ||
-    ops.intitle.length || ops.inurl.length || ops.exclude.length || ops.phrases.length ||
-    ops.before || ops.after);
-  return ops;
-}
-export function applyOperators(items, opsOrQuery) {
-  const ops = typeof opsOrQuery === "string" ? parseOperators(opsOrQuery) : opsOrQuery;
-  if (!ops?.has) return items;
-  const siteMatch = (host, site) => site.startsWith(".")
-    ? host.endsWith(site) : host === site || host.endsWith("." + site);
-  const beforeT = ops.before ? Date.parse(ops.before) : NaN;
-  const afterT = ops.after ? Date.parse(ops.after) : NaN;
-  return (items || []).filter((item) => {
-    let host = "", path = "";
-    try { const u = new URL(item.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); }
-    catch { return false; }
-    if (ops.sites.length && !ops.sites.some((site) => siteMatch(host, site))) return false;
-    if (ops.excludeSites.some((site) => siteMatch(host, site))) return false;
-    if (ops.filetypes.length && !ops.filetypes.some((ext) =>
-      path.endsWith("." + ext) || item.kind === ext)) return false;
-    const title = (item.title || "").toLowerCase();
-    const hay = `${title} ${item.url || ""} ${item.snippet || ""} ${host}`.toLowerCase();
-    if (!ops.intitle.every((w) => title.includes(w))) return false;
-    if (!ops.inurl.every((w) => (item.url || "").toLowerCase().includes(w))) return false;
-    if (!ops.phrases.every((p) => hay.includes(p))) return false;
-    for (const w of ops.exclude) {
-      const hit = w.includes(" ") ? hay.includes(w)
-        : new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(hay);
-      if (hit) return false;
-    }
-    // Dates are sparse in our pool: drop only results whose known date is
-    // outside the range, never empty the page over missing metadata.
-    const t = item.date ? Date.parse(item.date) : NaN;
-    if (!Number.isNaN(t)) {
-      if (!Number.isNaN(beforeT) && t >= beforeT) return false;
-      if (!Number.isNaN(afterT) && t < afterT) return false;
-    }
-    return true;
-  });
-}
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   // Google matches the searcher's language: Sinhala/Tamil-script queries
@@ -329,17 +284,6 @@ export function relatedFor(query) {
 }
 export function queryVariants(query, page = 1) {
   const q = normalizeQuery(query);
-  const ops = parseOperators(q);
-  if (ops.has) {
-    // Operator query: upstream gets the native operator form (Bing honours
-    // site:/filetype:) plus the plain topic; applyOperators enforces it.
-    const plain = ops.plain || q;
-    const sitePart = ops.sites[0] ? ` site:${ops.sites[0]}` : "";
-    const ftPart = ops.filetypes[0] ? ` filetype:${ops.filetypes[0]}` : "";
-    return [...new Set([q, `${plain}${sitePart}${ftPart}`.trim(), plain,
-      ops.sites[0] && `${plain} ${ops.sites[0]}`,
-      ops.filetypes[0] && `${plain} ${ops.filetypes[0]}`].filter(Boolean))].slice(0, 8);
-  }
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
   let v;
@@ -756,8 +700,8 @@ export async function fetchWikipedia(query) {
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
   if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
-  return [...new Set(parseOperators(query).plain
-    .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
+  return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
+    .split(" ").filter((t) => (t.length > 2 || (/[^\x00-\x7F]/.test(t) && t.length >= 2)) && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
   // Question/intent words carry the intent, not the topic: a result matching
@@ -851,7 +795,7 @@ export function relevantOnly(items, query) {
     if (ent && !ent.panel) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
     if (!terms.length) return true;
     const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""} ${x.snippet || ""}`.toLowerCase();
-    const hits = terms.filter((t) => hay.includes(t)).length;
+    const hits = terms.filter((t) => termMatches(hay, t)).length;
     return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
   });
 }
@@ -913,7 +857,7 @@ export function parseYouTubeSearch(html) {
 }
 export async function fetchYouTubeSearch(query) {
   try {
-    const { text } = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=LK`, 2000000);
+    const { text } = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=${queryLang(query)}&gl=LK`, 2000000);
     return relevantOnly(parseYouTubeSearch(text), query);
   } catch { return []; }
 }
@@ -972,11 +916,15 @@ export function rankNews(items, now = Date.now()) {
 }
 export async function fetchNews(query) {
   const q = normalizeQuery(query);
-  const lk = /sri lanka|\blk\b|cricket/.test(q) || queryIntent(q) === "news";
+  const lang = queryLang(query);
+  // A Sinhala/Tamil query is a Sri Lankan query: LK feeds + local-language
+  // Google News must run (before: අලියා news = 0). LK place/weather topics
+  // too ("colombo weather" was months-old foreign sports news).
+  const lk = lang !== "en" || /sri lanka|\blk\b|cricket|colombo|kandy|galle|jaffna|weather|rain|flood|dengue/.test(q) || queryIntent(q) === "news";
   const jobs = [
     fetchText(`https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`, 300000)
       .then((r) => parseNewsRss(r.text)).catch(() => []),
-    fetchText(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en&gl=LK&ceid=LK:en`, 300000)
+    fetchText(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${lang}&gl=LK&ceid=LK:${lang}`, 300000)
       .then((r) => parseNewsRss(r.text, "Google News")).catch(() => []),
     // Google News clusters many publishers per story; a second Bing variant
     // (topic + Sri Lanka) surfaces LK publishers the plain query misses.
@@ -996,11 +944,11 @@ export async function fetchNews(query) {
     // (cricket) must mention the topic. No unrelated padding.
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
     const isLkFeed = LK_NEWS_FEEDS.some(([n]) => n === x.source);
-    if (terms.length && !terms.some((t) => hay.includes(t)) && !(isLkFeed && !terms.length)) continue;
+    if (terms.length && !terms.some((t) => termMatches(hay, t)) && !(isLkFeed && !terms.length)) continue;
     const intent = queryIntent(q);
     if (intent && intent !== "news" && intent !== "sport") {
       if (!isLkFeed && !/\.lk\//.test(x.url)) continue; // foreign exam/shopping news is junk here
-      if (terms.filter((t) => x.title.toLowerCase().includes(t)).length < 2) continue;
+      if (terms.filter((t) => termMatches(x.title.toLowerCase(), t)).length < 2) continue;
     }
     if (!terms.length && !isLkFeed && !/sri lanka|lanka/.test(hay)) continue;
     seen.add(k); seen.add(x.url); out.push(x);
@@ -1069,20 +1017,28 @@ export async function fetchImages(query) {
       }).filter(Boolean);
     })(),
     (async () => {
-      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
-      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
-      if (!r.ok) return [];
-      const d = await r.json();
-      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
-        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
-        thumb: pg.thumbnail.source, source: "wikipedia-image",
+      // Page images in the language typed first (si/ta Wikipedia), then en.
+      const lang = queryLang(query);
+      const langs = lang === "en" ? ["en"] : [lang, "en"];
+      const per = await Promise.allSettled(langs.map(async (L) => {
+        const u = `https://${L}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+        const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+        if (!r.ok) return [];
+        const d = await r.json();
+        return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+          title: pg.title, url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+          thumb: pg.thumbnail.source, source: "wikipedia-image",
+        }));
       }));
+      return per.flatMap((x) => x.status === "fulfilled" ? x.value : []);
     })(),
   ]);
   const out = [], seen = new Set();
   const push = (x) => { const k = (x.thumb || "").split("?")[0]; if (!k || seen.has(k)) return; seen.add(k); out.push(x); };
   if (site.status === "fulfilled" && site.value?.images) site.value.images.forEach(push);
-  if (bing.status === "fulfilled") bing.value.forEach(push);
+  // Bing Images goes LAST: from datacenter IPs its head is stock/abstract
+  // junk ("blue whale sri lanka" -> orange wave backgrounds). Real page
+  // images + Commons/Wikipedia lead, like Google Images; Bing fills depth.
   // og:image of top relevant pages (Google Images is mostly page images too)
   const pages = [...curatedIntentResults(query),
     ...(web.status === "fulfilled" ? dedupeAndRank(web.value.items || [], query) : [])]
@@ -1096,10 +1052,13 @@ export async function fetchImages(query) {
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
+  if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (isJunkImageUrl(x.thumb)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
+    if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
+        && !/(abstract|background|vector|stock|clipart)/i.test(query)) return false;
     if (intent === "exam") return /paper|exam|past/i.test(x.title || "") || x.source === "page-image" || x.source === "official-image";
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
@@ -1461,7 +1420,6 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
-  results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
@@ -1518,12 +1476,10 @@ function kvKey(query) {
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
-  const plainQ = parseOperators(query.replace(/\u0001p\d+$/, ""));
-  const summary = page === 1 && !plainQ.has
-    ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
+  const summary = page === 1 ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
   const payload = {
     query, page, hasMore: !!up.hasMore, summary, entity: up.entity || null,
-    related: page === 1 ? relatedFor(plainQ.plain || query.replace(/\u0001p\d+$/, "")) : [],
+    related: page === 1 ? relatedFor(query.replace(/\u0001p\d+$/, "")) : [],
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
