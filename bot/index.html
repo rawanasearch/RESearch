@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="description" content="J.A.V.E.S. + Tony — Madusara ge ekama AI assistant. JAVES ge voice/personas/HUD ha Tony ge knowledge documents, searchable memory, tool agents, routing ekathu wela. Command dila accounts walata gihin wada karawanna, Deep Research, Canvas, Gems, page/link kiyawanna, internet search, weather, file, photo, image edit. API key ekak one na (optional Gemini key ekak connect karannath puluwan).">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23faf9f6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%231287b8'/%3E%3Ccircle cx='26' cy='26' r='6' fill='%23bfe9f7'/%3E%3C/svg%3E">
 <title>J.A.V.E.S. + Tony — Madusara ge ekama AI assistant</title>
@@ -656,6 +656,53 @@
     .bubble table{font-size:.86rem}
     .bubble th,.bubble td{padding:6px 7px}
   }
+
+  /* ===== Gemini-in-Chrome style (Madusara screenshot): dark clean chat ===== */
+  :root{color-scheme:dark;--bg:#131314;--side-bg:#1b1c1d;--panel:#1e1f20;--panel2:#282a2c;
+    --ink:#e3e3e3;--muted:#9aa0a6;--line:#333537;--cyan:#8ab4f8;--cyan2:#a8c7fa;--accent-ink:#062e6f;
+    --user-bg:#2a2b2c;--bot-bg:transparent;--code-bg:#1e1f20;
+    --shadow:0 1px 3px rgba(0,0,0,.4);--shadow-lg:0 4px 24px rgba(0,0,0,.5)}
+  body{background:#131314}
+  .head{border-bottom:0;padding:10px 16px;gap:8px}
+  .head .title{font-size:1rem;font-weight:600}
+  .head .title .sub{display:none}
+  .head .status{font-size:.78rem}
+  .clock{display:none}
+  .orb-wrap{width:34px;height:34px}
+  .icon-btn{border:0;background:transparent;box-shadow:none;min-width:40px;min-height:40px;padding:0 10px}
+  .icon-btn:hover{background:#282a2c;color:var(--ink)}
+  .new-head span{display:none}
+  /* clean chat: clutter rows hidden, features via + and ⋮ menus */
+  .voice-row,.quick,.tools-row,.mode-toggle,.search-bar{display:none!important}
+  .personas{display:none}
+  .personas.open{display:grid}
+  .messages{gap:26px;padding-top:18px}
+  .msg.bot .who{display:none}
+  .msg.user .bubble{background:#2a2b2c;border-radius:24px;border-bottom-right-radius:24px;padding:12px 18px;max-width:85%}
+  .bubble{font-size:1.02rem;line-height:1.65}
+  .bubble ol{padding-left:26px}.bubble li{margin:8px 0}
+  .home-hero h1{background:linear-gradient(90deg,#4285f4,#9b72cb,#d96570);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .suggest-card,.sys-item{background:#1e1f20;border-color:#333537}
+  .composer-row{background:#1e1f20;border:1px solid #3c4043;border-radius:28px;flex-wrap:wrap;padding:8px}
+  .ctx-bar{flex:1 1 100%;display:flex;align-items:center;gap:8px;padding:2px 6px 6px;flex-wrap:wrap}
+  .ctx-chip{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:#c4c7c5;
+    font-size:.86rem;font-weight:600;min-height:36px;padding:5px 10px;border-radius:999px}
+  .ctx-chip:hover{background:#282a2c}
+  .ctx-chip.on{color:#a8c7fa}
+  .ctx-chip .ctx-x{color:#9aa0a6;font-weight:800}
+  .model-auto{flex:none;border:0;background:transparent;color:#c4c7c5;font-weight:600;font-size:.92rem;
+    min-height:44px;padding:6px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px}
+  .model-auto:hover{background:#282a2c}
+  .send{background:#a8c7fa;color:#062e6f}
+  .tool-btn{color:#c4c7c5}.tool-btn:hover{background:#282a2c;color:#fff}
+  .pop-menu{position:fixed;z-index:90;background:#282a2c;border:1px solid #3c4043;border-radius:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,.6);padding:8px;min-width:240px;max-width:min(320px,92vw)}
+  .pop-menu button{display:flex;width:100%;align-items:center;gap:10px;border:0;background:transparent;color:#e3e3e3;
+    text-align:left;font-weight:600;font-size:.95rem;min-height:46px;padding:9px 12px;border-radius:12px}
+  .pop-menu button:hover{background:#3c4043}
+  .pop-menu .pm-sub{display:block;color:#9aa0a6;font-size:.78rem;font-weight:500}
+  .side{background:#1b1c1d}
+  .meta{color:#80868b}
 </style>
 </head>
 <body>
@@ -1054,7 +1101,7 @@
         <input type="file" id="docInput" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" hidden>
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
         <label for="input" style="position:absolute;left:-9999px">Obage prashnaya</label>
-        <textarea id="input" rows="1" maxlength="4000" placeholder="JAVES ta command ekak ho prashnayak kiyanna..." autocomplete="off"></textarea>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="JAVES ta kiyanna...  (@ = link / file / photo danna)" autocomplete="off"></textarea>
         <button class="tool-btn" id="micBtn" type="button" aria-label="Katha karala type karanna" title="Katha karala type karanna">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
         </button>
@@ -1211,6 +1258,7 @@
   function geminiConnected(){ return !!geminiKey(); }
   var aiMode = read(AI_MODE_KEY);
   if (!AI_MODES.some(function(m){ return m.id === aiMode; })) aiMode = "normal";
+  if (aiMode === "gemini" && !geminiConnected()) aiMode = "normal"; /* key nathnam stuck wenna epa */
   var currentAbort = null, userStopped = false, generating = false;
   var chatSearchText = "", renamingId = null;
   var attached = null; /* {dataUrl, base64} */
@@ -2145,9 +2193,10 @@
   function askChatStream(context, citeSources, mode, onToken){
     var controller = ("AbortController" in window) ? new AbortController() : null;
     currentAbort = controller;
-    var timer = controller ? setTimeout(function(){ controller.abort(); }, 150000) : null;
+    var timer = controller ? setTimeout(function(){ controller.abort(); }, 25000) : null; /* first token watchdog */
     var full = "";
     function cleanup(){ if (timer) clearTimeout(timer); if (currentAbort === controller) currentAbort = null; }
+    function armTotal(){ if (timer) clearTimeout(timer); if (controller) timer = setTimeout(function(){ controller.abort(); }, 90000); }
     var opts = {
       method:"POST",
       headers:{ "Content-Type":"application/json" },
@@ -2189,7 +2238,7 @@
           if (typeof json.response === "string") piece = json.response;
           else if (json.choices && json.choices[0] && json.choices[0].delta &&
                    typeof json.choices[0].delta.content === "string") piece = json.choices[0].delta.content;
-          if (piece) { full += piece; onToken(full); }
+          if (piece) { if (!full) armTotal(); full += piece; onToken(full); }
         } catch(e){}
       }
       function pump(){
@@ -2380,7 +2429,7 @@
   }
 
   function askSearch(query){
-    return postJson("/search", { query:query }, 60000).then(function(data){
+    return postJson("/search", { query:query }, 12000).then(function(data){
       var results = (data && data.results) || [];
       return results.filter(function(r){ return r && r.url; }).slice(0, 6);
     });
@@ -4339,7 +4388,7 @@
   function isGreetingOnly(text){
     var t = String(text || "").trim().toLowerCase();
     return t.length <= 42 &&
-      /^(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela)[\s!.?]*$/.test(t);
+      /^(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|oya kawda|oba kawda|oyage nama mokakda|who are you)([\s,!.?]+(oya kawda|oba kawda|kohomada|oyage nama mokakda))?[\s!.?]*$/.test(t);
   }
   function agentParamStr(params, key, max){
     var v = params && params[key];
@@ -4510,7 +4559,7 @@
     return postJson("/agent", {
       command: String(text).slice(0, 1000),
       connected: { github:ghConnected(), cloudflare:cfConnected() }
-    }, 30000).then(function(data){
+    }, 8000).then(function(data){
       if (!data || !Array.isArray(data.steps)) throw new Error("bad-plan");
       return normalizeAgentSteps(data.steps, text);
     });
@@ -7136,31 +7185,21 @@
   }
   /* Side panel (RESearch athule iframe): parent eken context eka gannawa */
   window.javesClosePanel = function(){
-    /* RESearch panel ekata saha Chrome extension side panel ekata dekama —
-       close signal eke data na, e nisa "*" hari. */
-    try { parent.postMessage({type:"javes-close"}, "*"); } catch(err){}
+    try { parent.postMessage({type:"javes-close"}, location.origin); } catch(err){}
   };
   window.addEventListener("message", function(e){
-    /* Context eka enne RESearch page eken (same origin) ho JAVES Chrome
-       extension side panel eken (chrome-extension://) witharai. */
-    var fromExt = /^chrome-extension:\/\//.test(e.origin || "");
-    if ((e.origin !== location.origin && !fromExt) || !e.data || e.data.type !== "javes-context") return;
+    if (e.origin !== location.origin || !e.data || e.data.type !== "javes-context") return;
     var q = String(e.data.query || "").slice(0, 200);
-    var sel = String(e.data.selection || "").slice(0, 4000);
     var txt = String(e.data.text || "").slice(0, 6000);
-    var title = String(e.data.title || (fromExt ? "Current tab" : "RESearch")).slice(0,160);
     activeChat().pageContext = {
-      title: (q ? ("RESearch search: " + q) : title).slice(0,160),
+      title: (q ? ("RESearch search: " + q) : String(e.data.title || "RESearch")).slice(0,160),
       url: String(e.data.url || location.href).slice(0,500),
       text: ((q ? ("User RESearch eke search kale: " + q + "\n") : "") +
-             (sel ? ("User select karapu text eka:\n" + sel + "\n---\n") : "") +
-             (txt || (fromExt ? "User me page eka balamin innawa." : "RESearch page eka user balamin innawa."))).slice(0,6000),
+             (txt || "RESearch page eka user balamin innawa.")).slice(0,6000),
       at: Date.now()
     };
     saveChats();
-    setStatus("🔍 Sharing: " + (q ? q : (sel ? "selected text" : title)) + " — me context eka use karanawa");
-    if (window.javesPanelContext) window.javesPanelContext({
-      title:title, url:String(e.data.url || ""), query:q, selection:sel });
+    setStatus("🔍 Sharing: " + (q ? q : "RESearch") + " — me context eka use karanawa");
   });
   function pageInit(){
     $("pageChip").addEventListener("click", function(){
@@ -7446,6 +7485,154 @@
     syncGeminiChip();
   }
 
+
+  /* ---------- Gemini-style: ⋮ menu, + attach menu, @ sources, Sharing context, Auto model ---------- */
+  function geminiStyleInit(){
+    var head = document.querySelector(".head");
+    var title = $("headTitle");
+    if (title) title.innerHTML = "✨ JAVES";
+    /* ⋮ + ✕ (RESearch ekata) top bar ekata */
+    var dots = document.createElement("button");
+    dots.type="button"; dots.className="icon-btn"; dots.id="dotsBtn";
+    dots.setAttribute("aria-label","Thawa features"); dots.title="Thawa features";
+    dots.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+    var close = document.createElement("a");
+    close.className="icon-btn"; close.href="../"; close.id="closeBtn";
+    close.setAttribute("aria-label","RESearch ekata yanna"); close.title="RESearch ekata yanna";
+    close.style.textDecoration="none"; close.style.color="inherit";
+    close.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    if (head) { head.appendChild(dots); head.appendChild(close); }
+
+    var openMenu = null;
+    function closeMenu(){ if (openMenu) { openMenu.remove(); openMenu=null; } }
+    document.addEventListener("click", function(e){
+      if (openMenu && !openMenu.contains(e.target)) closeMenu();
+    });
+    function showMenu(anchor, items){
+      closeMenu();
+      var m = document.createElement("div"); m.className="pop-menu"; m.setAttribute("role","menu");
+      items.forEach(function(it){
+        var b=document.createElement("button"); b.type="button";
+        b.innerHTML = "<span>" + it.label + (it.sub ? '<span class="pm-sub">'+it.sub+"</span>" : "") + "</span>";
+        b.addEventListener("click", function(){ closeMenu(); it.fn(); });
+        m.appendChild(b);
+      });
+      document.body.appendChild(m);
+      var r = anchor.getBoundingClientRect();
+      m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + "px";
+      var top = r.top - m.offsetHeight - 8;
+      m.style.top = (top > 8 ? top : r.bottom + 8) + "px";
+      openMenu = m;
+    }
+    function clickId(id){ var el=$(id); if (el) el.click(); }
+    function prefill(text){ input.value=text; charCountEl.textContent=String(text.length); autoGrow(); input.focus(); }
+
+    dots.addEventListener("click", function(e){
+      e.stopPropagation();
+      showMenu(dots, [
+        {label:"✨ JAVES Live — katha karanna", sub:"Voice conversation", fn:function(){ clickId("voiceModeBtn"); }},
+        {label:"🔬 Deep Research", sub:"Gaburu report ekak sources ekka", fn:function(){ clickId("deepChip"); input.focus(); }},
+        {label:"📝 Canvas", sub:"Document liyanna, AI edit", fn:function(){ clickId("canvasChip"); }},
+        {label:"💎 Gems (Agents)", sub:"Persona / agent thoranna", fn:function(){ clickId("modeToggle"); }},
+        {label:"🌐 Internet search " + (searchOn ? "ON" : "OFF"), sub:"Obala on/off karanna", fn:function(){ clickId("searchToggle"); }},
+        {label:"🐙 GitHub", fn:function(){ clickId("ghChip"); }},
+        {label:"🔐 Mage Accounts", sub:"Agent mode ekkama", fn:function(){ clickId("accChip"); }},
+        {label:"✨ Gemini (optional key)", sub:"Default API key ona na", fn:function(){ clickId("geminiChip"); }},
+        {label:"🔗 Page ekak kiyawanna", fn:function(){ clickId("pageChip"); }},
+        {label:"⬇️ Chat eka download", fn:function(){ var b=document.querySelector(".export-chat"); if(b) b.click(); }}
+      ]);
+    });
+
+    /* + attach menu (@ sources wage) */
+    var attachBtn = $("attachBtn");
+    function attachItems(){
+      return [
+        {label:"🖼️ Photo ekak danna", sub:"Photo eka gana ahanna", fn:function(){ fileInput.click(); }},
+        {label:"📷 Camera eken photo ekak", fn:function(){ $("cameraInput").click(); }},
+        {label:"📄 File ekak danna", sub:".txt .md .csv .json", fn:function(){ $("docInput").click(); }},
+        {label:"🔗 Link / page ekak danna", sub:"@ tab ekak wage — page eka kiyawanawa", fn:function(){ prefill("me page eka kiyawanna: "); }},
+        {label:"✨ Image ekak hadanna", fn:function(){ if(!imageMode) imageBtn.click(); input.focus(); }},
+        {label:"🔍 RESearch context share karanna", sub:"RESearch page eka context ekata danna", fn:function(){ shareResearch(true); }}
+      ];
+    }
+    if (attachBtn) attachBtn.addEventListener("click", function(e){
+      e.stopPropagation(); e.stopImmediatePropagation(); showMenu(attachBtn, attachItems());
+    }, true);
+    input.addEventListener("input", function(){
+      if (/(^|\s)@$/.test(input.value)) {
+        input.value = input.value.replace(/@$/, "");
+        showMenu(attachBtn || input, attachItems());
+      }
+    });
+
+    /* Composer: Sharing context chip + Auto model selector */
+    var row = document.querySelector(".composer-row");
+    var ctxBar = document.createElement("div"); ctxBar.className="ctx-bar";
+    var shareChip = document.createElement("button");
+    shareChip.type="button"; shareChip.className="ctx-chip"; shareChip.id="shareChip";
+    shareChip.setAttribute("aria-pressed","false");
+    function paintShare(on){
+      shareChip.classList.toggle("on", !!on);
+      shareChip.setAttribute("aria-pressed", on ? "true" : "false");
+      shareChip.innerHTML = on
+        ? '🔍 Sharing: RESearch <span class="ctx-x" aria-hidden="true">✕</span>'
+        : '🔍 Sharing: na — RESearch context danna obanna';
+    }
+    paintShare(false);
+    var sharing = false;
+    function shareResearch(forceOn){
+      if (sharing && !forceOn) {
+        sharing=false; paintShare(false);
+        if (activeChat().pageContext && /rawanasearch\.github\.io\/RESearch\/?$/.test(activeChat().pageContext.url||"")) {
+          activeChat().pageContext=null; saveChats();
+        }
+        setStatus("Sharing off kala — RESearch context eka ain kala");
+        return;
+      }
+      sharing=true; paintShare(true);
+      setStatus("🔍 RESearch page eka context ekata danawa...");
+      postJson("/read", { url:"https://rawanasearch.github.io/RESearch/" }, 60000).then(function(data){
+        var text = String((data && data.text) || "").trim();
+        activeChat().pageContext = {
+          title:String((data && data.title) || "RESearch").slice(0,160),
+          url:"https://rawanasearch.github.io/RESearch/",
+          text:(text || "RESearch — Madusara ge search app eka: Google wage search, Shorts, JAVES AI button.").slice(0,6000),
+          at:Date.now()
+        };
+        saveChats();
+        setStatus("🔍 Sharing: RESearch — dan prashna walata me context eka use karanawa");
+      }).catch(function(){
+        activeChat().pageContext = { title:"RESearch", url:"https://rawanasearch.github.io/RESearch/",
+          text:"RESearch — Madusara ge search app eka (rawanasearch.github.io/RESearch): Google wage search, TikTok wage Shorts, JAVES AI button, RESearchBot crawler.", at:Date.now() };
+        saveChats();
+        setStatus("🔍 Sharing: RESearch context eka damma");
+      });
+    }
+    shareChip.addEventListener("click", function(){ shareResearch(false); });
+    ctxBar.appendChild(shareChip);
+    if (row) row.insertBefore(ctxBar, row.firstChild);
+
+    var autoBtn = document.createElement("button");
+    autoBtn.type="button"; autoBtn.className="model-auto"; autoBtn.id="modelAutoBtn";
+    autoBtn.setAttribute("aria-label","Model thoranna (Auto / Fast / Normal / Smart / Think / Gemini)");
+    var AUTO_LABELS = { normal:"Auto", fast:"Fast", smart:"Smart", think:"Think", gemini:"✨ Gemini" };
+    function paintAuto(){ autoBtn.innerHTML = (AUTO_LABELS[aiMode] || "Auto") +
+      ' <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'; }
+    paintAuto();
+    autoBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      showMenu(autoBtn, [
+        {label:"Auto", sub:"Tony routing — prashnaya anuwa mode eka auto · API key ona na", fn:function(){ setAiMode("normal"); paintAuto(); setStatus("Auto mode — Tony routing, API key ona na"); }},
+        {label:"⚡ Fast", sub:"Ikman uththara", fn:function(){ setAiMode("fast"); paintAuto(); }},
+        {label:"🚀 Smart", sub:"Amaru prashna walata", fn:function(){ setAiMode("smart"); paintAuto(); }},
+        {label:"🤔 Think", sub:"Hithala step by step", fn:function(){ setAiMode("think"); paintAuto(); }},
+        {label:"✨ Gemini", sub:"Optional key — real Gemini model", fn:function(){ setAiMode("gemini"); paintAuto(); }}
+      ]);
+    });
+    if (row && micBtn) row.insertBefore(autoBtn, micBtn);
+    setInterval(paintAuto, 1500);
+  }
+
   /* ---------- Init ---------- */
   if (aiMode === "gemini" && !geminiConnected()) {
     aiMode = "normal";
@@ -7466,12 +7653,297 @@
   canvasInit();
   geminiInit();
   pageInit();
+  geminiStyleInit();
   updateAboutStatus(false);
   checkReminders();
   setInterval(checkReminders, 5000);
   setSearchOn(searchOn, true);
   if (greetingPending()) $("greetBar").classList.add("show");
   setStatus("Ready — prashnayak ahanna");
+})();
+</script>
+<!-- JAVES panel mode (Gemini-in-Chrome screenshot wage): ?panel=1 weddi witharai.
+     RESearch side panel eketh, Chrome extension side panel eketh ekama look eka:
+     "Ready when you are", suggestion chips, Sharing chip, + menu, @ connectors,
+     Auto selector, mic. Core chat logic eka wenas karanne na — thiyena buttons
+     click karala wada karanne. -->
+<style>
+body.javes-panel{background:#131314}
+body.javes-panel .app{grid-template-columns:1fr}
+body.javes-panel .side,body.javes-panel .scrim,body.javes-panel .voice-row,
+body.javes-panel .greet,body.javes-panel .quick,body.javes-panel .tools-row,
+body.javes-panel .mode-toggle,body.javes-panel .personas,
+body.javes-panel .search-bar,body.javes-panel .chips,
+body.javes-panel .head .menu-btn,body.javes-panel .head .clock,
+body.javes-panel .head .persona-line,body.javes-panel .meta{display:none!important}
+body.javes-panel .panel.main{background:#131314;color:#e3e3e3}
+body.javes-panel .head{border-bottom:1px solid #2c2c2e;padding:10px 14px}
+body.javes-panel .head .title{font-size:.98rem;color:#e3e3e3}
+body.javes-panel .head .title .sub{display:none}
+body.javes-panel .status{color:#9aa0a6;font-size:.78rem}
+body.javes-panel.is-home .messages{justify-content:flex-start}
+body.javes-panel .home-hero,body.javes-panel .agent-chips,
+body.javes-panel .sys-card,body.javes-panel .suggest-grid{display:none!important}
+body.javes-panel .composer{padding:6px 12px calc(10px + env(safe-area-inset-bottom,0px))}
+body.javes-panel .composer-row{background:#1e1f20;border:1px solid #3c4043;border-radius:26px;padding:6px}
+body.javes-panel #input{color:#e3e3e3;background:transparent}
+body.javes-panel #input::placeholder{color:#9aa0a6}
+body.javes-panel .tool-btn{color:#c4c7c5}
+body.javes-panel .send{background:#a8c7fa;color:#062e6f;border-radius:999px}
+#jpReady{padding:34px 22px 8px;display:none}
+body.javes-panel.is-home #jpReady{display:block}
+#jpReady h2{margin:0 0 6px;font-size:1.55rem;font-weight:500;color:#e3e3e3}
+#jpReady p{margin:0 0 20px;color:#9aa0a6;font-size:.92rem}
+#jpChips{display:flex;flex-direction:column;gap:9px;align-items:flex-start}
+#jpChips button{border:1px solid #3c4043;background:#1e1f20;color:#e3e3e3;border-radius:999px;
+  padding:10px 16px;font:500 .92rem system-ui,sans-serif;cursor:pointer;text-align:left;max-width:100%}
+#jpChips button:hover{background:#2c2c2e;border-color:#8ab4f8}
+#jpBar{display:none;align-items:center;gap:6px;padding:8px 12px 0;position:relative}
+body.javes-panel #jpBar{display:flex}
+#jpShare{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12.5px;color:#b8c7fa;background:#1e2a4a;border:0;border-radius:999px;
+  padding:6px 12px;cursor:pointer;text-align:left}
+#jpShare.off{color:#9aa0a6;background:#232325}
+.jp-tool{border:0;background:transparent;color:#c4c7c5;font-size:19px;cursor:pointer;
+  border-radius:999px;width:38px;height:38px;line-height:1;flex:none}
+.jp-tool:hover{background:#2c2c2e}
+#jpAuto{background:#1e1f20;color:#e3e3e3;border:1px solid #3c4043;border-radius:999px;
+  padding:7px 10px;font:600 .85rem system-ui,sans-serif;cursor:pointer;flex:none}
+#jpMenu{position:absolute;left:12px;bottom:52px;z-index:60;background:#282a2c;border:1px solid #3c4043;
+  border-radius:16px;padding:6px;min-width:230px;box-shadow:0 12px 32px rgba(0,0,0,.5);display:none}
+#jpMenu.open{display:block}
+#jpMenu button{display:flex;width:100%;gap:10px;align-items:center;border:0;background:transparent;
+  color:#e3e3e3;padding:10px 12px;border-radius:10px;font:500 .92rem system-ui,sans-serif;
+  cursor:pointer;text-align:left}
+#jpMenu button:hover{background:#3c4043}
+#jpMenu .jp-sub{display:block;color:#9aa0a6;font-size:.78rem;font-weight:400}
+</style>
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  if (params.get("panel") !== "1") return;
+  document.body.classList.add("javes-panel");
+  var input = document.getElementById("input");
+  var form = document.getElementById("composer");
+  var messages = document.getElementById("messages");
+  if (!input || !form || !messages) return;
+  input.placeholder = "Ask JAVES — Type @ for connectors";
+
+  var ctx = null; /* {title,url,query,selection} */
+
+  function ask(text){
+    if (!text) return;
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new Event("submit", { cancelable:true }));
+  }
+  function clickId(id){
+    var el = document.getElementById(id);
+    if (el) el.click();
+    return !!el;
+  }
+  function prefill(text){
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+    input.focus();
+  }
+
+  /* ---------- Ready when you are + suggestion chips ---------- */
+  var ready = document.createElement("div");
+  ready.id = "jpReady";
+  var h2 = document.createElement("h2");
+  h2.textContent = "Ready when you are";
+  var sub = document.createElement("p");
+  sub.textContent = "✨ JAVES — prashnayak ahanna, command ekak denna, nathnam pahala chip ekak obanna.";
+  var chips = document.createElement("div");
+  chips.id = "jpChips";
+  ready.appendChild(h2); ready.appendChild(sub); ready.appendChild(chips);
+  messages.parentNode.insertBefore(ready, messages);
+
+  function paintChips(){
+    chips.innerHTML = "";
+    var list;
+    if (ctx && ctx.selection) {
+      list = [
+        ["✂️ Select karapu text eka explain karanna", "Select karapu text eka saralawa explain karanna"],
+        ["🌐 Sinhala walata translate karanna", "Select karapu text eka Sinhala walata translate karanna"],
+        ["📌 Wadagath points tika kiyanna", "Select karapu text eke wadagathma points tika bullet widiyata kiyanna"]
+      ];
+    } else if (ctx && ctx.query) {
+      list = [
+        ["🔍 “" + ctx.query.slice(0, 34) + "” gana summarize karanna",
+         "Mama search karapu “" + ctx.query + "” gana results walin sarala summary ekak denna"],
+        ["⭐ Hodama result eka mokakda?", "Me search results walin hodama eka thorala, ayida kiyanna"],
+        ["🤔 What can you do?", "What can you do? Oyata karanna puluwan dewal kiyanna"]
+      ];
+    } else if (ctx && (ctx.title || ctx.url)) {
+      list = [
+        ["📄 Me page eka summarize karanna", "Me page eka saralawa summarize karanna — wadagath points tika"],
+        ["❓ Me page eke thiyenne mokakda?", "Me page eke thiyenne mokakda kiyala saralawa kiyanna"],
+        ["🤔 What can you do?", "What can you do? Oyata karanna puluwan dewal kiyanna"]
+      ];
+    } else {
+      list = [
+        ["🤔 What can you do?", "What can you do? Oyata karanna puluwan dewal kiyanna"],
+        ["🌤️ Ada weather eka kohomada?", "Ada weather eka kohomada?"],
+        ["🐙 Mage GitHub repos pennanna", "mage repos pennanna"],
+        ["📝 Business plan ekak canvas ekata liyanna", "business plan ekak canvas ekata liyanna"]
+      ];
+    }
+    list.forEach(function(pair){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = pair[0];
+      b.addEventListener("click", function(){ ask(pair[1]); });
+      chips.appendChild(b);
+    });
+  }
+
+  /* ---------- Sharing chip + + menu + Auto + mic bar ---------- */
+  var bar = document.createElement("div");
+  bar.id = "jpBar";
+  var share = document.createElement("button");
+  share.id = "jpShare";
+  share.type = "button";
+  share.className = "off";
+  share.textContent = "🔍 Sharing: —";
+  share.title = "Share wela thiyena page/search eka gana ahanna obanna";
+  share.addEventListener("click", function(){
+    if (ctx && ctx.selection) ask("Select karapu text eka saralawa explain karanna");
+    else if (ctx && ctx.query) ask("Mama search karapu “" + ctx.query + "” gana sarala summary ekak denna");
+    else if (ctx && (ctx.title || ctx.url)) ask("Me page eka saralawa summarize karanna");
+    else prefill("Me page eka kiyawanna: ");
+  });
+
+  var menu = document.createElement("div");
+  menu.id = "jpMenu";
+  menu.setAttribute("role", "menu");
+  var CONNECTORS = [
+    ["🐙", "GitHub", "Repos, issues, PRs balanna", function(){ clickId("ghChip"); }],
+    ["🔐", "Accounts", "Mage Accounts panel eka", function(){ clickId("accChip"); }],
+    ["📚", "Knowledge", "Documents walin hoyanna", function(){ prefill("mage documents walin hoyanna: "); }],
+    ["📝", "Canvas", "Document ekak liyanna/edit karanna", function(){ clickId("canvasChip"); }],
+    ["🔬", "Deep Research", "Gaburu report ekak", function(){ clickId("deepChip"); prefill("deep research: "); }],
+    ["🔗", "Page ekak kiyawanna", "Link ekak dunnaama kiyawanawa", function(){ clickId("pageChip"); }],
+    ["✨", "Gemini (optional)", "Optional key mode eka", function(){ clickId("geminiChip"); }],
+    ["🌐", "Internet search", "Search on/off karanna", function(){ clickId("searchToggle"); }]
+  ];
+  function paintMenu(onlyConnectors){
+    menu.innerHTML = "";
+    var items = onlyConnectors ? CONNECTORS : [
+      ["📷", "Photo ekak danna", "Image ekak attach karanna", function(){ clickId("attachBtn"); }],
+      ["🎨", "Image ekak hadanna", "Describe karala hadanna", function(){ clickId("imageBtn"); }]
+    ].concat(CONNECTORS);
+    items.forEach(function(item){
+      var b = document.createElement("button");
+      b.type = "button";
+      var ico = document.createElement("span"); ico.textContent = item[0];
+      var wrap = document.createElement("span");
+      wrap.textContent = item[1];
+      var s = document.createElement("span"); s.className = "jp-sub"; s.textContent = item[2];
+      wrap.appendChild(s);
+      b.appendChild(ico); b.appendChild(wrap);
+      b.addEventListener("click", function(){
+        menu.classList.remove("open");
+        item[3]();
+      });
+      menu.appendChild(b);
+    });
+  }
+  function toggleMenu(onlyConnectors){
+    var wasOpen = menu.classList.contains("open");
+    paintMenu(onlyConnectors);
+    menu.classList.toggle("open", !wasOpen || onlyConnectors);
+  }
+
+  var plus = document.createElement("button");
+  plus.className = "jp-tool";
+  plus.type = "button";
+  plus.textContent = "+";
+  plus.title = "Photo, file, connectors";
+  plus.setAttribute("aria-label", "Attach ho connectors menu eka open karanna");
+  plus.addEventListener("click", function(e){ e.stopPropagation(); toggleMenu(false); });
+
+  var at = document.createElement("button");
+  at.className = "jp-tool";
+  at.type = "button";
+  at.textContent = "@";
+  at.title = "Connectors";
+  at.setAttribute("aria-label", "Connectors menu eka open karanna");
+  at.addEventListener("click", function(e){ e.stopPropagation(); toggleMenu(true); });
+
+  /* Auto selector: Auto = Tony routing (Normal base), anith ewa model buttons */
+  var auto = document.createElement("select");
+  auto.id = "jpAuto";
+  auto.setAttribute("aria-label", "AI mode thoranna (Auto, Fast, Normal, Smart, Think)");
+  [["auto", "Auto"], ["fast", "⚡ Fast"], ["normal", "🧠 Normal"],
+   ["smart", "🚀 Smart"], ["think", "🤔 Think"]].forEach(function(pair){
+    var o = document.createElement("option");
+    o.value = pair[0]; o.textContent = pair[1];
+    auto.appendChild(o);
+  });
+  auto.addEventListener("change", function(){
+    var want = auto.value === "auto" ? "normal" : auto.value;
+    var labels = { fast:"Fast", normal:"Normal", smart:"Smart", think:"Think" };
+    var btns = document.querySelectorAll("#modelRow .model-btn");
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].textContent.indexOf(labels[want]) !== -1) { btns[i].click(); break; }
+    }
+    input.focus();
+  });
+
+  var mic = document.createElement("button");
+  mic.className = "jp-tool";
+  mic.type = "button";
+  mic.textContent = "🎤";
+  mic.title = "Katha karala type karanna";
+  mic.setAttribute("aria-label", "Katha karala type karanna");
+  mic.addEventListener("click", function(){ clickId("micBtn"); });
+
+  bar.appendChild(plus);
+  bar.appendChild(at);
+  bar.appendChild(share);
+  bar.appendChild(auto);
+  bar.appendChild(mic);
+  bar.appendChild(menu);
+  form.parentNode.insertBefore(bar, form);
+
+  document.addEventListener("click", function(e){
+    if (!menu.contains(e.target)) menu.classList.remove("open");
+  });
+
+  /* Type @ -> connectors menu (Gemini wage) */
+  input.addEventListener("input", function(){
+    var v = input.value;
+    if (/(^|\s)@$/.test(v)) {
+      paintMenu(true);
+      menu.classList.add("open");
+    } else if (menu.classList.contains("open") && v.indexOf("@") === -1) {
+      menu.classList.remove("open");
+    }
+  });
+  input.addEventListener("keydown", function(e){
+    if (e.key === "Escape") menu.classList.remove("open");
+  });
+
+  /* Context eka awama chip + chips update (bot listener eken call wenawa) */
+  window.javesPanelContext = function(next){
+    ctx = next || null;
+    if (ctx && (ctx.query || ctx.selection || ctx.title || ctx.url)) {
+      share.classList.remove("off");
+      share.textContent = "🔍 Sharing: " + String(
+        ctx.selection ? "selected text" :
+        ctx.query ? "“" + ctx.query.slice(0, 34) + "”" :
+        (ctx.title || ctx.url)).slice(0, 48);
+    } else {
+      share.classList.add("off");
+      share.textContent = "🔍 Sharing: —";
+    }
+    paintChips();
+  };
+
+  paintChips();
 })();
 </script>
 <!-- JAVES panel mode (Gemini-in-Chrome screenshot wage): ?panel=1 weddi witharai.
