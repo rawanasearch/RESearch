@@ -1701,6 +1701,33 @@ export function lkExamSuggestions(q) {
   const base = m[1] + " results";
   return [base + " sri lanka", base + " doenets.lk", base + " online sri lanka", base + " release date sri lanka"];
 }
+/* LK teacher brands typed as one token: "rwphysics" led with bare "physics"
+   2nd and "echem" with echemistry/ecchymosis above echem.lk. Google predicts
+   the brand the user typed (navigational), so curated brand rows lead and
+   rankSuggestions drops rows that are not that brand. */
+const BRAND_SUGGESTIONS = {
+  rwphysics: ["rwphysics.com", "rw physics classes", "rw physics youtube", "rw physics facebook"],
+  echem: ["echem.lk", "echem lk login", "amila dasanayake chemistry", "echem lk classes"],
+};
+export function brandSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase();
+  if (BRAND_SUGGESTIONS[query]) return [...BRAND_SUGGESTIONS[query]];
+  if (query.length >= 5) for (const b of Object.keys(BRAND_SUGGESTIONS))
+    if (b.startsWith(query)) return [...BRAND_SUGGESTIONS[b]];
+  return [];
+}
+export function isBrandQuery(q) { return !!BRAND_SUGGESTIONS[String(q || "").trim().toLowerCase()]; }
+/* LK utility intent typed without a place ("electricity bill chek") predicted
+   KSA/Oman/Pakistan rows. Location: the Sri Lankan service is the prediction. */
+export function lkUtilitySuggestions(q) {
+  const query = suggestVariantFix(q);
+  if (/electricity bill|විදුලි බිල/.test(query)) return ["electricity bill check online sri lanka", "ceb electricity bill check", "electricity bill check sri lanka"];
+  if (/water bill/.test(query)) return ["water bill check online sri lanka", "waterboard bill check sri lanka"];
+  if (/train timetable|train time table|දුම්රිය කාලසටහන/.test(query) && !/sri lanka|colombo|kandy|galle|jaffna/.test(query))
+    return ["train timetable sri lanka", "railway timetable sri lanka"];
+  if (/lotter/.test(query) && !/sri lanka/.test(query)) return ["lottery results sri lanka", "nlb lottery results", "dlb lottery results"];
+  return [];
+}
 const WORD_COMPLETIONS = [["cric", "cricket"], ["weath", "weather"], ["resul", "results"], ["schol", "scholarship"], ["phys", "physics"], ["chem", "chemistry"], ["biol", "biology"], ["tuition", "tuition"], ["univer", "university"], ["sinhal", "sinhala"], ["colomb", "colombo"], ["exam", "exam"], ["gold", "gold"], ["news", "news"]];
 export function wordCompletionSuggestions(q) {
   const query = suggestVariantFix(q);
@@ -1759,6 +1786,22 @@ export function rankSuggestions(q, lists) {
       if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 3.5;
       if (query && !query.includes(" ") && t.replace(/[^a-z0-9]/g, "").startsWith(query)) s += 2.0; // keeps whole typed token (rwphysics.com, rw physics)
       if (/\b(physical therapy|physiotherapy|physiotherapist)\b/.test(t) && !/therap|physio/.test(query)) s -= 1.5;
+      // Exact LK brand: keep only that brand / its teacher, drop lookalike
+      // words ("echemistry", "ecchymosis", bare "physics" for rwphysics).
+      if (isBrandQuery(query)) {
+        const spaced = query === "rwphysics" ? "rw physics" : "\u0000";
+        const keep = new RegExp("(^|\\s)" + query + "(\\s|\\.|$|portal|login)").test(t)
+          || t.includes(spaced) || /roshan wickramaarachchi|amila dasanayake/.test(t);
+        if (!keep) return;
+        if (/\.lk\b|\.com\b/.test(t)) s += 2.0;
+      }
+      // Foreign place the user did not type ("electricity bill check ksa",
+      // "physics teacher sg"): location weighs predictions to Sri Lanka.
+      if (/\b(ksa|oman|pakistan|fesco|lesco|mepco|india|chennai|singapore|sg|dubai|qatar|kuwait|bangladesh|nepal|malaysia|uk|usa)\b/.test(t)
+          && !/\b(ksa|oman|pakistan|india|chennai|singapore|sg|dubai|qatar|kuwait|bangladesh|nepal|malaysia|uk|usa)\b/.test(query)) s -= 3.0;
+      // "amila dasanayake phys" -> physics, not "physical classes".
+      if (/\b(phys|physic)$/.test(query) && /\bphysical\b/.test(t)) s -= 3.0;
+      if (/\bteacher/.test(query) && /sri lanka/.test(t)) s += 1.0;
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1781,8 +1824,27 @@ export function rankTrending(list) {
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score += 3;
     if (lk.test(s)) score += 2;
     if (foreign.test(s)) score -= 2;
+    if (/\bvs\b/.test(s) && !lk.test(s) && !/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score -= 1.5; // foreign fixture, not LK
     return { t, score };
   }).sort((a, b) => b.score - a.score).map((x) => x.t);
+}
+/* The LK Trends feed can still be foreign-heavy (live: arsenal, al-nassr,
+   nz vs aus, a South African cricketer in the top 8, only 3 LK rows).
+   Google's empty box is location-first, so guarantee at least 4 Sri Lankan
+   rows in the top 8 with evergreen LK searches; real feed rows keep order. */
+const LK_TRENDING_FILL = ["sri lanka cricket live score", "ada derana news", "a level results sri lanka", "gold price sri lanka", "weather colombo", "usd to lkr"];
+export function lkTrendingFill(list) {
+  const ranked = rankTrending(list || []);
+  const isLk = (t) => /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(t)
+    || /sri lanka|colombo|kandy|galle|jaffna|\.lk\b|derana|hiru|doenets|lkr|rupee|a\/l|o\/l|sl w|sl vs|sinhala|tamilwin|virakesari|thinakaran/.test(t);
+  const top = ranked.slice(0, 8);
+  if (top.filter(isLk).length >= 4) return top;
+  const lkRows = ranked.filter(isLk);
+  const rest = ranked.filter((t) => !isLk(t));
+  const out = [...lkRows];
+  for (const f of LK_TRENDING_FILL) { if (out.length >= 4) break; if (!out.includes(f)) out.push(f); }
+  for (const t of rest) { if (out.length >= 8) break; out.push(t); }
+  return out.slice(0, 8);
 }
 export function parseTrendingRss(xml) {
   const out = [], seen = new Set();
@@ -1800,7 +1862,7 @@ async function trendingFor() {
   try {
     const r = await fetchT("https://trends.google.com/trending/rss?geo=LK", { headers: { "User-Agent": UA } }, 3000);
     if (r.ok) {
-      const list = rankTrending(parseTrendingRss(await r.text()).slice(0, 20)).slice(0, 8);
+      const list = lkTrendingFill(parseTrendingRss(await r.text()).slice(0, 20));
       if (list.length) { trendingCache = { at: Date.now(), list }; return list; }
     }
   } catch {}
@@ -1837,7 +1899,7 @@ async function suggestFor(q) {
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [[...wordCompletionSuggestions(q), ...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
+  const lists = [[...brandSuggestions(q), ...lkUtilitySuggestions(q), ...wordCompletionSuggestions(q), ...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
@@ -3420,7 +3482,7 @@ export default {
     if (reqUrl.searchParams.get("type") === "suggest") {
       const sq = (reqUrl.searchParams.get("q") || "").slice(0, 100);
       const suggestions = await suggestFor(sq);
-      return new Response(JSON.stringify({ suggestions, trending: !sq.trim() }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
+      return new Response(JSON.stringify({ suggestions, trending: !sq.trim() }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
     }
 
     /* Username + password accounts (no Google needed). Tokens are sent in x-id-token. */

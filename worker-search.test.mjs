@@ -343,7 +343,7 @@ t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
 console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions, suggestVariantFix, wordCompletionSuggestions, tanglishSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions, suggestVariantFix, wordCompletionSuggestions, tanglishSuggestions, brandSuggestions, lkUtilitySuggestions, lkTrendingFill } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -386,8 +386,8 @@ t("suggest run8: newsday junk out, LK exam first, teacher prefix kept",()=>{
   assert.deepEqual(lkExamSuggestions("best phone"),[]);
   const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rw physical therapy","rw physics classes"],[]]);
   assert.equal(rw[0],"rw physics", rw.join("|"));
-  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
-  assert.ok(rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|"));
+  assert.ok(!rw.includes("physics")||rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: bare suffix dropped
+  assert.ok(!rw.includes("rw physical therapy")||rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: non-brand dropped
   const bp=rankSuggestions("best phone",[[],["best phone plans","best phones 2026","best phone in sri lanka"],[]]);
   assert.equal(bp[bp.length-1],"best phone plans", bp.join("|"));
 });
@@ -404,10 +404,32 @@ t("suggest run9: Singlish variants, word completion, exact token",()=>{
   assert.deepEqual(wordCompletionSuggestions("cricket"),[]);
   assert.deepEqual(wordCompletionSuggestions("best phone"),[]);
   const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rwphysics.com login","rw physics classes","roshan wickramaarachchi physics classes"],[]]);
-  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
-  assert.ok(rw.indexOf("rwphysics.com login")<rw.indexOf("physics"), rw.join("|"));
+  assert.ok(!rw.includes("physics")||rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: bare suffix dropped
+  assert.ok(!rw.includes("physics")||rw.indexOf("rwphysics.com login")<rw.indexOf("physics"), rw.join("|"));
   const tr=rankTrending(["avengers doomsday movie","sri lanka icc odi ranking","දිවයින"]);
   assert.equal(tr[tr.length-1],"avengers doomsday movie", tr.join("|"));
+});
+t("suggest run10: brand rows lead, lookalikes dropped, foreign places sink, LK trending fill",()=>{
+  const rw=rankSuggestions("rwphysics",[brandSuggestions("rwphysics"),["rw physics","physics","roshan wickramaarachchi physics classes","rw physics classes","rwphysics.com login"],[]]);
+  assert.ok(!rw.includes("physics"), rw.join("|"));
+  assert.ok(/rwphysics|rw physics/.test(rw[0]), rw.join("|"));
+  const ec=rankSuggestions("echem",[brandSuggestions("echem"),["echemportal","echem lk login","echemistry","echem lk","echem login","echem supplies","ecchymosis"],[]]);
+  assert.ok(!ec.some(x=>/echemistry|ecchymosis/.test(x)), ec.join("|"));
+  assert.ok(/echem\.lk|echem lk/.test(ec[0]), ec.join("|"));
+  const eb=rankSuggestions("electricity bill chek",[lkUtilitySuggestions("electricity bill chek"),["electricity bill check","electricity bill check online in sri lanka","electricity bill check ksa","electricity bill check oman","electricity bill check fesco","electricity bill check online pakistan"],[]]);
+  assert.ok(/sri lanka|ceb/.test(eb[0]), eb.join("|"));
+  assert.ok(eb.indexOf("electricity bill check ksa")>eb.indexOf("electricity bill check online in sri lanka"), eb.join("|"));
+  const pt=rankSuggestions("physic teacher",[[],["physics teacher","physics teacher sg","physics teachers in sri lanka"],[]]);
+  assert.ok(pt.indexOf("physics teachers in sri lanka")<pt.indexOf("physics teacher sg"), pt.join("|"));
+  const am=rankSuggestions("amila dasanayake phys",[wordCompletionSuggestions("amila dasanayake phys"),["amila dasanayake physics","amila dasanayake physical classes","amila dasanayake physical chemistry"],[]]);
+  assert.equal(am[0],"amila dasanayake physics", am.join("|"));
+  assert.ok(am.indexOf("amila dasanayake physical classes")>0, am.join("|"));
+  const tr=lkTrendingFill(["දිවයින","sl w vs aus w","sri lanka icc odi ranking","lhuan-dre pretorius","u19 women asia cup 2026","new zealand national cricket team vs australia national cricket team","arsenal vs man utd","al-nassr vs al kholood"]);
+  assert.equal(tr.length,8);
+  assert.ok(tr.slice(0,4).every(x=>/දිවයින|sri lanka|sl w|ada derana|a level|gold price|weather colombo|usd to lkr/.test(x)), tr.join("|"));
+  assert.ok(tr.indexOf("arsenal vs man utd")>=4, tr.join("|"));
+  assert.deepEqual(brandSuggestions("best phone"),[]);
+  assert.deepEqual(lkUtilitySuggestions("best phone"),[]);
 });
 console.log("autocomplete "+n+" passed");
 
