@@ -1538,3 +1538,16 @@ t("ranking8 bare gold price localises LK, explicit foreign does not",()=>{
   assert.equal(lkOfficialResults("gold price usa").length,0);
 });
 console.log("ranking8 "+n+" passed");
+
+// lk14: ict/accounting teacher (was n=0 live), combined maths + chemistry depth
+t("lk14 ict+accounting+combined maths teacher lk sites first, guards",()=>{
+  assert.ok(lkTeacherResults("ict teacher sri lanka")[0].url.includes("ictworld.lk"));
+  assert.ok(lkTeacherResults("a/l ict classes sri lanka").some(x=>x.url.includes("hitict.com")));
+  assert.ok(lkTeacherResults("accounting teacher sri lanka")[0].url.includes("tharindukrishantha.lk"));
+  assert.ok(lkTeacherResults("combined maths teacher sri lanka")[0].url.includes("aimaths.lk"));
+  assert.ok(lkTeacherResults("chemistry classes sri lanka").some(x=>x.url.includes("rchem.lk")));
+  assert.ok(lkTeacherResults("ගිණුම්කරණ ගුරුවරයා").length>=1);
+  assert.equal(lkTeacherResults("ict teacher india").length,0);
+  assert.equal(lkTeacherResults("accounting past papers sri lanka").length,0);
+});
+console.log("lk14 "+n+" passed");

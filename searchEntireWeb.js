@@ -872,6 +872,8 @@ export function lkTeacherResults(query) {
     : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
     : /biology|ජීව|உயிரியல்/.test(q) ? "biology"
     : /english|ඉංග්‍රීසි|ஆங்கிலம்/.test(q) ? "english"
+    : /\bict\b|information (and )?communication technology|තොරතුරු තාක්ෂණ|தகவல் தொழில்நுட்ப/.test(q) ? "ict"
+    : /accounting|ගිණුම්කරණ|கணக்கியல்/.test(q) ? "accounting"
     : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
   if (!subject) return [];
   const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
@@ -887,8 +889,15 @@ export function lkTeacherResults(query) {
     chemistry: [
       { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
         snippet: "A/L Chemistry classes by Amila Dasanayake (අමිල දසනායක), Sri Lanka — Echem.lk.", source: "curated-lk", date: "" },
+      { title: "RCHEM.LK | English Medium A/L Chemistry Classes", url: "https://www.rchem.lk/",
+        snippet: "G.C.E. A/L English medium Chemistry theory, revision and paper classes in Sri Lanka — RCHEM.LK.", source: "curated-lk", date: "" },
       vertex],
-    maths: [vertex],
+    maths: /combined|සංයුක්ත|இணைந்த/.test(q) ? [
+      { title: "Aimaths.lk | A/L Combined Maths Classes Sri Lanka", url: "https://www.aimaths.lk/",
+        snippet: "A/L Combined Mathematics classes by Sir Ananda Illangakoon, English and Sinhala medium, Sri Lanka — Aimaths.lk.", source: "curated-lk", date: "" },
+      vertex] : [vertex,
+      { title: "Aimaths.lk | Mathematics Classes Sri Lanka", url: "https://www.aimaths.lk/",
+        snippet: "A/L Combined Maths and Grades 6-11 Mathematics classes in Sri Lanka — Aimaths.lk.", source: "curated-lk", date: "" }],
     science: [
       { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
         snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
@@ -903,6 +912,18 @@ export function lkTeacherResults(query) {
         snippet: "O/L and A/L English and English Literature classes in Sri Lanka — Mackenzie English.", source: "curated-lk", date: "" },
       { title: "Learn English in Sri Lanka | RainbowEnglish.lk", url: "https://rainbowenglish.lk/",
         snippet: "English classes for school students in Sri Lanka — RainbowEnglish.lk.", source: "curated-lk", date: "" }],
+    ict: [
+      { title: "ICT World | A/L ICT Classes Sri Lanka", url: "https://www.ictworld.lk/",
+        snippet: "A/L ICT theory, revision and paper classes by Supun Dulanga, English and Sinhala medium, Sri Lanka — ICTWorld.lk.", source: "curated-lk", date: "" },
+      { title: "Sajith Lakshitha ICT | A/L ICT Classes & Past Papers", url: "https://www.hitict.com/",
+        snippet: "A/L ICT classes, past papers and model papers in Sri Lanka — HITICT by Sajith Lakshitha.", source: "curated-lk", date: "" },
+      { title: "ICT Campus | A/L ICT Classes Sri Lanka", url: "https://ictcampus.lk/",
+        snippet: "Online A/L ICT classes covering the NIE syllabus, Sinhala and English medium, Sri Lanka — ICT Campus.", source: "curated-lk", date: "" }],
+    accounting: [
+      { title: "Tharindu Krishantha | A/L Accounting Classes Sri Lanka", url: "https://www.tharindukrishantha.lk/",
+        snippet: "A/L Accounting theory, revision and paper classes by Tharindu Krishantha, Galle, Ambalangoda, Elpitiya and online, Sri Lanka.", source: "curated-lk", date: "" },
+      { title: "A/L Accounting Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Accounting tuition classes and teachers in Sri Lanka, Sinhala and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
   };
   return bySubject[subject] || [];
 }
@@ -2071,7 +2092,7 @@ export function rankResults(items, query, brandTerms = []) {
           // Verified LK teacher site is the navigational answer for a
           // subject-teacher query, same tier as official (live: physics
           // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
-          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk)$/.test(hh)
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk|rchem\.lk|aimaths\.lk|ictworld\.lk|hitict\.com|ictcampus\.lk|tharindukrishantha\.lk)$/.test(hh)
               && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
@@ -2502,7 +2523,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v34/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v35/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2525,7 +2546,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v43:lk:${query}`;
+  return `web_search:v44:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
