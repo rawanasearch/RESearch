@@ -608,3 +608,12 @@ t("operators date inurl exclude-site",()=>{
   assert.ok(qvOps("sri lanka cricket -site:wikipedia.org").length>=3);
 });
 console.log("operators2 "+n+" passed");
+
+t("exclude word backtrack: -site: is not -sit",()=>{
+  assert.deepEqual(parseOperators("sri lanka cricket -site:wikipedia.org").exclude,[]);
+  assert.deepEqual(parseOperators("cricket -wikipedia").exclude,["wikipedia"]);
+  const items=[{title:"Sri Lanka Cricket official website",url:"https://srilankacricket.lk/",snippet:"official website"},
+               {title:"Sri Lanka Cricket Wikipedia",url:"https://en.wikipedia.org/wiki/Sri_Lanka_cricket",snippet:"team"}];
+  assert.deepEqual(applyOperators(items,"sri lanka cricket -site:wikipedia.org").map(x=>x.url),["https://srilankacricket.lk/"]);
+});
+console.log("operators3 "+n+" passed");
