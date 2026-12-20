@@ -397,15 +397,65 @@ export function relatedFor(query) {
       mode === "train" ? "sri lanka railway timetable" : "sri lanka bus timetable",
       `${q} sri lanka`].filter((x) => x !== q).slice(0, 8);
   }
+  // Google related searches are next-step refinements of the TOPIC, not
+  // the literal query plus junk suffixes (live before: "how to make
+  // kiribath" -> "...news/facebook/official site", "colombo weather
+  // today" -> generic LK news list, "a level results" -> "...sri lanka
+  // a/l / with answers / marking scheme"). Strip the question wrapper
+  // and refine around what the searcher actually wants next.
+  const clean = (list) => [...new Set(list.filter(Boolean))]
+    .filter((x) => x !== q && !q.includes(x)
+      && !(x.startsWith(q + " ") && q.includes(x.slice(q.length + 1)))).slice(0, 8);
+  if (/\b(weather|forecast|rainfall|rain)\b/.test(q)) {
+    const place = q.replace(/\b(weather|forecast|today|tomorrow|rain|sri lanka|lk)\b/g, " ")
+      .replace(/\s+/g, " ").trim();
+    return clean([
+      place && `${place} weather forecast`,
+      place && `${place} weather tomorrow`,
+      place && `${place} rain today`,
+      "sri lanka weather forecast",
+      "meteo.gov.lk weather forecast",
+      place && `${place} temperature today`,
+    ]);
+  }
+  const howTo = q.match(/^how (?:to|do i|can i)\s+(.+)$/);
+  if (howTo || /\b(recipe|recipes)\b/.test(q)) {
+    const topic = (howTo ? howTo[1] : q)
+      .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+      .replace(/\b(recipe|recipes)\b/g, " ").replace(/\s+/g, " ").trim() || q;
+    const food = /\b(kiribath|sambol|curry|rice|cake|bread|roti|hoppers|pittu|kottu|biryani|soup|salad|tea|coffee|pancake|noodles|pasta|chicken|fish|egg|dhal|parippu|mallum|achcharu|watalappan|kavum|kokis)\b/.test(topic)
+      || /\b(cook|cooking|recipe|bake|fry)\b/.test(q);
+    return clean(food
+      ? [`${topic} recipe`, `${topic} ingredients`, `easy ${topic} recipe`,
+         `${topic} recipe sri lanka`, `${topic} recipe sinhala`, `${topic} recipe youtube`]
+      : [`${topic} step by step`, `${topic} guide`, `${topic} tips`,
+         `${topic} tutorial youtube`, `${topic} sinhala`]);
+  }
+  const whatIs = q.match(/^(?:what is|what are|define|meaning of)\s+(.+)$/);
+  if (whatIs) {
+    const topic = whatIs[1].replace(/\?+$/, "").trim();
+    return clean([`${topic} definition`, `${topic} explained`, `${topic} examples`,
+      `${topic} types`, `${topic} notes`, `${topic} sinhala`]);
+  }
   const intent = queryIntent(q);
+  if (intent === "exam" && /\bresults?\b|ප්‍රතිඵල|முடிவுகள்/.test(q)) {
+    const lvl = /o level|o\/l|සාමාන්‍ය|சாதாரண/.test(q) ? "o level"
+      : /scholarship|ශිෂ්‍යත්ව/.test(q) ? "scholarship" : "a level";
+    return clean([`${lvl} results doenets.lk`, `${lvl} results online check`,
+      `${lvl} results sri lanka`, `${lvl} past papers`, `${lvl} results release date`]);
+  }
+  const lk = /sri lanka|\blk\b|\.lk\b/.test(q);
   const base = {
-    news: ["sri lanka latest news", "sri lanka breaking news today", "ada derana news today", "newsfirst sri lanka today", "sri lanka news sinhala today"],
-    exam: [`${q} sri lanka a/l`, `${q} with answers`, `${q} pdf download`, `${q} marking scheme`, `${q} english medium`, `${q} 2024`],
+    news: /sri lanka|lk\b/.test(q) && q.split(" ").length <= 5
+      ? ["sri lanka latest news", "sri lanka breaking news today", "ada derana news today", "newsfirst sri lanka today", "sri lanka news sinhala today"]
+      : [`${q} latest`, `${q} today`, `${q} sri lanka`],
+    exam: [`${q} sri lanka`, `${q} with answers`, `${q} pdf download`, `${q} marking scheme`, `${q} english medium`, `${q} sinhala medium`],
     shopping: [`${q} price in sri lanka`, `${q} daraz.lk`, `${q} ikman.lk`, `${q} buy online sri lanka`, `${q} reviews`],
     sport: [`${q} live score`, `${q} news`, `${q} schedule`, `${q} team`, `${q} highlights`],
-    "": [`${q} sri lanka`, `${q} news`, `${q} youtube`, `${q} facebook`, `${q} official site`],
+    "": [lk ? `${q} latest` : `${q} sri lanka`, `${q} guide`, `${q} explained`,
+         `${q} youtube`, `${q} sinhala`],
   }[intent];
-  return [...new Set(base)].filter((x) => x !== q).slice(0, 8);
+  return clean(base);
 }
 export function queryVariants(query, page = 1) {
   const op = parseOperators(query);
@@ -1776,7 +1826,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v10/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v11/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1799,7 +1849,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v20:lk:${query}`;
+  return `web_search:v21:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1905,7 +1955,6 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
-    .replace(/^\s*\d+\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -1919,9 +1968,7 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    // Language variants of one page (/es/...) are the same source, not a
-    // diverse second one (Spanish Mayo duplicated English Mayo live).
-    const key = r.url.replace(/\/$/, "").replace(/\/(es|fr|de|pt|it|nl|ja|ko|zh|ar|hi|ta|si)(?=\/)/i, "");
+    const key = r.url.replace(/\/$/, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1931,13 +1978,6 @@ export function overviewSources(results, max = 6, query = "") {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
-    // Foreign-language snippet for an English query is not corroboration.
-    if (query && /^[\x00-\x7F]+$/.test(query) &&
-        (snippet.toLowerCase().match(/\b(el|la|los|las|una|uno|con|para|por|del|es|enfermedad|transmitida)\b/g) || []).length >= 3) continue;
-    // Local intent: "best phone in sri lanka" overview must not cite
-    // Verizon/Apple US pages — Google localises AI Overview sources too.
-    if (/\b(sri lanka|lanka|\.lk)\b/i.test(query || "") && !strong &&
-        !/sri lanka|lanka/i.test(`${snippet} ${r.title || ""}`) && !host.endsWith(".lk")) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -1966,16 +2006,13 @@ export function isSensitiveQuery(query) {
   return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
 }
 export function extractiveOverview(sources, maxBullets = 4) {
-  const seen = new Set(), seenWords = [], lines = [];
+  const seen = new Set(), lines = [];
   for (const src of sources || []) {
     // Protect domains/abbreviations ("rwphysics.com") from sentence splitting,
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    // Complete sentences only: a snippet cut mid-claim ("...create oxygen
-    // and energy in") is not a citable bullet. Official-page labels
-    // ("NAME (domain) — Title") have no full stop and are kept as labels.
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/ — /.test(raw) ? [raw] : []))
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
       .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
@@ -1987,17 +2024,6 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
-    // Corroboration, not repetition: skip a bullet that restates an
-    // earlier claim in near-identical words (three photosynthesis
-    // definitions live); Google shows diverse supporting points.
-    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(" ").filter((w) => w.length > 3));
-    let dup = false;
-    for (const prev of seenWords) {
-      const inter = [...words].filter((w) => prev.has(w)).length;
-      if (words.size && inter / Math.min(words.size, prev.size) > 0.55) { dup = true; break; }
-    }
-    if (dup) continue;
-    seenWords.push(words);
     seen.add(key);
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
