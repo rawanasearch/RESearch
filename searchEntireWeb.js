@@ -268,6 +268,10 @@ export function curatedIntentResults(query, page = 1) {
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     // Verified LK education sites: Google returns many relevant exam
     // sources; datacenter Bing returned only 2-4 here, so seed the set.
+    if (/\bresults?\b/.test(q)) {
+      const yr = (q.match(/20\d\d/) || [""])[0];
+      out.unshift({ title: `${yr} A/L results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE A/L examination results — Department of Examinations.`, source: "curated-lk", date: "" });
+    }
     const subj = cap(subject || "A/L O/L");
     out.push(
       { title: `${subj} past papers | PastPaper.com.lk`, url: "https://pastpaper.com.lk/", snippet: `Sri Lanka A/L and O/L ${subject} past papers with marking schemes — PastPaper.com.lk.`, source: "curated-lk", date: "" },
@@ -499,14 +503,12 @@ export async function fetchDomainHome(query) {
   const site = await fetchDomainSite(query, 1).catch(() => null);
   return site ? site.home : null;
 }
-/* Wikipedia search (en + si) as an extra keyless source. Capped at 4 per
-   language: Google site-diversity means one encyclopedia must not flood
-   the pool (live bug: "sri lanka cricket" was 9 Wikipedia pages). */
+/* Wikipedia search (en + si) as an extra keyless source. */
 export async function fetchWikipedia(query) {
   const out = [];
   await Promise.all(["en", "si"].map(async (lg) => {
     try {
-      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`;
+      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=10&format=json`;
       const res = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
       if (!res.ok) return;
       const d = await res.json();
@@ -528,7 +530,7 @@ export function relevanceTerms(query) {
 }
 const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
 export function isRelevant(item, query, brandTerms = []) {
-  if (/^official-/.test(item.source || "")) return true;
+  if (/^official-/.test(item.source || "") || item.source === "curated-lk") return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
   const dom = ent?.dom;
@@ -759,7 +761,7 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
 }
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
-  const [site, bing, web, commons] = await Promise.allSettled([
+  const [site, bing, web, commons, wiki] = await Promise.allSettled([
     ent ? fetchDomainSite(query) : Promise.resolve(null),
     fetchBingImages(query),
     fetchBingWebBatch(query, 1),
@@ -772,6 +774,16 @@ export async function fetchImages(query) {
         const ii = pg.imageinfo?.[0]; if (!ii) return null;
         return { title: pg.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, ""), url: ii.descriptionurl, thumb: ii.thumburl || ii.url, source: "commons" };
       }).filter(Boolean);
+    })(),
+    (async () => {
+      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+        thumb: pg.thumbnail.source, source: "wikipedia-image",
+      }));
     })(),
   ]);
   const out = [], seen = new Set();
@@ -790,6 +802,7 @@ export async function fetchImages(query) {
   }));
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
+  if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
@@ -810,7 +823,16 @@ export async function fetchYouTubeVideos(query) {
     ...variants.map((v) => fetchBingWeb(v)),
   ]);
   const out = [], seen = new Set();
-  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k || seen.has(k)) return; seen.add(k); out.push(v); };
+  const byKey = new Map();
+  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k) return;
+    const prev = byKey.get(k);
+    if (prev) { // enrich first-seen row with duration/date/channel it lacked
+      if (!prev.duration && v.duration) { prev.duration = v.duration; prev.durationSec = v.durationSec || 0; }
+      if (!prev.date && v.date) prev.date = v.date;
+      if ((!prev.channel || prev.channel === "YouTube") && v.channel) prev.channel = v.channel;
+      return;
+    }
+    seen.add(k); byKey.set(k, v); out.push(v); };
   // Official channel videos are trusted (Sinhala titles may not match the query text).
   if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
   const found = [];
@@ -1131,8 +1153,7 @@ async function runUpstream(query, env, page = 1) {
     items = sx.items;
   }
   let results = dedupeAndRank(items, query, brandTerms);
-  const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
-  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  if (results.length < 5 && page === 1) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
@@ -1163,7 +1184,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v4/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v5/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
