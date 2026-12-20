@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="J.A.V.E.S. — Madusara ge real AI. Streaming uththara, Fast/Normal/Smart/Think modes, voice, internet search sources ekka, GitHub repos/issues balanna saha connect karanna, weather, file, photo, image. API key ekak one na.">
+<meta name="description" content="J.A.V.E.S. — Madusara ge real AI. Streaming uththara, Fast/Normal/Smart/Think modes, voice, internet search sources ekka, Mage Accounts panel eken GitHub/Cloudflare connect karala, Agent mode eken command dila accounts walata gihin wada karawanna, weather, file, photo, image. API key ekak one na.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23faf9f6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%231287b8'/%3E%3Ccircle cx='26' cy='26' r='6' fill='%23bfe9f7'/%3E%3C/svg%3E">
 <title>J.A.V.E.S. — Madusara ge AI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -363,7 +363,7 @@
   .gh-search-row input{flex:1;min-width:0}
   .gh-search-row .gh-btn{flex:none}
   .gh-connect{margin-top:16px;border-top:1px solid var(--line);padding-top:6px}
-  .gh-connect[hidden],.gh-only-connected[hidden]{display:none}
+  .gh-connect[hidden],.gh-only-connected[hidden],.gh-btn[hidden]{display:none}
   .gh-steps{margin:8px 0 4px;padding-left:21px;display:grid;gap:7px;font-size:.88rem;color:var(--ink)}
   .gh-steps code{background:var(--panel2);border-radius:5px;padding:1px 5px;font-family:"JetBrains Mono",monospace;font-size:.86em}
   .gh-warn{margin-top:13px;background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line);
@@ -426,6 +426,21 @@
   .gh-confirm-actions .yes:hover{filter:brightness(1.1)}
   .gh-confirm-actions .no{border:1px solid var(--line);background:var(--bg);color:var(--ink)}
   .gh-confirm.done{border-color:var(--line)}
+  /* ---------- Mage Accounts + Agent mode ---------- */
+  .acc-row{border-top:1px solid var(--line);padding:14px 0 4px;margin-top:12px}
+  .acc-row:first-of-type{border-top:0;margin-top:2px}
+  .acc-head{display:flex;align-items:center;gap:11px;min-width:0}
+  .acc-ico{flex:none;width:44px;height:44px;border-radius:14px;background:var(--panel2);
+    display:flex;align-items:center;justify-content:center;font-size:1.35rem}
+  .acc-who{flex:1;min-width:0}
+  .acc-name{font-weight:800;line-height:1.3}
+  .acc-state{color:var(--muted);font-size:.83rem;line-height:1.4;overflow-wrap:anywhere}
+  .acc-state.on{color:#1f883d;font-weight:700}
+  @media (prefers-color-scheme:dark){.acc-state.on{color:#56d364}}
+  .agent-steps{border:1px solid var(--line);background:var(--panel);border-radius:16px;
+    padding:10px 14px;box-shadow:var(--shadow);display:grid;gap:5px;max-width:100%}
+  .agent-steps .step{font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
+  .agent-steps .step.now{color:var(--ink);font-weight:700}
   /* ---------- Phone ---------- */
   @media (max-width:860px){
     .app{grid-template-columns:1fr}
@@ -520,6 +535,110 @@
     <div class="chat-list" id="chatList" aria-label="Obage chats"></div>
 
     <div class="side-scroll">
+      <section class="gh-panel" id="accPanel" aria-label="Mage Accounts">
+        <h2>🔐 Mage Accounts</h2>
+        <p class="hint">Mama wage obage accounts walata gihin wada karanna JAVES ta puluwan — eth mulin oba account eka connect karanna ona. Token save wenne <strong>me phone eke / me browser eke witharai</strong>; eka yanne e account ekatama witharai. Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.</p>
+
+        <div class="acc-row">
+          <div class="acc-head">
+            <span class="acc-ico" aria-hidden="true">🐙</span>
+            <div class="acc-who">
+              <div class="acc-name">GitHub</div>
+              <div class="acc-state" id="accGhState">Connect karala na — public repos witharai penne</div>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <button class="gh-btn primary" id="accGhBtn" type="button">GitHub panel eka open karanna</button>
+            <button class="gh-btn" id="accGhReposBtn" type="button">Mage repos pennanna</button>
+          </div>
+        </div>
+
+        <div class="acc-row">
+          <div class="acc-head">
+            <span class="acc-ico" aria-hidden="true">☁️</span>
+            <div class="acc-who">
+              <div class="acc-name">Cloudflare</div>
+              <div class="acc-state" id="accCfState">Connect karala na</div>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <button class="gh-btn accent" id="cfConnectToggle" type="button" aria-expanded="false">Cloudflare connect karanna</button>
+            <button class="gh-btn" id="cfWorkersBtn" type="button">Mage workers pennanna</button>
+            <button class="gh-btn" id="cfStatusBtn" type="button">Cloudflare status</button>
+            <button class="gh-btn danger" id="cfDisconnectBtn" type="button" hidden>Disconnect (token makanna)</button>
+          </div>
+          <p class="gh-note" id="cfPanelMsg" role="status"></p>
+          <div class="gh-connect" id="cfConnectBox" hidden>
+            <h2 style="font-size:.95rem;margin-top:12px">Connect karanne kohomada?</h2>
+            <ol class="gh-steps">
+              <li>Yata button eken Cloudflare API tokens page eka open karala, obage Cloudflare account ekata log wenna.</li>
+              <li><strong>Create Token</strong> obanna.</li>
+              <li><strong>Edit Cloudflare Workers</strong> template eka langa <strong>Use template</strong> obanna.</li>
+              <li>Account eka thorala, <strong>Continue to summary</strong> &rarr; <strong>Create Token</strong> obanna.</li>
+              <li>Ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna. (Token eka aye pennanne na, e nisa copy karaganna.)</li>
+            </ol>
+            <div class="gh-actions">
+              <a class="gh-btn primary wide" href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Cloudflare token page eka open karanna</a>
+            </div>
+            <label class="gh-label" for="cfTokenInput">Cloudflare token eka methana paste karanna</label>
+            <input id="cfTokenInput" type="password" placeholder="Token eka paste karanna" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <div class="gh-actions">
+              <button class="gh-btn accent wide" id="cfConnectBtn" type="button">Connect karanna</button>
+            </div>
+            <div class="gh-warn"><strong>⚠️ Wadagath:</strong> Token eka save wenne <strong>oyage phone eke witharai</strong>. Eka yanne obage Cloudflare account ekata witharai (JAVES Worker eke /cf proxy eka haraha — Cloudflare API ekata browser eken kelinma yanna bari nisa). <strong>Token eka kawadawath chat eke type karanna epa</strong>, kawuruwath ekka share karannath epa. Ona welawaka Disconnect obala makanna puluwan.</div>
+          </div>
+        </div>
+
+        <div class="acc-row">
+          <div class="acc-head">
+            <span class="acc-ico" aria-hidden="true">🌐</span>
+            <div class="acc-who">
+              <div class="acc-name">RESearch</div>
+              <div class="acc-state" id="accResearchState">Status eka balanna button eka obanna</div>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <button class="gh-btn accent" id="researchStatusBtn" type="button">RESearch wada da balanna</button>
+            <a class="gh-btn" href="https://rawanasearch.github.io/RESearch/" target="_blank" rel="noopener">RESearch open karanna</a>
+            <a class="gh-btn" href="https://rawanasearch.github.io/RESearch/#shorts" target="_blank" rel="noopener">Shorts open karanna</a>
+            <a class="gh-btn" href="https://rawanasearch.github.io/RESearch/bot/" target="_blank" rel="noopener">JAVES bot eka open karanna</a>
+          </div>
+        </div>
+
+        <div class="acc-row">
+          <div class="acc-head">
+            <span class="acc-ico" aria-hidden="true">📧</span>
+            <div class="acc-who">
+              <div class="acc-name">Google</div>
+              <div class="acc-state">Gmail / Calendar / Drive connect karanna Google OAuth app ekak ona nisa danata ba. Eth me buttons walin kelinma open karanna puluwan — log wenne e site eke.</div>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <a class="gh-btn" href="https://mail.google.com" target="_blank" rel="noopener">📧 Gmail</a>
+            <a class="gh-btn" href="https://calendar.google.com" target="_blank" rel="noopener">📅 Calendar</a>
+            <a class="gh-btn" href="https://drive.google.com" target="_blank" rel="noopener">📁 Drive</a>
+            <a class="gh-btn" href="https://www.youtube.com" target="_blank" rel="noopener">▶️ YouTube</a>
+            <a class="gh-btn wide" href="https://maps.google.com" target="_blank" rel="noopener">🗺️ Google Maps</a>
+          </div>
+        </div>
+
+        <div class="acc-row">
+          <div class="acc-head">
+            <span class="acc-ico" aria-hidden="true">💬</span>
+            <div class="acc-who">
+              <div class="acc-name">WhatsApp / Telegram</div>
+              <div class="acc-state">Meewa JAVES athulata connect karanna ba — log wenne e site eke (QR code eka scan karala).</div>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <a class="gh-btn" href="https://web.whatsapp.com" target="_blank" rel="noopener">💬 WhatsApp Web</a>
+            <a class="gh-btn" href="https://web.telegram.org" target="_blank" rel="noopener">✈️ Telegram Web</a>
+          </div>
+        </div>
+
+        <p class="gh-note"><strong>🤖 Agent mode:</strong> chat eke command ekak denna, mama ethanata gihin e de karannam. Udaharana: “mage repos pennanna”, “Cloudflare workers balanna”, “RESearch wada da balanna”, “RESearch repo eke aluth commits balala summary ekak denna”, “YouTube open karanna”, “Gmail open karanna”.</p>
+      </section>
+
       <section class="gh-panel" id="ghPanel" aria-label="GitHub">
         <h2>🐙 GitHub</h2>
         <p class="hint">Repo balanna, search karanna, issues balanna — login nathuwath puluwan. Connect kaloth private repos, issue danna, file hadanna/update karannath puluwan.</p>
@@ -658,6 +777,7 @@
       <button type="button" data-quick="image">Photo ekak hadanna</button>
       <button type="button" data-quick="code">Code ekak liyanna</button>
       <button type="button" data-quick="github">🐙 GitHub</button>
+      <button type="button" data-quick="accounts">🔐 Accounts</button>
     </div>
     <div class="tools-row col" aria-label="Thawa tools">
       <button type="button" data-quick="camera">Camera eken photo ekak</button>
@@ -701,6 +821,12 @@
       </button>
       <button class="gh-chip" id="ghChip" type="button" aria-label="GitHub panel eka open karanna">
         <span class="gh-dot" aria-hidden="true"></span><span id="ghChipLabel">🐙 GitHub</span>
+      </button>
+      <button class="gh-chip" id="accChip" type="button" aria-label="Mage Accounts panel eka open karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="accChipLabel">🔐 Accounts</span>
+      </button>
+      <button class="gh-chip connected" id="agentToggle" type="button" aria-pressed="true" aria-label="Agent mode on ho off karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="agentToggleLabel">🤖 Agent mode ON</span>
       </button>
     </div>
 
@@ -900,7 +1026,8 @@
         '<button type="button" class="copy-code-btn" data-copycode="' + idx + '">Copy</button>' +
         '<button type="button" class="gh-save-code-btn" data-ghsave="' + idx + '" data-ghlang="' + esc(langLabel) + '">🐙 GitHub ekata danna</button>' +
         (/^(js|javascript)$/i.test(lang || "")
-          ? '<button type="button" class="run-btn" data-run="' + idx + '">Run karanna</button>' : "") +
+          ? '<button type="button" class="run-btn" data-run="' + idx + '">Run karanna</button>' +
+            '<button type="button" class="cf-deploy-btn" data-cfdeploy="' + idx + '">☁️ Cloudflare deploy karanna</button>' : "") +
         "</div>";
       var html = '<div class="code-wrap">' + head + "<pre><code>" + esc(clean) + "</code></pre></div>";
       blocks.push(html);
@@ -1234,6 +1361,7 @@
     note.textContent = personaById(activeChat().persona).label + " mode · " +
       (searchOn ? "🌐 Internet search ON" : "Internet search OFF") +
       " · 🐙 GitHub" + (ghConnected() ? " connect wela" : "") +
+      " · 🔐 Accounts · 🤖 Agent mode " + (agentOn ? "ON" : "OFF") +
       " · Sinhala / Singlish / English · API key one na";
     hero.appendChild(orb); hero.appendChild(h1); hero.appendChild(sub); hero.appendChild(note);
     messagesEl.appendChild(hero);
@@ -2080,6 +2208,7 @@
     chip.classList.toggle("connected", connected);
     toggle.textContent = connected ? "Wena account ekak connect karanna" : "GitHub account eka connect karanna";
     disconnect.hidden = !connected;
+    if (typeof renderAccounts === "function") renderAccounts();
   }
   function openGhPanel(showConnect){
     if (window.innerWidth <= 860) { sidebar.classList.add("open"); scrim.classList.add("show"); }
@@ -2900,6 +3029,12 @@
     renderGhPanel();
   }
   messagesEl.addEventListener("click", function(e){
+    var deployBtn = e.target.closest ? e.target.closest(".cf-deploy-btn") : null;
+    if (deployBtn) {
+      var deployCode = codeRegistry[parseInt(deployBtn.getAttribute("data-cfdeploy"), 10)];
+      if (deployCode != null) cfDeployCard(deployCode);
+      return;
+    }
     var saveBtn = e.target.closest ? e.target.closest(".gh-save-code-btn") : null;
     if (saveBtn) {
       var code = codeRegistry[parseInt(saveBtn.getAttribute("data-ghsave"), 10)];
@@ -2927,6 +3062,861 @@
       autoGrow(); input.focus();
     }
   });
+
+  /* ---------- Mage Accounts (GitHub / Cloudflare / RESearch / Google / WhatsApp) ---------- */
+  var CF_TOKEN_KEY = "javes-cloudflare-token-v1";
+  var CF_ACCOUNT_KEY = "javes-cloudflare-account-v1";
+  var AGENT_KEY = "javes-agent-mode-v1";
+  var agentOn = read(AGENT_KEY) !== "0"; /* Agent mode default ON */
+  var RESEARCH_SITE = "https://rawanasearch.github.io/RESearch/";
+  var RESEARCH_BOT = "https://rawanasearch.github.io/RESearch/bot/";
+  var SITES = {
+    youtube:  ["YouTube", "https://www.youtube.com"],
+    whatsapp: ["WhatsApp Web", "https://web.whatsapp.com"],
+    telegram: ["Telegram Web", "https://web.telegram.org"],
+    gmail:    ["Gmail", "https://mail.google.com"],
+    calendar: ["Google Calendar", "https://calendar.google.com"],
+    drive:    ["Google Drive", "https://drive.google.com"],
+    maps:     ["Google Maps", "https://maps.google.com"],
+    google:   ["Google", "https://www.google.com"],
+    research: ["RESearch", RESEARCH_SITE],
+    shorts:   ["RESearch Shorts", RESEARCH_SITE + "#shorts"],
+    bot:      ["JAVES bot eka", RESEARCH_BOT],
+    github:   ["GitHub", "https://github.com/"],
+    cloudflare: ["Cloudflare dashboard", "https://dash.cloudflare.com/"]
+  };
+
+  function cfToken(){ return read(CF_TOKEN_KEY) || ""; }
+  function cfAccount(){
+    try { var a = JSON.parse(read(CF_ACCOUNT_KEY) || "null"); return (a && a.id) ? a : null; }
+    catch(e){ return null; }
+  }
+  function cfConnected(){ return !!cfToken(); }
+  function cfPanelNote(text){ var el = $("cfPanelMsg"); if (el) el.textContent = text || ""; }
+
+  function renderAccounts(){
+    var ghState = $("accGhState"), cfState = $("accCfState");
+    if (!ghState || !cfState) return;
+    var profile = ghProfile();
+    if (ghConnected()) {
+      ghState.textContent = "✅ Connect wela" + (profile ? " — @" + profile.login : "");
+      ghState.className = "acc-state on";
+    } else {
+      ghState.textContent = "Connect karala na — public repos witharai penne";
+      ghState.className = "acc-state";
+    }
+    var acc = cfAccount();
+    if (cfConnected()) {
+      cfState.textContent = "✅ Connect wela" + (acc && acc.name ? " — " + acc.name : "");
+      cfState.className = "acc-state on";
+    } else {
+      cfState.textContent = "Connect karala na";
+      cfState.className = "acc-state";
+    }
+    var disc = $("cfDisconnectBtn");
+    if (disc) disc.hidden = !cfConnected();
+    var toggle = $("cfConnectToggle");
+    if (toggle) toggle.textContent = cfConnected() ? "Wena token ekakin connect karanna" : "Cloudflare connect karanna";
+    var chip = $("accChip"), chipLabel = $("accChipLabel");
+    if (chip && chipLabel) {
+      var count = (ghConnected() ? 1 : 0) + (cfConnected() ? 1 : 0);
+      chip.classList.toggle("connected", count > 0);
+      chipLabel.textContent = "🔐 Accounts" + (count ? " (" + count + " connect)" : "");
+    }
+  }
+  function openAccountsPanel(showCf){
+    if (window.innerWidth <= 860) { sidebar.classList.add("open"); scrim.classList.add("show"); }
+    var panel = $("accPanel");
+    if (!panel) return;
+    if (showCf && !cfConnected()) {
+      $("cfConnectBox").hidden = false;
+      $("cfConnectToggle").setAttribute("aria-expanded", "true");
+    }
+    setTimeout(function(){
+      try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
+      panel.classList.add("flash");
+      setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
+      if (showCf && !cfConnected()) $("cfTokenInput").focus();
+    }, 60);
+  }
+
+  /* Token eka yanne Worker /cf proxy eka haraha Cloudflare API ekata witharai. */
+  function cfFetch(path, opts){
+    opts = opts || {};
+    if (String(path).charAt(0) !== "/") return Promise.reject(new Error("bad-path"));
+    var token = (opts.tokenOverride !== undefined) ? opts.tokenOverride : cfToken();
+    var payload = { path:path, method:opts.method || "GET" };
+    if (opts.body !== undefined) payload.body = opts.body;
+    return fetchWithTimeout(workerBase() + "/cf", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + token },
+      body: JSON.stringify(payload)
+    }, 30000).then(function(res){
+      return res.json().catch(function(){ return null; }).then(function(data){
+        if (!res.ok || !data || data.success === false) {
+          var err = new Error("cloudflare-" + res.status);
+          err.cfStatus = res.status;
+          err.cfMessage = (data && data.errors && data.errors[0] && data.errors[0].message) ||
+                          (data && (data.error || data.message)) || "";
+          throw err;
+        }
+        return data.result;
+      });
+    });
+  }
+  function cfErrorText(err){
+    var status = err && err.cfStatus;
+    if (status === 401 || status === 403)
+      return "Cloudflare token eka waradi, expire wela, ho permission madi, Madusara. Accounts panel eken Disconnect karala, Edit Cloudflare Workers template eken aluth token ekak hadala aye connect karanna.";
+    if (status === 404) return "Eka Cloudflare eke hambune na, Madusara.";
+    if (status === 429) return "Cloudflare limit ekata awa, Madusara. Tikak welawak inna.";
+    if (status) return "Cloudflare error ekak awa, Madusara (HTTP " + status + ")" +
+      (err.cfMessage ? ": " + err.cfMessage : "") + ". Tikak welawakin aye try karanna.";
+    return "Cloudflare ekata connect wenna bari una, Madusara. Internet connection eka check karala aye try karanna.";
+  }
+  function cfFail(err, opts){
+    removeTyping();
+    var text = cfErrorText(err);
+    addMessageEl({ role:"assistant", content:text }, true);
+    setStatus("Ready — prashnayak ahanna");
+    if (opts && opts.voice) afterReply(text, opts);
+  }
+  function cfRun(label, work, opts){
+    setBusy(true, label);
+    addTyping(label);
+    return Promise.resolve().then(work).then(function(){
+      removeTyping();
+    }).catch(function(err){
+      cfFail(err, opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
+  function cfEnsureAccount(tokenOverride){
+    var acc = cfAccount();
+    if (acc && tokenOverride === undefined) return Promise.resolve(acc);
+    return cfFetch("/accounts", { tokenOverride:tokenOverride }).then(function(list){
+      var first = (list && list[0]) || null;
+      if (!first) { var e = new Error("no-account"); e.cfStatus = 404; throw e; }
+      var saved = { id:String(first.id), name:String(first.name || "") };
+      store(CF_ACCOUNT_KEY, JSON.stringify(saved));
+      return saved;
+    });
+  }
+  function cfCleanName(name){
+    return String(name || "").replace(/[`*_[\]()#<>]/g, "").slice(0, 80);
+  }
+  function cfWorkersZones(acc){
+    return Promise.all([
+      cfFetch("/accounts/" + encodeURIComponent(acc.id) + "/workers/scripts"),
+      cfFetch("/zones?per_page=50").then(function(z){ return z || []; }, function(){ return []; })
+    ]).then(function(res){
+      return { workers:res[0] || [], zones:res[1] || [] };
+    });
+  }
+  function cfStatusText(data, focus){
+    var lines = [];
+    var workers = data.workers.slice().sort(function(a, b){
+      return String(b.modified_on || "").localeCompare(String(a.modified_on || ""));
+    });
+    lines.push("**☁️ Cloudflare workers, Madusara** — worker " + workers.length + "k:");
+    if (!workers.length) lines.push("- Worker ekakwath na.");
+    workers.slice(0, 20).forEach(function(w){
+      var name = cfCleanName(w.id);
+      var mark = (focus && name.toLowerCase().indexOf(focus) !== -1) ? " 👈 meka" : "";
+      lines.push("- **" + name + "**" + mark +
+        (w.modified_on ? " — anthimata update: " + ghWhen(w.modified_on) : ""));
+    });
+    if (focus) {
+      var found = workers.filter(function(w){
+        return String(w.id || "").toLowerCase().indexOf(focus) !== -1;
+      })[0];
+      lines.push("");
+      lines.push(found
+        ? "✅ **" + cfCleanName(found.id) + "** worker eka Cloudflare eke thiyenawa" +
+          (found.modified_on ? ", anthima update eka " + ghWhen(found.modified_on) : "") + "."
+        : "⚠️ **" + focus + "** kiyana worker ekak hambune na, Madusara. Uda list eke nama check karanna.");
+    }
+    if (data.zones.length) {
+      lines.push("");
+      lines.push("**Zones:** " + data.zones.map(function(z){
+        return cfCleanName(z.name) + " (" + cfCleanName(z.status || "?") + ")";
+      }).join(", "));
+    }
+    return lines.join("\n");
+  }
+  function cfNeedConnect(opts){
+    openAccountsPanel(true);
+    localReply("", "Ekata mulin **Cloudflare account eka connect karanna ona**, Madusara. Accounts panel eka open kala — steps tika follow karala token eka paste karanna. Token eka chat eke type karanna epa.", opts);
+  }
+  function cfListWorkers(opts, focus){
+    if (!cfConnected()) { cfNeedConnect(opts); return Promise.resolve(); }
+    return cfRun("☁️ Cloudflare ekata yanawa...", function(){
+      return cfEnsureAccount().then(cfWorkersZones).then(function(data){
+        localReply("", cfStatusText(data, focus || ""), opts);
+      });
+    }, opts);
+  }
+  function cfStatus(opts){
+    if (!cfConnected()) { cfNeedConnect(opts); return Promise.resolve(); }
+    return cfRun("☁️ Cloudflare status balanawa...", function(){
+      return cfFetch("/user/tokens/verify").then(function(verify){
+        return cfEnsureAccount().then(function(acc){
+          return cfWorkersZones(acc).then(function(data){
+            var head = "✅ **Cloudflare connect wela thiyenawa, Madusara**" +
+              (acc.name ? " — " + cfCleanName(acc.name) : "") +
+              (verify && verify.status ? " (token: " + cfCleanName(verify.status) + ")" : "") + "\n\n";
+            localReply("", head + cfStatusText(data, ""), opts);
+          });
+        });
+      });
+    }, opts);
+  }
+  function cfConnect(){
+    var tokenEl = $("cfTokenInput");
+    var token = tokenEl.value.trim();
+    if (!token) { cfPanelNote("Token eka paste karanna, Madusara."); tokenEl.focus(); return; }
+    var btn = $("cfConnectBtn");
+    btn.disabled = true;
+    btn.textContent = "Check karanawa...";
+    cfPanelNote("Cloudflare ekka check karanawa...");
+    cfFetch("/user/tokens/verify", { tokenOverride:token }).then(function(verify){
+      if (verify && verify.status && verify.status !== "active") {
+        var e = new Error("inactive"); e.cfStatus = 401; throw e;
+      }
+      return cfEnsureAccount(token);
+    }).then(function(acc){
+      store(CF_TOKEN_KEY, token);
+      tokenEl.value = "";
+      $("cfConnectBox").hidden = true;
+      $("cfConnectToggle").setAttribute("aria-expanded", "false");
+      renderAccounts();
+      cfPanelNote("✅ Connect una" + (acc.name ? " — " + acc.name : ""));
+      setStatus("☁️ Cloudflare connect una");
+      closeSidebar();
+      return cfWorkersZones(acc).then(function(data){
+        localReply("", "✅ **Cloudflare connect una, Madusara!**" +
+          (acc.name ? " Account: **" + cfCleanName(acc.name) + "**" : "") +
+          "\n\nDan mata puluwan: workers balanna, status check karanna. Token eka me phone eke witharai save wela thiyenne.\n\n" +
+          cfStatusText(data, ""), {});
+      });
+    }).catch(function(err){
+      cfPanelNote(cfErrorText(err));
+      setStatus("Cloudflare connect wenna bari una");
+    }).then(function(){
+      btn.disabled = false;
+      btn.textContent = "Connect karanna";
+    });
+  }
+  function cfDisconnect(){
+    try {
+      localStorage.removeItem(CF_TOKEN_KEY);
+      localStorage.removeItem(CF_ACCOUNT_KEY);
+    } catch(e){}
+    $("cfTokenInput").value = "";
+    renderAccounts();
+    cfPanelNote("Disconnect kala. Token eka me phone eken makuwa.");
+    setStatus("Cloudflare disconnect kala");
+    localReply("", "Cloudflare disconnect kala, Madusara. Token eka me phone eken makuwa.", {});
+  }
+
+  /* ---------- RESearch status ---------- */
+  function researchPing(url){
+    var started = Date.now();
+    return fetchWithTimeout(url, { method:"GET", mode:"no-cors", cache:"no-store" }, 12000)
+      .then(function(){ return { ok:true, ms:Date.now() - started }; },
+            function(){ return { ok:false, ms:Date.now() - started }; });
+  }
+  function checkResearch(opts){
+    opts = opts || {};
+    setBusy(true, "🌐 RESearch wada da balanawa...");
+    addTyping("🌐 RESearch wada da balanawa...");
+    return Promise.all([researchPing(RESEARCH_SITE), researchPing(RESEARCH_BOT)]).then(function(res){
+      removeTyping();
+      var site = res[0], bot = res[1];
+      var stateEl = $("accResearchState");
+      if (stateEl) {
+        stateEl.textContent = (site.ok ? "✅ Site eka wada" : "❌ Site ekata yanna ba") +
+          " · " + (bot.ok ? "✅ Bot page eka wada" : "❌ Bot page ekata yanna ba") +
+          " (" + fmtClock(new Date()) + ")";
+        stateEl.className = "acc-state" + (site.ok && bot.ok ? " on" : "");
+      }
+      var lines = ["**🌐 RESearch status, Madusara:**",
+        "- " + (site.ok ? "✅" : "❌") + " Site eka: " + RESEARCH_SITE +
+          (site.ok ? " (" + site.ms + "ms)" : " — danata yanna bari una"),
+        "- " + (bot.ok ? "✅" : "❌") + " JAVES bot page eka: " + RESEARCH_BOT +
+          (bot.ok ? " (" + bot.ms + "ms)" : " — danata yanna bari una"),
+        "",
+        site.ok && bot.ok
+          ? "Dekama wada karanawa ✅ Shorts: " + RESEARCH_SITE + "#shorts"
+          : "Mokak hari awulak thiyenawa wage, Madusara. Tikak welawakin aye balanna, nathnam GitHub Pages / internet connection eka check karanna."];
+      localReply("", lines.join("\n"), opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
+  function openSiteByKey(key, opts){
+    var site = SITES[key];
+    if (!site) return false;
+    var url = key === "github" ? site[1] + ghUsername() : site[1];
+    window.open(url, "_blank", "noopener");
+    localReply("", site[0] + " open karanawa, Madusara: " + url, opts || {});
+    return true;
+  }
+
+  /* ---------- Cloudflare deploy card (aththa kathawa: dashboard/wrangler ona) ---------- */
+  function cfDeployCard(code){
+    leaveHome();
+    var wrap = ghEl("div", "msg bot");
+    wrap.appendChild(ghEl("div", "who", "JAVES"));
+    var card = ghEl("div", "gh-confirm");
+    card.appendChild(ghEl("h4", "", "☁️ Me code eka Cloudflare deploy karanna da?"));
+    var sub = ghEl("p", "gh-confirm-sub",
+      "Aththa kathawa, Madusara: me page eken kelinma deploy karanna ba — Cloudflare deploy ekata dashboard eka ho wrangler ona. " +
+      "Mama code eka copy karala dennam, dashboard eka open karala ethanata paste karala Deploy obanna. " +
+      (cfConnected() ? "Cloudflare connect wela thiyenawa ✅" : "Cloudflare connect karala na — Accounts panel eken connect kaloth workers balanna puluwan."));
+    card.appendChild(sub);
+    var lab = ghEl("label", "", "Worker name eka");
+    var nameEl = document.createElement("input");
+    nameEl.type = "text"; nameEl.value = "madusara-ai-bot";
+    nameEl.autocomplete = "off"; nameEl.setAttribute("autocapitalize", "none"); nameEl.spellcheck = false;
+    lab.appendChild(nameEl);
+    card.appendChild(lab);
+    var warn = ghEl("div", "gh-warn", "");
+    card.appendChild(warn);
+    card.appendChild(ghEl("div", "gh-excerpt mono",
+      code.slice(0, 700) + (code.length > 700 ? "\n…" : "")));
+    var actions = ghEl("div", "gh-confirm-actions");
+    var copyBtn = ghEl("button", "yes", "Code eka copy karanna");
+    copyBtn.type = "button";
+    var dash = ghEl("a", "gh-btn accent", "Cloudflare dashboard open karanna");
+    dash.target = "_blank"; dash.rel = "noopener";
+    dash.style.flex = "1 1 150px"; dash.style.minHeight = "52px";
+    var cancel = ghEl("button", "no", "Cancel — epa");
+    cancel.type = "button";
+    actions.appendChild(copyBtn); actions.appendChild(dash); actions.appendChild(cancel);
+    card.appendChild(actions);
+    if (!cfConnected()) {
+      var connectBtn = ghEl("button", "gh-btn wide", "🔐 Cloudflare connect karanna (Accounts panel)");
+      connectBtn.type = "button";
+      connectBtn.style.marginTop = "9px";
+      connectBtn.addEventListener("click", function(){ openAccountsPanel(true); });
+      card.appendChild(connectBtn);
+    }
+    wrap.appendChild(card);
+    messagesEl.appendChild(wrap);
+    scrollToBottom();
+    function refresh(){
+      var name = nameEl.value.trim().toLowerCase();
+      var valid = /^[a-z0-9][a-z0-9-]*$/.test(name);
+      var acc = cfAccount();
+      dash.href = (valid && acc)
+        ? "https://dash.cloudflare.com/" + encodeURIComponent(acc.id) +
+          "/workers/services/view/" + encodeURIComponent(name) + "/production"
+        : "https://dash.cloudflare.com/";
+      if (!valid) {
+        warn.textContent = "⚠️ Worker name eka podi akuru, numbers saha '-' witharak danna (udaharana: madusara-ai-bot).";
+      } else if (name === "madusara-ai-bot" || name.indexOf("research") !== -1) {
+        warn.textContent = "⚠️⚠️ Parissam, Madusara! '" + name + "' kiyanne dan wada karana live worker ekak wenna puluwan. " +
+          "Dashboard eke Deploy obbuwoth eke code eka meken replace wenawa — JAVES / RESearch wada nathuwa yanna puluwan. " +
+          "Sure nathnam wena name ekak danna (udaharana: javes-test).";
+      } else {
+        warn.textContent = "Dashboard eke: Workers & Pages → '" + name + "' → Edit code → paste karala Deploy obanna. " +
+          "Aluth worker ekak nam mulin Create Worker karanna.";
+      }
+    }
+    nameEl.addEventListener("input", refresh);
+    refresh();
+    copyBtn.addEventListener("click", function(){
+      var done = function(){
+        copyBtn.textContent = "✅ Copied — dashboard ekata paste karanna";
+        setStatus("Code eka copy kala");
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(done, function(){
+          sub.textContent = "Copy karanna bari una, Madusara. Code block eke Copy button eka obanna.";
+        });
+      }
+    });
+    cancel.addEventListener("click", function(){
+      card.classList.add("done");
+      sub.textContent = "Cancel kala, Madusara. Cloudflare ekata mukuth giye na.";
+      actions.remove();
+      setStatus("Ready — prashnayak ahanna");
+    });
+  }
+
+  function accInitPanel(){
+    $("accChip").addEventListener("click", function(){ openAccountsPanel(false); });
+    $("accGhBtn").addEventListener("click", function(){ openGhPanel(false); });
+    $("accGhReposBtn").addEventListener("click", function(){
+      if (busy) return;
+      closeSidebar();
+      ghListMyRepos({});
+    });
+    $("cfConnectToggle").addEventListener("click", function(){
+      var box = $("cfConnectBox");
+      box.hidden = !box.hidden;
+      this.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+      if (!box.hidden) $("cfTokenInput").focus();
+    });
+    $("cfConnectBtn").addEventListener("click", cfConnect);
+    $("cfTokenInput").addEventListener("keydown", function(e){
+      if (e.key === "Enter") { e.preventDefault(); cfConnect(); }
+    });
+    $("cfDisconnectBtn").addEventListener("click", cfDisconnect);
+    $("cfWorkersBtn").addEventListener("click", function(){
+      if (busy) return;
+      closeSidebar();
+      cfListWorkers({}, "");
+    });
+    $("cfStatusBtn").addEventListener("click", function(){
+      if (busy) return;
+      closeSidebar();
+      cfStatus({});
+    });
+    $("researchStatusBtn").addEventListener("click", function(){
+      if (busy) return;
+      closeSidebar();
+      checkResearch({});
+    });
+    renderAccounts();
+  }
+
+  /* Chat eke token ekak type kaloth block karanawa (GitHub pattern eka wenama thiyenawa) */
+  function looksLikeSecret(text){
+    var t = String(text || "");
+    if (/\b(github_pat_[A-Za-z0-9_]{15,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/.test(t)) return false;
+    if (/\b(sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/.test(t)) return true;
+    if (/(token|api key|secret|password)\s*(eka)?\s*[:=]\s*\S{16,}/i.test(t)) return true;
+    if (/cloudflare/i.test(t) && /\b[A-Za-z0-9_-]{32,}\b/.test(t)) return true;
+    var single = t.trim();
+    if (/^[A-Za-z0-9_-]{40,}$/.test(single) && /\d/.test(single) && /[A-Za-z]/.test(single)) return true;
+    return false;
+  }
+  function agentHelpText(){
+    return "**🤖 Agent mode — mata command denna, Madusara. Mama ethanata gihin e de karannam:**\n" +
+      "- “mage repos pennanna” / “RESearch repo eka balanna”\n" +
+      "- “RESearch repo eke aluth commits balala summary ekak denna”\n" +
+      "- “Cloudflare workers balanna” / “RESearch worker eka wada da”\n" +
+      "- “RESearch wada da balanna”\n" +
+      "- “issue ekak danna: …” (confirm kalama witharai danne)\n" +
+      "- “YouTube open karanna” / “Gmail open karanna” / “WhatsApp open karanna”\n" +
+      "- “Kandy weather eka balanna”, “vinadi 10n mathak karanna …”, “photo ekak hadanna: …”\n" +
+      "- “mage accounts pennanna” — accounts connect karanna\n\n" +
+      "Agent mode dan **" + (agentOn ? "ON" : "OFF") + "**. Yata 🤖 chip eken on/off karanna puluwan. " +
+      "Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.";
+  }
+  function accountsSummaryText(){
+    var profile = ghProfile(), acc = cfAccount();
+    return "**🔐 Obage accounts, Madusara:**\n" +
+      "- 🐙 GitHub: " + (ghConnected() ? "✅ connect wela" + (profile ? " (@" + profile.login + ")" : "") : "connect karala na (public repos balanna puluwan)") + "\n" +
+      "- ☁️ Cloudflare: " + (cfConnected() ? "✅ connect wela" + (acc && acc.name ? " (" + cfCleanName(acc.name) + ")" : "") : "connect karala na") + "\n" +
+      "- 🌐 RESearch: “RESearch wada da balanna” kiyala status balanna puluwan\n" +
+      "- 📧 Google / 💬 WhatsApp / Telegram: connect karanna ba, eth open karanna puluwan (“Gmail open karanna”)\n\n" +
+      "Accounts panel eka open kala — ethanin connect karanna puluwan. Token chat eke type karanna epa.";
+  }
+
+  /* ---------- Accounts chat commands ---------- */
+  function tryAccountsCommand(text, opts, claim){
+    var t = " " + text.toLowerCase().trim() + " ";
+
+    if (/^\s*(agent|commands?|mata command denna|command examples?)\s*[!.?]*\s*$/.test(t) ||
+        /(command denna|agent mode.*(monawada|help|puluwan dewal))/.test(t)) {
+      claim();
+      localReply(text, agentHelpText(), opts);
+      return true;
+    }
+    if (/agent mode\s+(on|off)/.test(t)) {
+      claim();
+      setAgentOn(/agent mode\s+on/.test(t));
+      localReply(text, "🤖 Agent mode **" + (agentOn ? "ON" : "OFF") + "** kala, Madusara." +
+        (agentOn ? " Dan command denna, mama ethanata gihin wada karannam." : " Dan normal chat widiyata uththara dennam."), opts);
+      return true;
+    }
+    /* Cloudflare connect / disconnect */
+    if (/cloudflare/.test(t) && /(disconnect|ain karanna|makanna|log ?out)/.test(t)) {
+      claim();
+      if (cfConnected()) cfDisconnect();
+      else localReply(text, "Cloudflare connect karala na, Madusara.", opts);
+      return true;
+    }
+    if (/cloudflare/.test(t) && /(connect|log ?in|login|account)/.test(t) &&
+        !/(workers|status|balanna|pennanna)/.test(t)) {
+      claim();
+      if (cfConnected()) {
+        localReply(text, "Cloudflare danatamath connect wela thiyenawa, Madusara ✅ “Mage workers pennanna” kiyala balanna.", opts);
+      } else {
+        openAccountsPanel(true);
+        localReply(text, "Hari Madusara, **Cloudflare connect panel eka open kala** ☁️ Steps tika follow karala token eka paste karanna. Token eka oyage phone eke witharai save wenne — chat eke type karanna epa.", opts);
+      }
+      return true;
+    }
+    /* Workers / Cloudflare status */
+    if (/(mage workers|workers\s+(pennanna|balanna|list|monawada)|cloudflare\s+(workers|status|balanna|check)|worker eka wada da|research worker|bot worker)/.test(t)) {
+      claim();
+      var focus = /research/.test(t) ? "research" : (/(madusara|javes|bot)/.test(t) ? "madusara" : "");
+      if (/status/.test(t) && !/workers/.test(t) && !focus) cfStatus(opts);
+      else cfListWorkers(opts, focus);
+      return true;
+    }
+    if (/deploy/.test(t) && /(cloudflare|worker|code)/.test(t)) {
+      claim();
+      localReply(text, "☁️ **Deploy karanna, Madusara:** code block ekaka yata thiyana **☁️ Cloudflare deploy karanna** button eka obanna. " +
+        "Aththa kathawa: me page eken kelinma deploy karanna ba — mama code eka copy karala dennam, oba Cloudflare dashboard eke paste karala Deploy obanna ona. " +
+        "Live worker ekak (madusara-ai-bot / research) replace karaddi parissam wenna.", opts);
+      return true;
+    }
+    /* Google / WhatsApp / Telegram connect — honest */
+    if (/(gmail|google|calendar|drive|whatsapp|telegram)/.test(t) && /(connect|log ?in|login)/.test(t)) {
+      claim();
+      openAccountsPanel(false);
+      localReply(text, "E account eka JAVES athulata connect karanna danata ba, Madusara — Google walata OAuth app ekak ona, WhatsApp/Telegram walata QR log-in ekak ona. " +
+        "Eth **“Gmail open karanna”** wage kiwwoth mama kelinma e site eka open karannam, ethanadi log wenna puluwan. Accounts panel eketh buttons thiyenawa.", opts);
+      return true;
+    }
+    /* Accounts list */
+    if (/(mage accounts|accounts\s+(pennanna|balanna|list|monawada)|account connect)/.test(t) && !/github/.test(t)) {
+      claim();
+      openAccountsPanel(false);
+      localReply(text, accountsSummaryText(), opts);
+      return true;
+    }
+    /* RESearch status */
+    if (/(research|site eka|bot page eka)/.test(t) && /(wada da|wada karanawada|status|check karanna)/.test(t)) {
+      claim();
+      checkResearch(opts);
+      return true;
+    }
+    /* Open sites */
+    if (/(open|yanna|ekata)/.test(t) || /(gmail|calendar|drive|maps)/.test(t) && /balanna/.test(t)) {
+      var order = ["shorts", "gmail", "calendar", "drive", "maps", "youtube",
+                   "whatsapp", "telegram", "cloudflare", "research", "google"];
+      for (var i = 0; i < order.length; i++) {
+        var key = order[i];
+        var hit = key === "shorts" ? /shorts/.test(t)
+          : key === "research" ? /(research|bot eka)/.test(t)
+          : new RegExp("\\b" + key + "\\b").test(t);
+        if (hit) {
+          claim();
+          openSiteByKey(key === "research" && /bot eka/.test(t) && !/research/.test(t) ? "bot" : key, opts);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /* ---------- Agent mode: command eka therum aran ethanata gihin wada karanawa ---------- */
+  function setAgentOn(on){
+    agentOn = !!on;
+    store(AGENT_KEY, agentOn ? "1" : "0");
+    var chip = $("agentToggle"), label = $("agentToggleLabel");
+    if (chip && label) {
+      chip.classList.toggle("connected", agentOn);
+      chip.setAttribute("aria-pressed", agentOn ? "true" : "false");
+      label.textContent = "🤖 Agent mode " + (agentOn ? "ON" : "OFF");
+    }
+  }
+  function agentInit(){
+    setAgentOn(agentOn);
+    $("agentToggle").addEventListener("click", function(){
+      setAgentOn(!agentOn);
+      setStatus("🤖 Agent mode " + (agentOn ? "ON — command denna, mama wada karannam" : "OFF — normal chat"));
+    });
+  }
+  function looksLikeAction(text){
+    var t = " " + String(text || "").toLowerCase().trim() + " ";
+    if (t.trim().length < 4 || t.trim().length > 420) return false;
+    if (/(code ekak liyanna|write (a |the )?code|essay|kaviyak|story ekak|kathawak liyanna|translate karanna|pariwarthanaya)/.test(t)) return false;
+    if (/(internet eken hoyanna|internet search)/.test(t)) return false; /* normal search flow ekama athi */
+    return /(pennanna|balanna|open karanna|open|hoyanna|danna|hadanna|yawanna|check karanna|check|show|create|list karanna|connect karanna|deploy|mathak karanna|remind|save karanna|summary|summarize|wada da|status|update karanna|search karanna|genna|photo ekak|image ekak|briefing)/.test(t);
+  }
+  function agentSteps(){
+    leaveHome();
+    var wrap = ghEl("div", "msg bot");
+    wrap.appendChild(ghEl("div", "who", "JAVES"));
+    var box = ghEl("div", "agent-steps");
+    wrap.appendChild(box);
+    messagesEl.appendChild(wrap);
+    scrollToBottom();
+    return function(text){
+      var prev = box.querySelector(".step.now");
+      if (prev) prev.classList.remove("now");
+      box.appendChild(ghEl("div", "step now", text));
+      scrollToBottom();
+    };
+  }
+  var AGENT_ACTIONS = {
+    github_repos:1, github_repo:1, github_commits:1, github_issues:1, github_search:1,
+    github_issue:1, github_file:1, cloudflare_workers:1, cloudflare_status:1,
+    research_status:1, open_site:1, web_search:1, weather:1, image:1, reminder:1,
+    todo:1, memory_save:1, briefing:1, accounts:1, none:1
+  };
+  function classifyCommand(text){
+    var def = ghDefaultRepo();
+    var system =
+      "You are a command router for JAVES, Madusara's AI assistant. The user writes in Singlish (Romanized Sinhala), Sinhala or English. " +
+      "Decide if the message is a command to DO something in his accounts/tools, and reply with ONLY one JSON object, no other text: " +
+      "{\"action\":\"...\",\"params\":{...}}\n" +
+      "Allowed actions and params:\n" +
+      "- github_repos {} : show his GitHub repositories\n" +
+      "- github_repo {owner,repo,summary} : view a repo; summary=true if he wants explanation/summary about it\n" +
+      "- github_commits {owner,repo,summary} : recent commits of a repo; summary=true if he wants a summary of them\n" +
+      "- github_issues {owner,repo} : issues/PRs of a repo\n" +
+      "- github_search {query} : search GitHub repositories\n" +
+      "- github_issue {owner,repo,title,body} : create an issue (only if a title is given)\n" +
+      "- github_file {owner,repo,path,content} : create/update a file (only if path AND content are given)\n" +
+      "- cloudflare_workers {focus} : list his Cloudflare Workers; focus = worker name part he asked about or \"\"\n" +
+      "- cloudflare_status {} : Cloudflare account/workers/zones status\n" +
+      "- research_status {} : check if his RESearch site/bot is up\n" +
+      "- open_site {site} : site is one of youtube, whatsapp, telegram, gmail, calendar, drive, maps, google, research, shorts, bot, github, cloudflare\n" +
+      "- web_search {query} : search the internet for information\n" +
+      "- weather {place} : weather for a place (place may be \"\")\n" +
+      "- image {prompt} : generate an image\n" +
+      "- reminder {minutes,text} : remind him after N minutes\n" +
+      "- todo {text} : add to his todo list\n" +
+      "- memory_save {text} : remember a fact about him\n" +
+      "- briefing {} : daily briefing\n" +
+      "- accounts {} : show/connect his accounts panel\n" +
+      "- none {} : normal question/chat, missing info, writing/code/creative requests, or anything not above\n" +
+      "His GitHub username is " + ghUsername() + ", default repo is " + def.owner + "/" + def.repo + ". " +
+      "If he names a repo without owner, owner is " + ghUsername() + ". If repo is not named for commits/issues/repo actions, use the default repo. " +
+      "Never invent a title, path or content he did not give — use none instead. Reply with JSON only.";
+    return postJson("/chat", {
+      messages: [
+        { role:"system", content:system },
+        { role:"user", content:String(text).slice(0, 600) }
+      ],
+      mode:"fast"
+    }, 45000).then(function(data){
+      var reply = data && (data.reply || data.response || data.content || data.message);
+      if (!reply) throw new Error("empty");
+      var raw = String(reply);
+      var start = raw.indexOf("{"), end = raw.lastIndexOf("}");
+      if (start === -1 || end <= start) throw new Error("no-json");
+      var parsed = JSON.parse(raw.slice(start, end + 1));
+      if (!parsed || !AGENT_ACTIONS[parsed.action]) throw new Error("bad-action");
+      if (!parsed.params || typeof parsed.params !== "object") parsed.params = {};
+      return parsed;
+    });
+  }
+  function agentParamStr(params, key, max){
+    var v = params && params[key];
+    return (typeof v === "string") ? v.trim().slice(0, max || 300) : "";
+  }
+  function agentRepo(params, text){
+    var owner = agentParamStr(params, "owner", 60);
+    var repo = agentParamStr(params, "repo", 80);
+    if (/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner) && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(repo)) {
+      return { owner:owner, repo:repo.replace(/\.git$/i, "") };
+    }
+    return ghResolveRepo(text, ghLastRepo());
+  }
+  function ghCommitsSummary(owner, repo, text, opts, step){
+    setBusy(true, "🐙 Commits balanawa...");
+    addTyping("🐙 Commits balanawa...");
+    return ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) +
+                   "/commits?per_page=10").then(function(list){
+      removeTyping();
+      var commits = ghMapCommits(list || []);
+      if (step) step("✅ Commits " + commits.length + "k hambuna — summary eka hadanawa...");
+      var context = "GitHub repo: " + owner + "/" + repo + "\nAluthma commits:\n" +
+        commits.map(function(c, i){
+          return (i + 1) + ". [" + c.sha + "] " + c.message +
+            (c.author ? " — " + c.author : "") + (c.date ? " (" + c.date + ")" : "");
+        }).join("\n") +
+        "\n\nUser illuwe me commits gana summary ekak. Singlish walin saralawa kiyanna: monawada wenas wela thiyenne, wadagathma dewal monawada.";
+      return runStreamedChat(context, false).then(function(result){
+        finishChatReply(result, null, opts);
+      });
+    }).catch(function(err){
+      removeTyping();
+      if (err && err.ghStatus) ghFail(err, opts);
+      else failMessage(opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
+  function agentImage(prompt, opts, step){
+    setBusy(true, "🎨 Image eka hadanawa...");
+    addTyping("🎨 Image eka hadanawa...");
+    return askImage(prompt).then(function(dataUrl){
+      return shrinkDataUrl(dataUrl, 720, 0.82).then(function(thumb){
+        removeTyping();
+        if (step) step("✅ Image eka haduwa");
+        var botMsg = { role:"assistant", content:"Me oyage image eka, Madusara. Download button eken save karaganna puluwan.", img:thumb, kind:"generated" };
+        pushMessage(botMsg);
+        addMessageEl({ role:"assistant", content:botMsg.content, img:dataUrl, kind:"generated" });
+        setStatus("Image eka ready");
+        afterReply("Image eka ready, Madusara.", opts);
+      });
+    }).catch(function(){
+      removeTyping();
+      failMessage(opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
+  /* return: promise | "managed" (busy eka e function ekama balagannawa) | null */
+  function executeAgent(action, params, text, opts, step){
+    var target, query, place, minutes;
+    switch (action) {
+      case "github_repos":
+        step("🔧 GitHub ekata yanawa — repos balanawa...");
+        return ghListMyRepos(opts);
+      case "github_repo":
+        target = agentRepo(params, text);
+        if (params.summary) {
+          step("🔧 GitHub ekata gihin " + target.owner + "/" + target.repo + " repo eka kiyawanawa...");
+          ghAskAboutRepo(target.owner, target.repo, text, opts);
+          return "managed";
+        }
+        step("🔧 GitHub ekata yanawa — " + target.owner + "/" + target.repo + " repo eka balanawa...");
+        return ghViewRepo(target.owner, target.repo, opts);
+      case "github_commits":
+        target = agentRepo(params, text);
+        if (params.summary) {
+          step("🔧 GitHub ekata gihin " + target.owner + "/" + target.repo + " commits balanawa...");
+          return ghCommitsSummary(target.owner, target.repo, text, opts, step);
+        }
+        step("🔧 GitHub ekata yanawa — commits balanawa...");
+        return ghListCommits(target.owner, target.repo, opts);
+      case "github_issues":
+        target = agentRepo(params, text);
+        step("🔧 GitHub ekata yanawa — issues / PRs balanawa...");
+        return ghListIssues(target.owner, target.repo, opts);
+      case "github_search":
+        query = agentParamStr(params, "query", 120) || cleanSearchQuery(text);
+        step("🔧 GitHub eke hoyanawa: “" + query + "”...");
+        return ghSearchRepos(query, opts);
+      case "github_issue": {
+        target = agentRepo(params, text);
+        var title = agentParamStr(params, "title", 200);
+        if (!title) return null;
+        step("🔧 Issue ekak danna hadanawa — mulin oba confirm karanna ona...");
+        ghProposeIssue(target.owner, target.repo, title,
+          agentParamStr(params, "body", 2000) || "JAVES haraha damma issue ekak.", opts);
+        return null;
+      }
+      case "github_file": {
+        target = agentRepo(params, text);
+        var path = agentParamStr(params, "path", 200);
+        var content = agentParamStr(params, "content", 8000);
+        if (!path || !content || path.indexOf("..") !== -1) return null;
+        step("🔧 File ekak danna hadanawa — mulin oba confirm karanna ona...");
+        ghProposeFile(target.owner, target.repo, path, content, opts);
+        return null;
+      }
+      case "cloudflare_workers":
+        step("🔧 Cloudflare ekata yanawa — workers balanawa...");
+        return cfListWorkers(opts, agentParamStr(params, "focus", 60).toLowerCase());
+      case "cloudflare_status":
+        step("🔧 Cloudflare ekata yanawa — status balanawa...");
+        return cfStatus(opts);
+      case "research_status":
+        step("🔧 RESearch site ekata gihin wada da balanawa...");
+        return checkResearch(opts);
+      case "open_site": {
+        var siteKey = agentParamStr(params, "site", 30).toLowerCase();
+        if (!SITES[siteKey]) return null;
+        step("🔧 " + SITES[siteKey][0] + " open karanawa...");
+        openSiteByKey(siteKey, opts);
+        return null;
+      }
+      case "web_search":
+        step("🔧 Internet eke hoyanawa...");
+        setSearchOn(true);
+        return generateChatReply(text, opts);
+      case "weather":
+        place = agentParamStr(params, "place", 60) || extractPlace(text) || "Colombo";
+        step("🔧 " + place + " weather eka balanawa...");
+        doWeather({ place:place }, opts);
+        return "managed";
+      case "image": {
+        var prompt = agentParamStr(params, "prompt", 500) || text;
+        step("🔧 Image eka hadanawa...");
+        return agentImage(prompt, opts, step);
+      }
+      case "reminder": {
+        minutes = Number(params.minutes);
+        var parsed = parseDuration(" " + text.toLowerCase() + " ");
+        var seconds = (minutes > 0 && minutes <= 10080) ? Math.round(minutes * 60)
+          : (parsed ? parsed.seconds : 0);
+        var rtext = agentParamStr(params, "text", 160) || text;
+        if (!seconds) return null;
+        step("🔧 Reminder eka danawa...");
+        addReminder(seconds, rtext, opts);
+        return null;
+      }
+      case "todo": {
+        var todoText = agentParamStr(params, "text", 160);
+        if (!todoText) return null;
+        step("🔧 Wada list ekata danawa...");
+        todos.push({ text:todoText, done:false });
+        saveTodos(); renderTodos();
+        localReply("", "Wada list ekata damma, Madusara: **" + todoText + "**", opts);
+        return null;
+      }
+      case "memory_save": {
+        var fact = agentParamStr(params, "text", 300);
+        if (!fact) return null;
+        step("🔧 Mathaka thiyagannawa...");
+        var existing = memoryEl.value.trim();
+        if (existing.toLowerCase().indexOf(fact.toLowerCase()) === -1) {
+          memoryEl.value = (existing ? existing + "\n" : "") + fact;
+          store(MEMORY_KEY, memoryEl.value);
+        }
+        localReply("", "Hari Madusara, mathaka thiyagaththa: **" + fact + "**", opts);
+        return null;
+      }
+      case "briefing":
+        step("🔧 Ada dawasa briefing eka hadanawa...");
+        doBriefing(opts);
+        return "managed";
+      case "accounts":
+        step("🔧 Accounts panel eka open karanawa...");
+        openAccountsPanel(false);
+        localReply("", accountsSummaryText(), opts);
+        return null;
+      default:
+        return null;
+    }
+  }
+  function runAgent(text, opts){
+    opts = opts || {};
+    var userMsg = { role:"user", content:text };
+    pushMessage(userMsg);
+    addMessageEl(userMsg);
+    var step = agentSteps();
+    step("🤖 Command eka therum gannawa...");
+    setBusy(true, "🤖 Command eka therum gannawa...");
+    classifyCommand(text).then(function(cmd){
+      if (!cmd || cmd.action === "none") {
+        step("💬 Meeka normal prashnayak wage — uththara denawa");
+        setBusy(false);
+        return generateChatReply(text, opts);
+      }
+      var result = executeAgent(cmd.action, cmd.params || {}, text, opts, step);
+      if (result && typeof result.then === "function") {
+        return result.then(function(){ step("✅ Iwaraí, Madusara"); });
+      }
+      if (result !== "managed") {
+        setBusy(false);
+        step("✅ Iwaraí, Madusara");
+      }
+      return null;
+    }).catch(function(){
+      /* Classifier eka fail unoth normal chat uththarayak denawa */
+      step("💬 Uththara denawa...");
+      setBusy(false);
+      return generateChatReply(text, opts);
+    });
+  }
 
   /* ---------- Chat commands ---------- */
   var GH_STOPWORDS = { mage:1, me:1, meeka:1, github:1, repo:1, repos:1, eka:1, eke:1,
@@ -3167,6 +4157,13 @@
     var userMsg = { role:"user", content:text };
     function claim(){ pushMessage(userMsg); addMessageEl(userMsg); }
 
+    /* Summary/explain ekka account wadak nam Agent mode ekata baradenawa (multi-step) */
+    if (agentOn && /(summary|summarize|explain|wisthara karala|gana kiyanna|gana wisthara)/.test(t) &&
+        /(commit|repo|issue|worker|cloudflare|github)/.test(t)) return false;
+
+    /* Mage Accounts commands */
+    if (tryAccountsCommand(text, opts, claim)) return true;
+
     /* GitHub commands */
     if (tryGithubCommand(text, opts, claim)) return true;
 
@@ -3284,6 +4281,11 @@
     var sites = [
       [/youtube/, "YouTube", "https://www.youtube.com"],
       [/whatsapp/, "WhatsApp", "https://web.whatsapp.com"],
+      [/telegram/, "Telegram", "https://web.telegram.org"],
+      [/gmail/, "Gmail", "https://mail.google.com"],
+      [/calendar/, "Google Calendar", "https://calendar.google.com"],
+      [/drive/, "Google Drive", "https://drive.google.com"],
+      [/maps/, "Google Maps", "https://maps.google.com"],
       [/research/, "RESearch", "https://rawanasearch.github.io/RESearch/"],
       [/google/, "Google", "https://www.google.com"]
     ];
@@ -3477,6 +4479,12 @@
   function handleSend(text, opts){
     opts = opts || {};
     /* Token ekak chat eke type kaloth: save karanneth na, AI ekata yawanneth na */
+    if (text && looksLikeSecret(text)) {
+      addMessageEl({ role:"assistant", content:"⚠️ **Madusara, token / API key eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. Accounts panel eka open kala — token eka ethanata paste karanna. Me token eka wena thanaka share wela thiyenawanam, e account eken eka delete karala aluth ekak hadanna." }, true);
+      openAccountsPanel(/cloudflare/i.test(text));
+      setStatus("Token eka Accounts panel ekata paste karanna");
+      return;
+    }
     if (text && /\b(github_pat_[A-Za-z0-9_]{15,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/.test(text)) {
       addMessageEl({ role:"assistant", content:"⚠️ **Madusara, token eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. GitHub panel eka open kala — token eka ethanata paste karanna. Me token eka wena thanaka share wela thiyenawanam, GitHub eken eka delete karala aluth ekak hadanna." }, true);
       openGhPanel(true);
@@ -3484,6 +4492,10 @@
       return;
     }
     if (!attached && !attachedFile && !imageMode && text && tryLocalCommand(text, opts)) return;
+    if (!attached && !attachedFile && !imageMode && text && agentOn && looksLikeAction(text)) {
+      runAgent(text, opts);
+      return;
+    }
     if (attachedFile && !attached) {
       var file = attachedFile;
       clearFile();
@@ -3859,6 +4871,31 @@
     if (ghChipLbl) ghChipLbl.textContent = "🐙 GitHub";
     var ghSearch = clone.querySelector("#ghSearchInput");
     if (ghSearch) { ghSearch.value = ""; ghSearch.removeAttribute("value"); }
+    /* Accounts (Cloudflare/GitHub) state ekath download wena file ekata yanna epa */
+    var accGh = clone.querySelector("#accGhState");
+    if (accGh) { accGh.textContent = "Connect karala na — public repos witharai penne"; accGh.className = "acc-state"; }
+    var accCf = clone.querySelector("#accCfState");
+    if (accCf) { accCf.textContent = "Connect karala na"; accCf.className = "acc-state"; }
+    var accRes = clone.querySelector("#accResearchState");
+    if (accRes) { accRes.textContent = "Status eka balanna button eka obanna"; accRes.className = "acc-state"; }
+    var cfTok = clone.querySelector("#cfTokenInput");
+    if (cfTok) { cfTok.value = ""; cfTok.removeAttribute("value"); }
+    var cfMsg = clone.querySelector("#cfPanelMsg");
+    if (cfMsg) cfMsg.textContent = "";
+    var cfBox = clone.querySelector("#cfConnectBox");
+    if (cfBox) cfBox.setAttribute("hidden", "");
+    var cfDisc = clone.querySelector("#cfDisconnectBtn");
+    if (cfDisc) cfDisc.setAttribute("hidden", "");
+    var cfTog = clone.querySelector("#cfConnectToggle");
+    if (cfTog) { cfTog.textContent = "Cloudflare connect karanna"; cfTog.setAttribute("aria-expanded", "false"); }
+    var accChipEl = clone.querySelector("#accChip");
+    if (accChipEl) accChipEl.classList.remove("connected");
+    var accChipLbl = clone.querySelector("#accChipLabel");
+    if (accChipLbl) accChipLbl.textContent = "🔐 Accounts";
+    var agentTog = clone.querySelector("#agentToggle");
+    if (agentTog) { agentTog.classList.add("connected"); agentTog.setAttribute("aria-pressed", "true"); }
+    var agentLbl = clone.querySelector("#agentToggleLabel");
+    if (agentLbl) agentLbl.textContent = "🤖 Agent mode ON";
 
     var html = "<!doctype html>\n" + clone.outerHTML;
     var blob = new Blob([html], { type:"text/html;charset=utf-8" });
@@ -4006,6 +5043,7 @@
       else if (q === "camera") { $("cameraInput").click(); }
       else if (q === "todo") { if (!busy) handleSend("Wada list eka"); }
       else if (q === "github") { openGhPanel(false); }
+      else if (q === "accounts") { openAccountsPanel(false); }
       else if (q === "image") { setImageMode(true); setStatus("Hadanna ona image eka type karanna"); }
       else if (q === "vision") { fileInput.click(); }
       else if (q === "business") { if (!busy) handleSend("Mata podi business idea ekak denna"); }
@@ -4136,6 +5174,8 @@
   renderTodos();
   renderReminders();
   ghInitPanel();
+  accInitPanel();
+  agentInit();
   checkReminders();
   setInterval(checkReminders, 5000);
   setSearchOn(searchOn, true);
