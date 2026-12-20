@@ -1431,6 +1431,7 @@ function checkDidYouMean(q){
 function videoRelevant(v,q){
   // Same gate as web results: brand/person/meaningful terms must match
   // title/channel — no movie junk for teacher queries.
+  if(v.source==="youtube"&&v.channel&&v.channel!=="YouTube")return true; // official channel video (Sinhala titles may not match query text)
   const stop=new Set(["lk","sri","lanka","the","and","for"]);
   const terms=String(q||"").toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>2&&!stop.has(t));
   if(!terms.length)return true;

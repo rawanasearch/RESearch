@@ -1862,7 +1862,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2042,7 +2042,7 @@ export default {
       }
 
       // Handler for Video Search
-      if (type === "video") {
+      if (type === "video" || type === "videos") {
         let videos = [];
         if (env.YOUTUBE_API_KEY) {
           try {
@@ -2066,7 +2066,7 @@ export default {
           }
         }
         videos = relevantOnly(videos, query);
-        if (!videos.length) videos = (await fetchBingVideos(query)).map((v) => ({ title: v.title, url: v.url, snippet: "", channel: "", thumb: v.thumb || "" }));
+        if (!videos.length) videos = await fetchYouTubeVideos(query);
         return new Response(JSON.stringify({ videos }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
         });
