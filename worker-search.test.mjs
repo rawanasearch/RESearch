@@ -874,3 +874,41 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
   assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
 });
 console.log("serp7-reapply "+n+" passed");
+
+// ai-overview9: facet coverage (definition once, symptoms/prevention),
+// food follow-ups + fan-out, card snippet furniture/truncation
+const { isFoodQuery } = await import("./searchEntireWeb.js");
+t("overview facet coverage: dengue definition once + symptoms + prevention",()=>{
+  const src=overviewSources([
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. Most cases result in either no or mild symptoms. Symptoms typically begin 3 to 14 days after infection. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+    {title:"Dengue | CDC",url:"https://cdc.gov/dengue/index.html",snippet:"Use repellent, control mosquitoes, and take steps to prevent mosquito bites that spread dengue."},
+    {title:"Dengue Fever",url:"https://my.clevelandclinic.org/health/diseases/17753-dengue-fever",snippet:"Dengue fever is an illness spread by the bite of a mosquito infected with one of four dengue viruses."},
+    {title:"Dengue fever",url:"https://mayoclinic.org/diseases-conditions/dengue-fever/syc-1",snippet:"Dengue fever is an illness from mosquito bites that happen in tropical and subtropical areas of the world."},
+  ],6,"dengue");
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("high fever, headache"), out);
+  assert.ok(out.includes("prevent mosquito bites"), out);
+  assert.ok(!out.includes("Cleveland")&&!out.includes("illness spread")&&!out.includes("illness from mosquito"), out);
+  assert.equal((out.match(/\[1\]/g)||[]).length,1,out);
+});
+t("food follow-ups + fan-out, no how-does-it-work",()=>{
+  assert.ok(isFoodQuery("kiribath")&&!isFoodQuery("photosynthesis"));
+  const f=overviewFollowups("kiribath");
+  assert.ok(f.some(x=>x.includes("ingredients"))&&f.some(x=>x.includes("step by step")), f.join("|"));
+  assert.ok(!f.some(x=>x.includes("How does kiribath work")), f.join("|"));
+  assert.ok(overviewFollowups("how to make kiribath").some(x=>x.includes("mistakes")));
+  assert.deepEqual(fanOutQueries("kiribath"),["kiribath recipe ingredients","how to make kiribath"]);
+});
+t("curated stub is not a bullet; card snippet cleaned + not mid-word",()=>{
+  const src=overviewSources([
+    {title:"Kiribath",url:"https://en.wikipedia.org/wiki/Kiribath",snippet:"Kiribath is a traditional Sri Lankan dish made from rice. It is prepared by cooking rice with coconut milk, hence this name."},
+    {title:"Kiribath recipe | Hungry Lankan",url:"https://hungrylankan.com/?s=kiribath",snippet:"Sri Lankan kiribath recipe with ingredients and step-by-step method — Hungry Lankan."},
+  ],6,"kiribath");
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("coconut milk")&&!out.includes("Hungry Lankan"), out);
+  const card=overviewSources([
+    {title:"Photosynthesis",url:"https://education.nationalgeographic.org/resource/photosynthesis-infographic/",snippet:"PDF Photosynthesis Infographic Photosynthesis is a critical process that makes life on Earth possible. National"},
+  ],6,"photosynthesis");
+  assert.ok(card[0].snippet.startsWith("Photosynthesis is a critical"), card[0].snippet);
+});
+console.log("ai-overview9 "+n+" passed");
