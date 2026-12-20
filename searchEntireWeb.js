@@ -670,7 +670,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "cut off marks sri lanka", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -1902,7 +1902,12 @@ export function rankResults(items, query, brandTerms = []) {
       // colombo weather, විදුලි බිල all had YouTube first, official 3rd).
       let official = false;
       try { const hh = new URL(it.url).hostname.replace(/^www\./, "");
-        official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh); } catch {}
+        official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh)
+          // Verified LK teacher site is the navigational answer for a
+          // subject-teacher query, same tier as official (live: physics
+          // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk)$/.test(hh)
+              && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
       let shop = false;
@@ -2284,7 +2289,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v26/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v27/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2307,7 +2312,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v35:lk:${query}`;
+  return `web_search:v36:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

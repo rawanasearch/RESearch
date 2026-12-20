@@ -1099,3 +1099,13 @@ t("overview11 how-to-cook leads with method, not definition",()=>{
   assert.ok(/cook it with water|stir in thick coconut milk/.test(out.split("\n")[0]), out);
 });
 console.log("ai-overview11 "+n+" passed");
+
+t("lk9b teacher curated beats generic youtube in rank",()=>{
+  const r=rankResults([
+    {title:"When a physics teacher knows his stuff",url:"https://youtube.com/watch?v=x",snippet:"physics teacher sri lanka",source:"youtube"},
+    {title:"RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes",url:"https://rwphysics.com/",snippet:"A/L Physics classes Sri Lanka",source:"curated-lk"},
+  ],"physics teacher sri lanka");
+  assert.ok(r[0].url.includes("rwphysics.com"), r.map(x=>x.url).join("|"));
+  assert.ok(lkOfficialResults("cut off marks sri lanka")[0].url.includes("ugc.ac.lk"));
+});
+console.log("lk-run9b "+n+" passed");
