@@ -646,6 +646,26 @@ $("#q2Clr").onclick=()=>{ $("#q2").value="";syncClearBtns();$("#q2").focus(); };
 $("#q2").addEventListener("input",syncClearBtns);
 
 function acHL(t,v){if(!v)return esc(t);const li=t.toLowerCase(),lv=v.toLowerCase();if(li.startsWith(lv))return`<span>${esc(t.slice(0,v.length))}</span><b>${esc(t.slice(v.length))}</b>`;return esc(t);}
+
+/* Past searches weigh into predictions like Google: prefix > word-start >
+   substring > shared topic words, plus recency and how often it was searched.
+   Personalized predictions sharing topic words with past searches rank up. */
+function acToks(s){return String(s||"").toLowerCase().split(/[^a-z0-9\u0D80-\u0DFF\u0B80-\u0BFF]+/).filter(w=>w.length>1&&!["the","and","for","in","of","to","an"].includes(w));}
+function acHistRank(val,hist){
+  const v=String(val||"").trim().toLowerCase();if(!v)return (hist||[]).slice();
+  const vt=acToks(v),counts=LS("histN",{});
+  return (hist||[]).map((h,i)=>{const hl=String(h).toLowerCase(),ht=acToks(hl);let s=0;
+    if(hl.startsWith(v))s+=6;else if(ht.some(w=>w.startsWith(v)))s+=4;else if(hl.includes(v))s+=3;
+    s+=vt.filter(w=>ht.includes(w)).length*1.5;
+    if(!s)return [h,0]; // recency/frequency only break ties, never create a match
+    s+=Math.max(0,1.5-i*0.15);
+    s+=Math.min(2,Math.log2(1+(counts[h]||0)));
+    return [h,s];}).filter(x=>x[1]>1.6).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);}
+function acPersonalRank(val,preds,hist){
+  const vt=new Set(acToks(val)),past=new Map();
+  (hist||[]).forEach((h,i)=>{acToks(h).forEach(w=>{if(!vt.has(w))past.set(w,Math.max(past.get(w)||0,1.5-i*0.1));});});
+  if(!past.size)return preds;
+  return preds.map((p,i)=>{let s=-i*0.01;acToks(p).forEach(w=>{if(past.has(w))s+=past.get(w);});return [p,s];}).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);}
 function buildACHTML(items,val){
   const hasHist=items.some(x=>x[1]);
   const l=uiLang();
@@ -671,10 +691,10 @@ function showAC(items,val){
     });
   });
   const clrBtn=$("#ac-clear-all");
-  if(clrBtn){clrBtn.addEventListener("click",e=>{e.stopPropagation();H=[];SV("hist",H);buildAC($("#q").value.trim());});}
+  if(clrBtn){clrBtn.addEventListener("click",e=>{e.stopPropagation();H=[];SV("hist",H);SV("histN",{});buildAC($("#q").value.trim());});}
 }
 function hideAC(){$("#ac").style.display="none";$(".sbox").classList.remove("ac-open");acSel=-1;}
-function buildAC(val){if(!val.trim()){showAC(H.slice(0,8).map(h=>[h,1]),val);return;}const hs=H.filter(h=>h.toLowerCase().includes(val.toLowerCase())).slice(0,3).map(h=>[h,1]);showAC(hs,val);clearTimeout(ti);ti=setTimeout(async()=>{try{const d=await gj(`https://${detect(val)}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(val)}&limit=7&format=json&origin=*`);const wiki=d[1].filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()==x.toLowerCase())).map(x=>[x,0]);showAC([...hs,...wiki],val);}catch(e){}},200);}
+function buildAC(val){if(!val.trim()){showAC(H.slice(0,8).map(h=>[h,1]),val);return;}const hs=acHistRank(val,H).slice(0,3).map(h=>[h,1]);showAC(hs,val);clearTimeout(ti);ti=setTimeout(async()=>{try{const d=await gj(`https://${detect(val)}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(val)}&limit=7&format=json&origin=*`);const wiki=acPersonalRank(val,d[1].filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()==x.toLowerCase())),H).map(x=>[x,0]);showAC([...hs,...wiki],val);}catch(e){}},200);}
 $("#q").oninput=function(){this.style.height="34px";this.style.height=Math.min(this.scrollHeight,120)+"px";syncClearBtns();buildAC(this.value.trim());};
 $("#q").onfocus=function(){syncClearBtns();buildAC(this.value.trim());};
 $("#q").addEventListener("keydown",e=>{if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();hideAC();doSearch($("#q").value);return;}const rows=$("#ac").querySelectorAll(".ac-row");if(!rows.length)return;if(e.key=="ArrowDown"){e.preventDefault();acSel=Math.min(acSel+1,rows.length-1);rows.forEach((r,i)=>r.classList.toggle("sel",i==acSel));if(acSel>=0){$("#q").value=rows[acSel].dataset.v;syncClearBtns();}}if(e.key=="ArrowUp"){e.preventDefault();acSel=Math.max(acSel-1,0);rows.forEach((r,i)=>r.classList.toggle("sel",i==acSel));if(acSel>=0){$("#q").value=rows[acSel].dataset.v;syncClearBtns();}}if(e.key=="Escape"){hideAC();}});
@@ -1057,10 +1077,10 @@ function resetSettings(){
    keeps its own #ac dropdown, so this box serves q2 only (no doubles). */
 (function(){
   const box=document.createElement("div");box.id="sugBox";box.className="sug-box";box.hidden=true;
-  function items(term){const t=(term||"").trim().toLowerCase();return RS.get("rs_recent",[]).filter(x=>!t||x.q.toLowerCase().includes(t)).slice(0,5);}
+  function items(term){const t=(term||"").trim();return acHistRank(t,RS.get("rs_recent",[]).map(x=>x.q)).slice(0,5).map(q=>({q}));}
   let sugSeq=0,trendCache=null;
   function paintSug(recent,preds,term,isTrend){
-    const rows=[...recent.map(x=>({q:x.q,ic:"🕘"})),...preds.filter(w=>!recent.some(r=>r.q.toLowerCase()===w.toLowerCase())).map(w=>({q:w,ic:isTrend?"📈":"🔍"}))].slice(0,10);
+    const ranked=isTrend?preds:acPersonalRank(term||"",preds,RS.get("rs_recent",[]).map(x=>x.q));const rows=[...recent.map(x=>({q:x.q,ic:"🕘"})),...ranked.filter(w=>!recent.some(r=>r.q.toLowerCase()===w.toLowerCase())).map(w=>({q:w,ic:isTrend?"📈":"🔍"}))].slice(0,10);
     if(!rows.length){box.hidden=true;return;}
     const head=isTrend?`<div class="sug-row" style="cursor:default;opacity:.7;font-size:13px"><span class="sug-ic">📈</span><span class="sug-t">Trending in Sri Lanka</span></div>`:"";
     box.innerHTML=head+rows.map(r=>`<div class="sug-row" data-sq="${esc(r.q)}"><span class="sug-ic">${r.ic}</span><span class="sug-t">${typeof acHL==="function"?acHL(r.q,term||""):esc(r.q)}</span></div>`).join("");
@@ -1734,7 +1754,7 @@ function doSearch(q,startTab){
     openM("🛡️ Safe Shield — Blocked Spam Query",`<p>SafeSearch blocked a potentially unsafe or spammy query to keep your device safe. You can adjust SafeSearch in <b>Safe Shield</b> settings.</p><button class="btn pri" onclick="closeM()">OK</button>`);
     return;
   }
-  Q=q;H=[q,...H.filter(h=>h!=q)].slice(0,15);SV("hist",H);hideAC();
+  Q=q;H=[q,...H.filter(h=>h!=q)].slice(0,15);SV("hist",H);try{const hn=LS("histN",{});hn[q]=(hn[q]||0)+1;Object.keys(hn).forEach(k=>{if(!H.includes(k))delete hn[k]});SV("histN",hn);}catch(e){}hideAC();
   $("#q2").value=q;syncClearBtns();$("#home").style.display="none";$("#feed").style.display="none";$("#res").style.display="block";scrollTo(0,0);
   if(startTab)TAB=startTab;else if(!TAB)TAB="all";
   navPush({view:"res",q:Q,tab:TAB});
@@ -7626,13 +7646,13 @@ td,th{overflow-wrap:anywhere}
         else{showAC(hs,val);gj(`${workerBase()}?type=suggest&q=`).then(d=>{trendCache=(d&&d.suggestions)||[];showTrend(trendCache);}).catch(()=>{});}
         return;
       }
-      const hs=H.filter(h=>h.toLowerCase().includes(val.toLowerCase())).slice(0,3).map(h=>[h,1]);
+      const hs=acHistRank(val,H).slice(0,3).map(h=>[h,1]);
       showAC(hs,val);clearTimeout(ti);
       ti=setTimeout(async()=>{
         try{
           const d=await gj(`${workerBase()}?type=suggest&q=${encodeURIComponent(val)}`);
           if(seq!==acSeq)return; // a newer keystroke already asked; drop this stale list
-          const sug=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()===x.toLowerCase())).slice(0,7).map(x=>[x,0]);
+          const sug=acPersonalRank(val,((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()===x.toLowerCase())),H).slice(0,7).map(x=>[x,0]);
           if(sug.length)showAC([...hs,...sug],val);else origBuild(val);
         }catch(e){if(seq===acSeq)origBuild(val);}
       },180);
