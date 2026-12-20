@@ -391,7 +391,7 @@ $("#ov").onclick=e=>{if(e.target.id=="ov")closeM()};document.addEventListener("k
 /* ---------- Weather & FX (Auto-Updating) ---------- */
 let RATES={USD:1,EUR:.92,GBP:.79,AED:3.67,SAR:3.75,JPY:150,INR:83,LKR:300};
 async function loadWx(){try{const d=await gj("https://api.open-meteo.com/v1/forecast?latitude=6.93&longitude=79.85&current_weather=true");$("#wx").textContent=`⛅ Colombo ${Math.round(d.current_weather.temperature)}°C`}catch(e){$("#wx").textContent="⛅ Colombo"}}
-async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}$("#fx").textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;mkt()}
+async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}{const fxEl=$("#fx");if(fxEl)fxEl.textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;}mkt()}
 /* Speed/mobile (Google INP): home extras must not compete with search paint/taps on phones.
    Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
    (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
@@ -2445,18 +2445,8 @@ document.querySelector("footer").onclick=e=>{const b=e.target.closest("button");
 
   // Floating shortcut buttons for the new features
   const fab=document.createElement("div");fab.className="rs-fab";
-  fab.innerHTML='<button type="button" aria-label="Saved" title="Saved" onclick="openLater()">🔖 Saved</button><button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
+  fab.innerHTML='<button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
   document.body.appendChild(fab);
-
-  // Move the Read later (🔖) button into the top bar, next to Login
-  const laterBtn=fab.querySelector('button[aria-label="Saved"]');
-  const authBtn=document.getElementById("authB");
-  if(laterBtn&&authBtn&&authBtn.parentNode){
-    laterBtn.className="pill pill-btn";
-    laterBtn.removeAttribute("style");
-    laterBtn.textContent="🔖 Saved";
-    authBtn.parentNode.insertBefore(laterBtn,authBtn.nextSibling);
-  }
 
   // Offline notice
   const off=()=>toast(navigator.onLine?"ඉන්ටර්නෙට් ආපසු ලැබුණා":"Offline: cache කළ පිටු පමණක් පෙන්වයි");
