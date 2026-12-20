@@ -2523,7 +2523,7 @@ function relevanceScore(x,q){
 function feedbackBoost(url){const m=RS.get("rs_fb",{});return m[url]==="up"?0.6:m[url]==="down"?-1:0;}
 function sortWeb(list,q){
   // Server order is authoritative for domain queries (official site/pages/social/videos first).
-  const srcBoost=x=>x.source==="official-site"?10:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0;
+  const srcBoost=x=>x.source==="official-site"?10:x.source==="curated-lk"?6:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0; // curated LK official must stay above generic YouTube (server rank)
   return list.map((x,i)=>({x,i,s:srcBoost(x)+relevanceScore(x,q)+feedbackBoost(x.url)})).sort((p,r)=>(r.s-p.s)||(p.i-r.i)).map(o=>o.x);
 }
 const SRC_KINDS=[
