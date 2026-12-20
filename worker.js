@@ -2815,7 +2815,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, curatedFoodResults } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, reconcileCitedSources, curatedFoodResults } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -3179,10 +3179,14 @@ export default {
       const disclaimer = sensitive
         ? "Health/money/legal topic ekak — sources check karala, professional advice ganna. AI overview eka weradi wenna puluwan."
         : "AI overview — sources check karanna, weradi thiyenna puluwan.";
-      const reply = (answer, mode) => new Response(JSON.stringify({
-        answer, results: sources, sources, followups, disclaimer,
-        grounded: sources.length > 0, mode,
-      }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const reply = (answer, mode) => {
+        // Show only sources the answer actually cites, renumbered [n].
+        const rec = reconcileCitedSources(answer, sources);
+        return new Response(JSON.stringify({
+          answer: rec.answer, results: rec.sources, sources: rec.sources, followups, disclaimer,
+          grounded: rec.sources.length > 0, mode,
+        }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      };
 
       if (!sources.length && !kbHits.length)
         return reply(targetLang === "si"

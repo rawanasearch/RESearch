@@ -667,3 +667,43 @@ console.log("ai-overview6 "+n+" passed");
 const { siteHtml } = await import("./worker.js");
 t("site html proxy",()=>{const h=siteHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="frame-ancestors none"><title>Echem</title></head><body><a href="/classes">Classes</a></body></html>`,"https://echem.lk/","https://research.example");assert.ok(h.includes('<base href="https://echem.lk/">'));assert.ok(!/frame-ancestors/.test(h));assert.ok(h.includes("/site?url="));assert.ok(h.includes("Echem"))});
 console.log("site ok");
+
+// ai-overview7: canonical duplicate + cited-card reconciliation + meta labels
+{
+  const { reconcileCitedSources } = await import("./searchEntireWeb.js");
+  t("overview dedupes www/non-www + tracking variants",()=>{
+    const r=overviewSources([
+      {title:"Island Smile",url:"https://islandsmile.org/?s=kiribath",snippet:"Authentic Sri Lankan kiribath recipe, ingredients and cooking tips."},
+      {title:"Island Smile",url:"https://www.islandsmile.org/?s=kiribath&utm_source=x",snippet:"Authentic Sri Lankan kiribath recipe, ingredients and cooking tips."},
+      {title:"Hungry Lankan",url:"http://hungrylankan.com/?s=kiribath",snippet:"Sri Lankan kiribath recipe with ingredients and step-by-step method."},
+    ],6,"how to make kiribath");
+    assert.equal(r.length,2,r.map(x=>x.url).join("|"));
+  });
+  t("displayed sources are only the cited ones, renumbered",()=>{
+    const src=overviewSources([
+      {title:"A",url:"https://a.com/x",snippet:"Photosynthesis converts sunlight into chemical energy in plants."},
+      {title:"B",url:"https://b.com/y",snippet:"Photosynthesis definition formula process diagram explained here."},
+      {title:"C",url:"https://c.com/z",snippet:"Photosynthesis is a critical process that makes life possible."},
+    ],6,"photosynthesis");
+    const rec=reconcileCitedSources("Lead claim. [1]\n\u2022 Second claim. [3]",src);
+    assert.equal(rec.sources.length,2);
+    assert.deepEqual(rec.sources.map(x=>x.n),[1,2]);
+    assert.ok(rec.answer.includes("[2]")&&!rec.answer.includes("[3]"),rec.answer);
+    assert.equal(rec.sources[1].host,"c.com");
+  });
+  t("extractive strips Key points / PDF infographic furniture",()=>{
+    const src=overviewSources([
+      {title:"CDC",url:"https://cdc.gov/dengue",snippet:"Key points About 1 in 4 people infected with dengue will get sick."},
+      {title:"NatGeo",url:"https://natgeo.org/p",snippet:"PDF Photosynthesis Infographic Photosynthesis is a critical process for life."},
+    ],6,"dengue photosynthesis");
+    const out=extractiveOverview(src);
+    assert.ok(!/key points|pdf|infographic/i.test(out),out);
+    assert.ok(out.includes("1 in 4 people"),out);
+  });
+  t("entity followups are questions",()=>{
+    const f=overviewFollowups("rwphysics.com");
+    assert.ok(f.filter(x=>x.endsWith("?")).length>=3,f.join("|"));
+    assert.ok(f.some(x=>x.includes("youtube")),f.join("|"));
+  });
+  console.log("ai-overview7 "+n+" passed");
+}
