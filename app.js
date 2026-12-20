@@ -8336,17 +8336,31 @@ if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoo
 /* ===== BANK monetization (Discover wenuwata): wallet points, earnings, payout request.
    Points witharai — real money payout thama na, payment partner ekak set unama enable karanna. ===== */
 const RS_BANK_KEY="rs_bank_v1",RS_BANK_MIN=1000,RS_BANK_DAILY=25;
-function rsBankLoad(){try{const b=JSON.parse(localStorage.getItem(RS_BANK_KEY)||"null");if(b&&typeof b==="object")return{points:+b.points||0,total:+b.total||0,history:Array.isArray(b.history)?b.history:[],payouts:Array.isArray(b.payouts)?b.payouts:[],lastClaim:b.lastClaim||"",creatorClaimed:+b.creatorClaimed||0};}catch(e){}return{points:0,total:0,history:[],payouts:[],lastClaim:"",creatorClaimed:0};}
+function rsBankLoad(){try{const b=JSON.parse(localStorage.getItem(RS_BANK_KEY)||"null");if(b&&typeof b==="object")return{points:+b.points||0,total:+b.total||0,rupees:+b.rupees||0,claimedMilestones:Array.isArray(b.claimedMilestones)?b.claimedMilestones:[],card:(b.card&&typeof b.card==="object")?b.card:null,history:Array.isArray(b.history)?b.history:[],payouts:Array.isArray(b.payouts)?b.payouts:[],lastClaim:b.lastClaim||"",creatorClaimed:+b.creatorClaimed||0};}catch(e){}return{points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0};}
 function rsBankSave(b){try{localStorage.setItem(RS_BANK_KEY,JSON.stringify(b));}catch(e){}}
 function rsBankUser(){try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return u.username||u.name||"";}catch(e){return"";}}
 function rsBankUploads(){try{const a=JSON.parse(localStorage.getItem("rs_shorts_local")||"[]");return Array.isArray(a)?a.length:0;}catch(e){return 0;}}
 function rsBankLevel(p){return p>=5000?"🥇 Gold":p>=2000?"🥈 Silver":"🥉 Bronze";}
 function rsBankAdd(b,pts,label){b.points+=pts;b.total+=pts;b.history.unshift({at:Date.now(),pts:pts,label:label});b.history=b.history.slice(0,30);}
+let rsBankFollowers=null;
+async function rsBankFetchFollowers(){
+  try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};const owner=u.id||u.uid||u.username||"";const base=(typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");
+  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;return;}
+  const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
+  if(r.ok){const d=await r.json();rsBankFollowers=+d.count||0;if(document.getElementById("bankFollowers"))rsBankRender();}
+  }catch(e){if(rsBankFollowers===null)rsBankFollowers=0;}
+}
 function rsBankRender(){
   const b=rsBankLoad(),user=rsBankUser(),today=new Date().toISOString().slice(0,10);
   const claimed=b.lastClaim===today,uploads=rsBankUploads(),creatorDue=Math.max(0,uploads*50-b.creatorClaimed);
   const pct=Math.min(100,Math.round(b.points/RS_BANK_MIN*100));
   const pending=b.payouts.filter(p=>p.status==="Pending").reduce((s,p)=>s+p.points,0);
+  const followers=rsBankFollowers===null?0:rsBankFollowers;
+  const milestones=[1000,2000,3000,5000,10000];
+  const nextMs=milestones.find(m=>followers<m)||Math.ceil((followers+1)/1000)*1000;
+  const msPct=Math.min(100,Math.round(followers/nextMs*100));
+  const claimable=milestones.filter(m=>followers>=m&&!b.claimedMilestones.includes(m));
+  const card=b.card;
   const hist=b.history.length?b.history.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#3333);font-size:14px"><span>${esc(h.label)}<br><span class="mu" style="font-size:12px">${new Date(h.at).toLocaleDateString()}</span></span><b style="color:${h.pts>=0?"#16a34a":"#dc2626"}">${h.pts>=0?"+":""}${h.pts}</b></div>`).join(""):`<p class="mu" style="font-size:13px">Thama earnings na. Daily check-in eken patan ganna.</p>`;
   const pays=b.payouts.length?b.payouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.method)} · ${new Date(p.at).toLocaleDateString()}</span><span><b>${p.points} pts</b> · ${esc(p.status)}</span></div>`).join(""):"";
   const mbd=document.getElementById("mbd");if(!mbd)return;
@@ -8354,7 +8368,7 @@ function rsBankRender(){
   <div style="background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;border-radius:16px;padding:18px;margin-bottom:14px">
     <div style="font-size:13px;opacity:.9">🏦 RESearch BANK Wallet ${user?"· @"+esc(user):"· Guest"}</div>
     <div style="font-size:34px;font-weight:800;margin:6px 0">${b.points.toLocaleString()} <span style="font-size:16px">points</span></div>
-    <div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending+" pts":""}</div>
+    <div style="font-size:20px;font-weight:700">Rs. ${b.rupees.toLocaleString()} <span style="font-size:13px;font-weight:400">reward balance</span></div><div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending+" pts":""}</div>
     <div style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
     <div style="font-size:12px;margin-top:6px">Payout threshold: ${RS_BANK_MIN.toLocaleString()} points (${pct}%)</div>
   </div>
@@ -8365,23 +8379,47 @@ function rsBankRender(){
     <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue} points</button>
     <p class="mu" style="font-size:13px;margin:0">Shorts upload ekakata +50 points. Views/likes walin earnings ena system eka ilaga step eke.</p>
   </div>
+  <h4 style="margin:16px 0 6px">👥 Shorts Followers Reward</h4>
+  <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border-radius:16px;padding:16px">
+    <div style="font-size:15px;font-weight:700">Followers 1,000k = Rs. 1,000k 🎉</div>
+    <div id="bankFollowers" style="font-size:28px;font-weight:800;margin:6px 0">${rsBankFollowers===null?"…":followers.toLocaleString()} <span style="font-size:14px">followers</span></div>
+    <div style="background:#ffffff33;border-radius:99px;height:10px;overflow:hidden"><div style="background:#facc15;height:100%;width:${msPct}%"></div></div>
+    <div style="font-size:12px;margin-top:6px">Next reward: ${nextMs.toLocaleString()} followers (${msPct}%) · thawa ${Math.max(0,nextMs-followers).toLocaleString()}k ona</div>
+    <div style="display:grid;gap:6px;margin-top:10px;font-size:13px">${milestones.map(m=>`<div style="display:flex;justify-content:space-between"><span>${followers>=m?"✅":"🔒"} ${m.toLocaleString()} followers</span><b>Rs. ${m.toLocaleString()}${b.claimedMilestones.includes(m)?" · claimed":""}</b></div>`).join("")}</div>
+    ${claimable.length?claimable.map(m=>`<button type="button" class="btn pri" data-bank-milestone="${m}" style="min-height:48px;width:100%;margin-top:10px">🎁 Claim Rs. ${m.toLocaleString()} (${m.toLocaleString()} followers)</button>`).join(""):`<p style="font-size:12px;margin:10px 0 0;opacity:.9">Shorts videos dala followers wadi karaganna. 1,000k unama methanin Rs. 1,000 claim karanna puluwan.</p>`}
+  </div>
+  <h4 style="margin:16px 0 6px">💳 Visa / Bank Card</h4>
+  ${card?`<div style="background:linear-gradient(135deg,#111827,#374151);color:#fff;border-radius:16px;padding:16px"><div style="font-size:13px;opacity:.85">${esc(card.bank||"Bank")} · VISA</div><div style="font-size:22px;letter-spacing:2px;margin:10px 0">•••• •••• •••• ${esc(card.last4)}</div><div style="font-size:13px">${esc(card.name)}${card.exp?" · "+esc(card.exp):""}</div></div>
+  <button type="button" class="btn" data-bank-card-remove style="min-height:48px;margin-top:8px">Card eka ain karanna</button>`
+  :`<div style="display:grid;gap:8px">
+    <input id="bankCardName" class="fi" placeholder="Card eke nama (cardholder name)" style="min-height:48px" autocomplete="cc-name">
+    <input id="bankCardBank" class="fi" placeholder="Bank eke nama (BOC / People's / Sampath…)" style="min-height:48px">
+    <div class="row" style="gap:8px"><input id="bankCardLast4" class="fi" placeholder="Card anthima digits 4" inputmode="numeric" maxlength="4" style="flex:1;min-height:48px" aria-label="Card last 4 digits"><input id="bankCardExp" class="fi" placeholder="MM/YY" maxlength="5" style="flex:1;min-height:48px" aria-label="Expiry"></div>
+    <button type="button" class="btn pri" data-bank-card-add style="min-height:48px">💳 Visa card eka add karanna</button>
+    <p class="mu" style="font-size:12px;margin:0">🔒 Safety: full card number, CVV, PIN methana danna epa — anthima digits 4 witharai save wenne. Real Visa payout eka payment partner set unama enable wenawa.</p>
+  </div>`}
   <h4 style="margin:16px 0 6px">💸 Payout request</h4>
   <div class="row" style="gap:8px;flex-wrap:wrap">
-    <select id="bankMethod" class="fi" style="flex:1;min-width:160px;min-height:48px" aria-label="Payout method"><option>Bank transfer</option><option>eZ Cash</option><option>mCash</option></select>
+    <select id="bankMethod" class="fi" style="flex:1;min-width:160px;min-height:48px" aria-label="Payout method"><option>Visa card</option><option>Bank transfer</option><option>eZ Cash</option><option>mCash</option></select>
     <button type="button" class="btn pri" data-bank-payout ${b.points>=RS_BANK_MIN?"":"disabled"} style="min-height:48px">Request payout</button>
+    <button type="button" class="btn pri" data-bank-rupee-payout ${b.rupees>=1000&&card?"":"disabled"} style="min-height:48px">💳 Visa walata Rs. ${b.rupees.toLocaleString()} payout</button>
   </div>
-  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+"k unama payout request karanna puluwan."} Real money payout thama enable karala na — request eka save wela admin review ekata yanawa, payment partner set unama gewanawa. Bank account number methana danna epa.</p>
+  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+"k unama payout request karanna puluwan."} Rs. 1,000k reward balance ekai Visa card ekai thiyanawanam payout request karanna puluwan. Request eka admin review ekata yanawa, payment partner haraha Visa card ekata gewanawa.</p>
   <div id="bankMsg" role="status" style="font-size:13px;min-height:18px"></div>
   ${pays?`<h4 style="margin:12px 0 4px">Payout requests</h4>${pays}`:""}
   <h4 style="margin:14px 0 4px">📜 History</h4>${hist}`;
 }
-function openBank(){openM("🏦 BANK — Monetization","",()=>rsBankRender());}
+function openBank(){openM("🏦 BANK — Monetization","",()=>{rsBankRender();rsBankFetchFollowers();});}
 if(typeof window!=="undefined")window.openBank=openBank;
 document.addEventListener("click",e=>{
-  const c=e.target.closest&&e.target.closest("[data-bank-claim],[data-bank-creator],[data-bank-payout]");if(!c)return;
+  const c=e.target.closest&&e.target.closest("[data-bank-claim],[data-bank-creator],[data-bank-payout],[data-bank-milestone],[data-bank-card-add],[data-bank-card-remove],[data-bank-rupee-payout]");if(!c)return;
   const b=rsBankLoad(),today=new Date().toISOString().slice(0,10);
   if(c.hasAttribute("data-bank-claim")){if(b.lastClaim!==today){b.lastClaim=today;rsBankAdd(b,RS_BANK_DAILY,"Daily check-in");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-creator")){const due=Math.max(0,rsBankUploads()*50-b.creatorClaimed);if(due>0){b.creatorClaimed+=due;rsBankAdd(b,due,"Creator bonus (Shorts uploads)");rsBankSave(b);}rsBankRender();return;}
+  if(c.hasAttribute("data-bank-milestone")){const m=+c.getAttribute("data-bank-milestone")||0;if(m&&!b.claimedMilestones.includes(m)&&(rsBankFollowers||0)>=m){b.claimedMilestones.push(m);b.rupees+=m;b.history.unshift({at:Date.now(),pts:m,label:"Followers reward Rs. "+m.toLocaleString()+" ("+m.toLocaleString()+" followers)"});b.history=b.history.slice(0,30);rsBankSave(b);}rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. "+m.toLocaleString()+" reward eka BANK balance ekata add kala!";return;}
+  if(c.hasAttribute("data-bank-card-add")){const name=(document.getElementById("bankCardName")||{}).value||"",bank=(document.getElementById("bankCardBank")||{}).value||"",last4=((document.getElementById("bankCardLast4")||{}).value||"").replace(/\D/g,""),exp=(document.getElementById("bankCardExp")||{}).value||"";if(!name.trim()||last4.length!==4){const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⚠️ Card eke namai anthima digits 4i danna.";return;}b.card={name:name.trim().slice(0,60),bank:bank.trim().slice(0,60),last4:last4,exp:exp.trim().slice(0,5)};rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Visa card eka add kala (•••• "+last4+").";return;}
+  if(c.hasAttribute("data-bank-card-remove")){b.card=null;rsBankSave(b);rsBankRender();return;}
+  if(c.hasAttribute("data-bank-rupee-payout")){if(b.rupees<1000||!b.card)return;const amt=b.rupees;b.payouts.unshift({at:Date.now(),points:amt,method:"Visa •••• "+b.card.last4,status:"Review"});b.rupees=0;b.history.unshift({at:Date.now(),pts:-amt,label:"Visa payout request Rs. "+amt.toLocaleString()});rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Rs. "+amt.toLocaleString()+" Visa payout request eka save kala. Admin review eken passe card ekata gewanawa.";return;}
   if(c.hasAttribute("data-bank-payout")){
     if(b.points<RS_BANK_MIN)return;
     const m=(document.getElementById("bankMethod")||{}).value||"Bank transfer";
