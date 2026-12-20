@@ -8524,8 +8524,6 @@ document.addEventListener("click",e=>{
     const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Payout request eka save kala. Admin review eken passe kiyannam.";
   }
 });
-  }
-});
 
 /* Search page clean (Madusara 2026-12-21): searching kota Colombo weather
    pill ekai back/forward arrows ekai ain karanna. Home eke weather thiyanawa. */
