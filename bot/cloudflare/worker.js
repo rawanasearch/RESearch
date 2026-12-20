@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 6, model: MODEL, features: ["chat", "image", "vision", "search", "weather"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 7, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -187,7 +187,22 @@ export default {
         return json({ place: place || "Oyage thana", current: w.current, daily: w.daily }, 200, origin);
       }
 
-      return json({ error: "Not found. Use POST /chat, /image, /vision, /search or /weather" }, 404, origin);
+      if (url.pathname === "/cf") {
+        // Proxy to Cloudflare API with the user's own token (browser cannot call it directly).
+        // Token is forwarded only, never stored or logged.
+        const auth = request.headers.get("Authorization") || "";
+        const path = String(body.path || "");
+        const method = ["GET", "PUT", "POST"].includes(body.method) ? body.method : "GET";
+        const allowed = /^\/(user\/tokens\/verify|accounts(\/[a-f0-9]{32}(\/workers\/scripts(\/[a-z0-9-]+)?)?)?|zones)$/.test(path);
+        if (!auth.startsWith("Bearer ") || !allowed) return json({ error: "Cloudflare request eka anumatha na." }, 400, origin);
+        const init = { method, headers: { Authorization: auth, "Content-Type": "application/json" } };
+        if (method !== "GET" && body.body) init.body = typeof body.body === "string" ? body.body : JSON.stringify(body.body);
+        const r = await fetch("https://api.cloudflare.com/client/v4" + path, init);
+        const data = await r.json().catch(() => ({ success: false }));
+        return json(data, r.status, origin);
+      }
+
+      return json({ error: "Not found. Use POST /chat, /image, /vision, /search, /weather or /cf" }, 404, origin);
     } catch (err) {
       return aiError(err, origin);
     }
