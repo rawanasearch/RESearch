@@ -2791,9 +2791,16 @@ export const ROBOT_LIST = [
   { id:"study", name:"Google study robots 10", desc:"Winadi 15n 15ta RESearch Google wage hadanawa", every:"15m" },
   { id:"travel", name:"Travel tab robot", desc:"Winadi 15n 15ta Travel tab eka hadanawa", every:"15m" },
   { id:"javes", name:"JAVES agents 12", desc:"JAVES + Tony agents", every:"chat" },
+  { id:"bank1", name:"BANK Shorts robot 1", desc:"Winadi 15n 15ta BANK monetization balanawa", every:"15m" },
+  { id:"bank2", name:"BANK Shorts robot 2", desc:"Winadi 15n 15ta Shorts followers gana balanawa", every:"15m" },
+  { id:"bank3", name:"BANK Shorts robot 3", desc:"Winadi 15n 15ta Visa payout safety balanawa", every:"15m" },
+  { id:"bank4", name:"BANK Shorts robot 4", desc:"Winadi 15n 15ta creator earnings hadanawa", every:"15m" },
+  { id:"bank5", name:"BANK Shorts robot 5", desc:"Winadi 15n 15ta BANK+Shorts wada check karala danwanawa", every:"15m" },
+  { id:"stark", name:"STARK development robot", desc:"Winadi 15n 15ta STARK AI assistant hadanawa", every:"15m" },
 ];
 export function cleanRobotCommand(robot, command){
-  const r=String(robot||"crawl").toLowerCase().trim();
+  const alias={bank:"bank1",shorts:"bank2"};
+  let r=String(robot||"crawl").toLowerCase().trim(); r=alias[r]||r;
   const c=String(command||"").replace(/\s+/g," ").trim().slice(0,500);
   if(!ROBOT_LIST.some(x=>x.id===r)) return null;
   if(c.length<3) return null;

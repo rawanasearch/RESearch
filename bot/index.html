@@ -1463,6 +1463,17 @@
   "use strict";
 
   var DEFAULT_WORKER = "https://madusara-ai-bot.amindamadusara93.workers.dev";
+  /* ⚡ STARK mode (ai=stark): public AI assistant — GitHub/personal accounts na, ewa JAVES ta witharai */
+  var IS_STARK = /[?&]ai=stark\b/.test(location.search);
+  var STARK_PERSONA = "You are STARK, a public AI assistant in RESearch. Help with chat, search, voice, photos, files, goals and reminders. You have NO access to Madusara's GitHub or personal accounts — those belong to JAVES only.";
+  if (IS_STARK) document.title = "⚡ STARK — RESearch AI assistant";
+  /* RESearch side panel: Sharing context + close */
+  var pageContext = "";
+  window.addEventListener("message", function(e){
+    if (!e.data || e.data.type !== "javes-context") return;
+    pageContext = String(e.data.context || e.data.query || "").slice(0, 4000);
+  });
+  window.closeJavesPanel = function(){ parent.postMessage({type:"javes-close"}, "*"); };
   var CHATS_KEY = "madusara-ai-bot-chats-v2";
   var ACTIVE_KEY = "madusara-ai-bot-active-v2";
   var MEMORY_KEY = "madusara-ai-bot-memory-v2";
@@ -6608,6 +6619,45 @@
     var t = " " + text.toLowerCase().trim() + " ";
     var userMsg = { role:"user", content:text };
     function claim(){ pushMessage(userMsg); addMessageEl(userMsg); }
+
+    /* 🤖 Robots / 🏦 BANK / 🎬 Shorts commands — Madusara JAVES ta awasara dunna */
+    var RS_WORKER = "https://research.amindamadusara93.workers.dev";
+    var robotCmd = text.match(/robot command\s*[:\-]\s*(.+)/i);
+    if (robotCmd || /(robots pennanna|robotsla pennanna|bank check|shorts check)/i.test(t)) {
+      claim();
+      if (robotCmd) {
+        var target = /bank/i.test(robotCmd[1]) ? "bank" : /shorts/i.test(robotCmd[1]) ? "shorts" :
+          /travel/i.test(robotCmd[1]) ? "travel" : /stark/i.test(robotCmd[1]) ? "stark" :
+          /study|google/i.test(robotCmd[1]) ? "study" : "crawl";
+        fetch(RS_WORKER + "/robots/command", { method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ robot: target, command: robotCmd[1].trim() }) })
+          .then(function(r){ return r.json(); })
+          .then(function(d){ localReply(text, d.ok
+            ? "🤖 Hari Madusara, command eka **" + target + "** robot ta yawala server eke save kala. Robot eka ilaga run ekedi eka balanawa."
+            : "Command eka yawanna bari una, Madusara. Password/token danna epa.", opts); })
+          .catch(function(){ localReply(text, "Command eka yawanna bari una, Madusara — aye try karanna.", opts); });
+        return true;
+      }
+      if (/bank check/i.test(t)) {
+        fetch(RS_WORKER + "/robots").then(function(r){ return r.json(); }).then(function(d){
+          var bank = (d.robots || []).filter(function(x){ return /^bank/.test(x.id); });
+          localReply(text, "🏦 **BANK check, Madusara:**\n- BANK Shorts robots: **" + bank.length + "k** wada karanawa (winadi 15n 15ta)\n- Followers **1,000k = Rs. 1,000** reward eka BANK tab eke thiyanawa\n- Visa card add karala payout request danna puluwan (card number eka sampurnayen danna epa, anthima ankha 4 witharai)\n- Index pages: **" + ((d.stats||{}).pages || "?") + "**", opts);
+        }).catch(function(){ localReply(text, "BANK check karanna bari una, Madusara.", opts); });
+        return true;
+      }
+      if (/shorts check/i.test(t)) {
+        fetch(RS_WORKER + "/shorts").then(function(r){ return r.json(); }).then(function(d){
+          var n = Array.isArray(d) ? d.length : ((d.shorts || d.items || []).length);
+          localReply(text, "🎬 **Shorts check, Madusara:** Shorts **" + n + "k** thiyanawa, wada karanawa ✅ Followers gana BANK eke monetize wenawa — followers 1,000k unama Rs. 1,000.", opts);
+        }).catch(function(){ localReply(text, "Shorts check karanna bari una, Madusara.", opts); });
+        return true;
+      }
+      fetch(RS_WORKER + "/robots").then(function(r){ return r.json(); }).then(function(d){
+        var lines = (d.robots || []).map(function(x){ return "- **" + x.name + "** — " + x.desc; }).join("\n");
+        localReply(text, "🤖 **Robots, Madusara:**\n" + lines + "\n\nIndex pages: **" + ((d.stats||{}).pages || "?") + "** (LK " + ((d.stats||{}).lkPages || "?") + ")\nCommand ekak denna: **robot command: bank eka balanna** wage kiyanna.", opts);
+      }).catch(function(){ localReply(text, "Robots pennanna bari una, Madusara.", opts); });
+      return true;
+    }
 
     /* Summary/explain ekka account wadak nam Agent mode ekata baradenawa (multi-step) */
     if (agentOn && /(summary|summarize|explain|wisthara karala|gana kiyanna|gana wisthara)/.test(t) &&
