@@ -1694,7 +1694,7 @@ export async function fetchNews(query) {
    images that pass the relevance gate, and strict Wikimedia Commons. */
 export function isJunkImageUrl(u) {
   const p = decodeURIComponent(String(u || "")).toLowerCase();
-  return /(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo|social-card|header-|tv-bg|onebox|weather\/\d+\/|partly_cloudy|\/right\.png|\/left\.png|brand)/.test(p)
+  return /(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo|social-card|header-|tv-bg|onebox|weather\/\d+\/|partly_cloudy|\/right\.png|\/left\.png|brand[-_/])/.test(p)
     || /ssl\.gstatic\.com/.test(p);
 }
 export function imageDims(url, w = 0, h = 0) {

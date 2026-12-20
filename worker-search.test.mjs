@@ -1259,3 +1259,7 @@ t("overview12 geo gate + curated search stub not a source",()=>{
   assert.equal(food.length,1, food.map(x=>x.url).join("|"));
 });
 console.log("ai-overview12 "+n+" passed");
+t("media7 BBC branded_sinhala og:image is not junk",()=>{
+  assert.equal(parseOg7('<meta property="og:image" content="https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg">',"https://www.bbc.com/sinhala/articles/y"),
+    "https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg");
+});
