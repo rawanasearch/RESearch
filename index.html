@@ -1440,12 +1440,14 @@ function acHL(t,v){if(!v)return esc(t);const li=t.toLowerCase(),lv=v.toLowerCase
    substring > shared topic words, plus recency and how often it was searched.
    Personalized predictions sharing topic words with past searches rank up. */
 function acToks(s){return String(s||"").toLowerCase().split(/[^a-z0-9\u0D80-\u0DFF\u0B80-\u0BFF]+/).filter(w=>w.length>1&&!["the","and","for","in","of","to","an"].includes(w));}
+function acEdit1(a,b){if(Math.abs(a.length-b.length)>1)return false;let i=0,j=0,d=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue;}if(++d>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++;}}return d+(a.length-i)+(b.length-j)<=1;}
 function acHistRank(val,hist){
   const v=String(val||"").trim().toLowerCase();if(!v)return (hist||[]).slice();
   const vt=acToks(v),counts=LS("histN",{});
   return (hist||[]).map((h,i)=>{const hl=String(h).toLowerCase(),ht=acToks(hl);let s=0;
     if(hl.startsWith(v))s+=6;else if(ht.some(w=>w.startsWith(v)))s+=4;else if(hl.includes(v))s+=3;
     s+=vt.filter(w=>ht.includes(w)).length*1.5;
+    if(!s)s+=vt.filter(w=>w.length>=5&&ht.some(x=>x.length>=5&&acEdit1(w,x))).length*2.5; // typo: "weathr" still finds "colombo weather"
     if(!s)return [h,0]; // recency/frequency only break ties, never create a match
     s+=Math.max(0,1.5-i*0.15);
     s+=Math.min(2,Math.log2(1+(counts[h]||0)));
@@ -1483,7 +1485,28 @@ function showAC(items,val){
   if(clrBtn){clrBtn.addEventListener("click",e=>{e.stopPropagation();H=[];SV("hist",H);SV("histN",{});buildAC($("#q").value.trim());});}
 }
 function hideAC(){$("#ac").style.display="none";$(".sbox").classList.remove("ac-open");acSel=-1;}
-function buildAC(val){if(!val.trim()){showAC(H.slice(0,8).map(h=>[h,1]),val);return;}const hs=acHistRank(val,H).slice(0,3).map(h=>[h,1]);showAC(hs,val);clearTimeout(ti);ti=setTimeout(async()=>{try{const d=await gj(`https://${detect(val)}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(val)}&limit=7&format=json&origin=*`);const wiki=acPersonalRank(val,d[1].filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()==x.toLowerCase())),H).map(x=>[x,0]);showAC([...hs,...wiki],val);}catch(e){}},200);}
+let acSeq=0,acTrend=null;
+function buildAC(val){
+  const seq=++acSeq,v=val.trim();
+  const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
+  if(!v){
+    const hist=H.slice(0,5).map(h=>[h,1]);
+    const paint=tr=>showAC([...hist,...(tr||[]).filter(x=>!H.some(h=>h.toLowerCase()===String(x).toLowerCase())).slice(0,8-hist.length).map(x=>[x,2])],val);
+    paint(acTrend);
+    if(!acTrend&&wb)gj(`${wb}?type=suggest&q=`).then(d=>{acTrend=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x));if(seq===acSeq&&!$("#q").value.trim())paint(acTrend);}).catch(()=>{});
+    return;
+  }
+  const hs=acHistRank(v,H).slice(0,3).map(h=>[h,1]);showAC(hs,val);
+  clearTimeout(ti);ti=setTimeout(async()=>{
+    const fresh=()=>seq===acSeq&&$("#q").value.trim()===v;
+    let preds=[];
+    if(wb){try{const d=await gj(`${wb}?type=suggest&q=${encodeURIComponent(v)}`);preds=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x));}catch(e){}}
+    if(!preds.length){try{const d=await gj(`https://${detect(v)}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(v)}&limit=7&format=json&origin=*`);preds=d[1].filter(x=>!sugBlocked(x));}catch(e){}}
+    if(!fresh()||!preds.length)return; // newer keystroke already asked: no stale race
+    const rows=acPersonalRank(v,preds.filter(x=>!hs.some(h=>h[0].toLowerCase()===String(x).toLowerCase())),H).map(x=>[x,0]);
+    showAC([...hs,...rows].slice(0,8),val);
+  },160);
+}
 $("#q").oninput=function(){this.style.height="34px";this.style.height=Math.min(this.scrollHeight,120)+"px";syncClearBtns();buildAC(this.value.trim());};
 $("#q").onfocus=function(){syncClearBtns();buildAC(this.value.trim());};
 $("#q").addEventListener("keydown",e=>{if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();hideAC();doSearch($("#q").value);return;}const rows=$("#ac").querySelectorAll(".ac-row");if(!rows.length)return;if(e.key=="ArrowDown"){e.preventDefault();acSel=Math.min(acSel+1,rows.length-1);rows.forEach((r,i)=>r.classList.toggle("sel",i==acSel));if(acSel>=0){$("#q").value=rows[acSel].dataset.v;syncClearBtns();}}if(e.key=="ArrowUp"){e.preventDefault();acSel=Math.max(acSel-1,0);rows.forEach((r,i)=>r.classList.toggle("sel",i==acSel));if(acSel>=0){$("#q").value=rows[acSel].dataset.v;syncClearBtns();}}if(e.key=="Escape"){hideAC();}});
@@ -1915,15 +1938,8 @@ function resetSettings(){
     const v=r.dataset.sq;$("#q").value=v;const q2=document.getElementById("q2");if(q2)q2.value=v;box.hidden=true;doSearch(v);});
   document.body.appendChild(box);
 })();
-/* Clear (×) button inside the search fields */
-(function(){
-  ["q","q2"].forEach(id=>{const inp=document.getElementById(id);if(!inp||inp.dataset.clr)return;inp.dataset.clr="1";
-    const b=document.createElement("button");b.type="button";b.className="x-clr";b.setAttribute("aria-label","Clear search");b.textContent="✕";b.hidden=!inp.value;
-    inp.insertAdjacentElement("afterend",b);
-    inp.addEventListener("input",()=>{b.hidden=!inp.value;});
-    b.addEventListener("click",()=>{inp.value="";b.hidden=true;inp.focus();inp.dispatchEvent(new Event("input"));});
-  });
-})();
+/* Clear (×) button: the built-in #qClr/#q2Clr only. An injected second
+   .x-clr button here made ✕✕ appear side by side (run 6 browser verify). */
 /* ---- Google-style mixed results: Brave images / news, video strip ---- */
 function workerOn(){return typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_");}
 async function renderBraveImages(q){
@@ -2383,7 +2399,7 @@ document.addEventListener("click",e=>{if(e.target.closest("[data-subscribe]")){e
 (function(){
   const box=document.getElementById("sugBox");if(!box)return;
   let idx=-1;
-  const rows=()=>[...box.querySelectorAll(".sug-row")];
+  const rows=()=>[...box.querySelectorAll(".sug-row[data-sq]")];
   const mark=()=>rows().forEach((r,i)=>{r.classList.toggle("on",i===idx);r.setAttribute("aria-selected",i===idx?"true":"false");});
   ["q","q2"].forEach(id=>{const inp=document.getElementById(id);if(!inp)return;
     inp.addEventListener("input",()=>{idx=-1;});
