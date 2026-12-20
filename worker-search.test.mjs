@@ -994,3 +994,34 @@ t("overview10: bare topic follow-ups do not re-ask the definition",()=>{
   assert.ok(f.filter(x=>x.endsWith("?")).length>=3, JSON.stringify(f));
 });
 console.log("ai-overview10 "+n+" passed");
+
+// LK robot run 9: meteo/z-score official aliases + subject-teacher directory
+const { lkTeacherResults } = await import("./searchEntireWeb.js");
+t("lk9 meteo + z score official first",()=>{
+  assert.ok(lkOfficialResults("meteo sri lanka")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("sri lanka meteo")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("කාලගුණ දෙපාර්තමේන්තුව")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("z score sri lanka")[0].url.includes("ugc.ac.lk"));
+  assert.ok(lkOfficialResults("z-score sri lanka 2025")[0].url.includes("ugc.ac.lk"));
+  assert.equal(lkOfficialResults("meteo italia").length,0);
+  assert.equal(lkOfficialResults("z score calculator").length,0);
+});
+t("lk9 subject teacher directory, teacher site first",()=>{
+  assert.ok(lkTeacherResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.ok(lkTeacherResults("best chemistry teacher sri lanka")[0].url.includes("echem.lk"));
+  assert.ok(lkTeacherResults("maths classes sri lanka")[0].url.includes("vertexaca.lk"));
+  assert.ok(lkTeacherResults("භෞතික විද්‍යා ගුරුවරයා").length>=1);
+  assert.ok(curatedIntentResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.equal(lkTeacherResults("physics past papers sri lanka").length,0);
+  assert.equal(lkTeacherResults("physics teacher india").length,0);
+  assert.equal(lkTeacherResults("biology teacher sri lanka").length,0); // no verified site yet
+  assert.equal(lkTeacherResults("rwphysics.com").length,0);
+});
+t("lk9b teacher curated beats generic youtube in rank",()=>{
+  const r=rankResults([
+    {title:"When a physics teacher knows his stuff",url:"https://youtube.com/watch?v=x",snippet:"physics teacher sri lanka",source:"youtube"},
+    {title:"RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes",url:"https://rwphysics.com/",snippet:"A/L Physics classes Sri Lanka",source:"curated-lk"},
+  ],"physics teacher sri lanka");
+  assert.ok(r[0].url.includes("rwphysics.com"), r.map(x=>x.url).join("|"));
+});
+console.log("lk-run9 "+n+" passed");
