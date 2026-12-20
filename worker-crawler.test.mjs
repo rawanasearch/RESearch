@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -313,5 +313,51 @@ await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async (
   const r2 = await crawlOne(env, { url: "https://news.lk/story-canonical", depth: 1, src: "recrawl" },
     { deferIndex: true, validators: { etag: '"abc"' } });
   assert.equal(r2.notModified, true, "304 conditional GET");
+});
+await t("robots directives: meta/x-robots/none/agent-specific, most restrictive wins", () => {
+  assert.deepEqual(parseRobotsDirectives('<meta content="noindex" name="robots">'), { noindex: true, nofollow: false });
+  assert.deepEqual(parseRobotsDirectives('<meta name="researchbot" content="nofollow">'), { noindex: false, nofollow: true });
+  assert.deepEqual(parseRobotsDirectives('<meta name="googlebot" content="noindex">'), { noindex: false, nofollow: false });
+  assert.deepEqual(parseRobotsDirectives("", "none"), { noindex: true, nofollow: true });
+  assert.deepEqual(parseRobotsDirectives("", "otherbot: noindex, researchbot: nofollow"), { noindex: false, nofollow: true });
+  assert.deepEqual(parseRobotsDirectives('<meta name="robots" content="index, follow">', "noindex"), { noindex: true, nofollow: false });
+});
+await t("crawlOne: noindex follows links, nofollow+rel=nofollow do not, 404 removes", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  const body = "tuition classes physics chemistry maths biology past papers colombo ".repeat(4);
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/gone")) return new Response("gone", { status: 404 });
+    if (u.endsWith("/secret.pdf")) return new Response(null, { status: 200, headers: { "x-robots-tag": "noindex", "content-length": "10" } });
+    const meta = u.endsWith("/noindex") ? '<meta name="robots" content="noindex">'
+      : u.endsWith("/nofollow") ? '<meta name="robots" content="nofollow">' : "";
+    return new Response(`<html><head><title>T</title>${meta}</head><body><article><h1>T</h1><p>${body}</p>
+      <a href="/keep">Keep this page</a><a href="/paid" rel="sponsored nofollow">Paid link here</a></article></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const ni = await crawlOne(env, { url: "https://t.lk/noindex", depth: 1 }, { deferIndex: true });
+  assert.equal(ni.skipped, "noindex"); assert.equal(ni.remove, true);
+  assert.ok(ni.links.some((l) => l.url.endsWith("/keep")), "noindex page links still followed");
+  assert.ok(!ni.links.some((l) => l.url.endsWith("/paid")), "rel=sponsored not followed");
+  const nf = await crawlOne(env, { url: "https://t.lk/nofollow", depth: 1 }, { deferIndex: true });
+  assert.ok(nf.doc, "nofollow page itself is indexed");
+  assert.equal(nf.links.length, 0); assert.equal(nf.outlinks.length, 0);
+  const ok = await crawlOne(env, { url: "https://t.lk/normal", depth: 1 }, { deferIndex: true });
+  assert.ok(ok.links.some((l) => l.url.endsWith("/keep")));
+  assert.ok(!ok.outlinks.some((u) => u.endsWith("/paid")), "rel=nofollow gives no authority");
+  const gone = await crawlOne(env, { url: "https://t.lk/gone", depth: 1 }, { deferIndex: true });
+  assert.equal(gone.remove, true, "404 -> remove from index");
+  const pdf = await crawlOne(env, { url: "https://t.lk/secret.pdf", depth: 1 }, { deferIndex: true });
+  assert.equal(pdf.skipped, "noindex", "X-Robots-Tag noindexes a PDF");
+});
+await t("removeFromIndex drops KV page + postings", async () => {
+  const kv = fakeKV(); const env = { POSTS_KV: kv };
+  const doc = { url: "https://x.lk/dead", title: "Dead Page Sigiriya", description: "", text: "sigiriya dead page content here ".repeat(4) };
+  await indexPage(env, doc);
+  assert.equal(await removeFromIndex(env, doc.url), true);
+  globalThis.fetch = async () => new Response("<html></html>", { status: 200 });
+  const found = await searchEntireWeb("sigiriya dead", env);
+  assert.ok(!found.results.some((r) => r.url === doc.url), "removed page not in results");
 });
 console.log(n + " passed");
