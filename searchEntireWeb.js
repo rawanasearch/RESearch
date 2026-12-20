@@ -154,7 +154,27 @@ export function queryIntent(query) {
   return "";
 }
 export function relatedFor(query) {
-  const q = normalizeQuery(query); if (!q || entityOfQuery(q)) return [];
+  const q = normalizeQuery(query); if (!q) return [];
+  // Google shows a related-searches group even for site/teacher (entity)
+  // queries: other searches people do around that entity. Generate the same
+  // honest, entity-scoped set instead of returning nothing.
+  const ent = entityOfQuery(q);
+  if (ent) {
+    const brand = brandSpaced(ent.dom);
+    const person = (ent.person || []).join(" ");
+    const subject = ent.subject || "";
+    const rel = [
+      person && subject && `${person} ${subject} classes`,
+      `${brand} classes`,
+      person && `${person} youtube`,
+      `${brand} youtube`,
+      `${brand} facebook`,
+      `${ent.dom} login`,
+      person && `${person} facebook`,
+      subject && `${subject} past papers sri lanka`,
+    ].filter(Boolean);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+  }
   const intent = queryIntent(q);
   const base = {
     news: ["sri lanka latest news", "sri lanka breaking news today", "ada derana news today", "newsfirst sri lanka today", "sri lanka news sinhala today"],
