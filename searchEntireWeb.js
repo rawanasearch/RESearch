@@ -196,7 +196,7 @@ export const TEACHER_ENTITIES = [
    skip the strict teacher/domain relevance gate. */
 export const NAME_ENTITIES = [
   { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"], peers: ["Sri Lanka national cricket team", "ICC", "Lanka Premier League", "Bangladesh Cricket Board", "Pakistan Cricket Board"] },
-  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"] },
+  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"], desc: "The University of Colombo is a public research university in Colombo and the oldest institution of modern higher education in Sri Lanka, founded in 1921 as University College Colombo." },
   { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
   { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
   { dom: "kln.ac.lk", name: "University of Kelaniya", type: "University · Sri Lanka", aliases: ["university of kelaniya", "kelaniya university"] },
@@ -254,6 +254,21 @@ export function isSiblingResult(ent, url, title = "") {
   const base = ent.dom.split(".")[0];
   if (base.length >= 4 && h.split(".")[0] === base) return true;
   return false;
+}
+/* Knowledge-panel description, Google-style: a real sentence about the
+   entity, never nav junk. Live 2026-12-21: rwphysics panel began "Login
+   Welcome To RW LMS..."; Colombo showed only the generic fallback because
+   its homepage snippet is the motto. Curated desc wins over generic. */
+export function panelDescription(snippet, ent) {
+  let d = (snippet || "").trim()
+    .replace(/^(login|log in|sign in|register|sign up|home|menu)\b[\s|·\u2013\u2014-]*/i, "")
+    .replace(/^welcome to [^.!?]{0,60}?\b(power of|official)\b/i, (m) => m.replace(/^welcome to [^.!?]*?\b(?=power of|official)/i, ""))
+    .trim();
+  if (d) d = d[0].toUpperCase() + d.slice(1);
+  const curated = NAME_ENTITIES.find((e) => e.dom === ent?.dom)?.desc || "";
+  if (d.length >= 45 && !/official website$/i.test(d)) return d.slice(0, 300);
+  if (curated) return curated;
+  return ent?.name ? `${ent.name} \u2014 ${ent.type}. Official website: ${ent.dom}` : d.slice(0, 300);
 }
 /* Marketplace seller shops with gibberish slugs (daraz.lk/shop/pqnokyo2,
    ln1mvc9w, qtpjrwuq — live in daraz top 10) are not what a brand query
@@ -2100,9 +2115,11 @@ export function diversifyHosts(ranked, query = "") {
   const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "");
     return /(wikipedia|youtube|facebook)\.(org|com)$/.test(h) ? h.split(".").slice(-2).join(".") : h; } catch { return ""; } };
   const counts = new Map(), head = [], deferred = [];
+  const officialHost = ent?.dom || "";
   for (const x of ranked) {
     const h = hostOf(x), n = counts.get(h) || 0;
-    if (head.length < 10 && n >= 2) { deferred.push(x); continue; }
+    const isOfficial = officialHost && (h === officialHost || h.endsWith("." + officialHost));
+    if (!isOfficial && head.length < 10 && n >= 2) { deferred.push(x); continue; }
     counts.set(h, n + 1); head.push(x);
     if (head.length === 10) { /* remaining keep ranked order after deferred */ }
   }
@@ -2422,11 +2439,7 @@ async function runUpstream(query, env, page = 1) {
       name: ent.name || "", type: ent.type || "",
       // Knowledge-panel facts, sourced from the official site itself.
       subject: ent.subject || "", officialUrl: site.home.url,
-      description: (() => { const d = (site.home.snippet || "").trim();
-        // Motto-only / generic snippets ("Buddhi Sarvathra Bhrajate",
-        // "keellssuper.com — official website") are not a panel description.
-        return d.length >= 45 && !/official website$/i.test(d) ? d.slice(0, 300)
-          : ent.name ? `${ent.name} — ${ent.type}. Official website: ${dom}` : d.slice(0, 300); })(),
+      description: panelDescription(site.home.snippet, ent),
       peopleAlsoSearchFor: peopleAlsoSearchFor(ent),
       image: (site.images || [])[0]?.thumb || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,

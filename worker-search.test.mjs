@@ -883,6 +883,32 @@ t("entity6 gibberish shop deferral",()=>{
   assert.equal(out.length,ranked.length);
 });
 console.log("entity6 "+n+" passed");
+// Entity robot run 7: official pages stay in Google order for panel entities
+// (diversifyHosts was deferring them), panel description nav-junk/curated.
+const { panelDescription } = await import("./searchEntireWeb.js");
+t("entity7 panel official pages not deferred by host diversity",()=>{
+  const mk=(u,src)=>({title:u,url:u,snippet:"university of colombo",source:src});
+  const items=[mk("https://cmb.ac.lk/","official-site"),mk("https://cmb.ac.lk/contact-us/","official-page"),
+    mk("https://cmb.ac.lk/about-us/","official-page"),mk("https://cmb.ac.lk/certificate/","official-page"),
+    mk("https://youtube.com/watch?v=x","youtube"),mk("https://facebook.com/university.colombo","official-social"),
+    mk("https://en.wikipedia.org/wiki/University_of_Colombo","wikipedia"),
+    ...Array.from({length:4},(_,i)=>mk("https://site"+i+".lk/colombo","bing")),
+    ...Array.from({length:5},(_,i)=>mk("https://en.wikipedia.org/wiki/X"+i,"wikipedia"))];
+  const r=diversifyHosts(items,"university of colombo");
+  assert.deepEqual(r.slice(0,4).map(x=>x.url),items.slice(0,4).map(x=>x.url));
+  assert.ok(r.slice(0,10).filter(x=>x.url.includes("wikipedia")).length<=2);
+  assert.equal(r.length,items.length);
+  const dz=[mk("https://daraz.lk/","official-site"),mk("https://daraz.lk/contact-us/","official-page"),
+    mk("https://daraz.lk/about-us/","official-page"),mk("https://daraz.lk/mobile-apps/","official-page"),
+    mk("https://facebook.com/Daraz.lk","official-social")];
+  assert.deepEqual(diversifyHosts(dz,"daraz").slice(0,4).map(x=>x.url),dz.slice(0,4).map(x=>x.url));
+});
+t("entity7 panel description clean + curated",()=>{
+  assert.ok(!/^login/i.test(panelDescription("Login Welcome To RW LMS Power Of Physics \u201cAll of physics is either impossible or trivial.",entityOfQuery("rwphysics.com"))));
+  assert.ok(/oldest institution/i.test(panelDescription("Buddhi Sarvathra Bhrajate",entityOfQuery("university of colombo"))));
+  assert.ok(/Premium Online Shopping/i.test(panelDescription("Daraz.lk the Premium Online Shopping Site in Sri Lanka. Shop for Trendy Clothes and Electronics.",entityOfQuery("daraz"))));
+});
+console.log("entity7 "+n+" passed");
 
 
 // ai-overview7: canonical duplicate + cited-card reconciliation + meta labels
