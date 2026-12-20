@@ -608,22 +608,93 @@ async function handleMy(request, env, url) {
 
 
 /* ---------- Follow creators (login required, x-id-token) ---------- */
+/* BANK followers-count accuracy (robot 2): a creator is ONE identity.
+   Shorts videos carry owner=<uid>, while BANK/profile code may ask by
+   username ("madusara"), "@Madusara" or uid. Those used to be separate
+   followers:<name> lists, so the count split (live: uid=1, username=0)
+   and Rs.1,000-per-1,000-followers earnings would read 0. Now every
+   alias resolves to the canonical uid, legacy alias lists are merged
+   and de-duplicated, self/duplicate/non-string entries never count,
+   follow/unfollow always reconciles both sides (repairing a partial
+   earlier write), and the old 5,000 cap no longer truncates the count. */
 const FOLLOWS_MAX = 500;
+const FOLLOWERS_MAX = 100000;
+const followCleanOwner = (raw) => String(raw || "").trim().replace(/^@/, "").replace(/\s+/g, " ");
+const followOwnerValid = (owner) => /^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner);
+async function followResolveOwner(kv, raw) {
+  const owner = followCleanOwner(raw);
+  const aliases = new Set([owner]);
+  let canonical = owner;
+  let username = "";
+  if (/^[a-z0-9_]{3,20}$/i.test(owner)) {
+    const lower = owner.toLowerCase();
+    aliases.add(lower);
+    const rec = await kv.get("auth:user:" + lower, "json").catch(() => null);
+    if (rec && rec.uid) {
+      canonical = String(rec.uid);
+      username = lower;
+      aliases.add(canonical);
+      aliases.add(username);
+    } else {
+      canonical = lower; // unregistered channel/handle: case must not split it
+    }
+  } else {
+    // uid (or display name): recover the username alias if a previous
+    // username lookup/follow recorded the reverse index.
+    const mapped = await kv.get("auth:uid:" + owner, "json").catch(() => null);
+    if (mapped && mapped.username) {
+      username = String(mapped.username).toLowerCase();
+      aliases.add(username);
+    }
+  }
+  if (username && canonical) {
+    // Best-effort reverse index so uid lookups merge the username list too.
+    try { await kv.put("auth:uid:" + canonical, JSON.stringify({ username })); } catch (e) {}
+  }
+  return { owner, canonical, username, aliases: [...aliases].filter(Boolean) };
+}
+async function followReadFollowers(kv, resolved) {
+  const seen = new Set();
+  const out = [];
+  for (const alias of resolved.aliases) {
+    const v = await kv.get(`followers:${alias}`, "json").catch(() => null);
+    if (!Array.isArray(v)) continue;
+    for (const x of v) {
+      if (typeof x !== "string") continue;
+      const id = x.trim();
+      if (!id || seen.has(id)) continue;
+      if (id === resolved.canonical || (resolved.username && id.toLowerCase() === resolved.username)) continue; // self never counts
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out.slice(0, FOLLOWERS_MAX);
+}
 async function handleFollow(request, env, url) {
   const kv = env.POSTS_KV;
   if (!kv) return pj(503, { error: "User storage is not connected" });
   if (request.method === "GET" && url.pathname === "/followers") {
-    const owner = String(url.searchParams.get("owner") || "").trim().replace(/^@/, "");
-    if (!/^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner)) return pj(400, { error: "Invalid owner" });
-    const v = await kv.get(`followers:${owner}`, "json");
-    return pj(200, { owner, count: Array.isArray(v) ? v.length : 0 });
+    const raw = followCleanOwner(url.searchParams.get("owner"));
+    if (!followOwnerValid(raw)) return pj(400, { error: "Invalid owner" });
+    const resolved = await followResolveOwner(kv, raw);
+    const followers = await followReadFollowers(kv, resolved);
+    return pj(200, { owner: resolved.canonical, username: resolved.username || undefined, count: followers.length, exact: true });
   }
   const uid = await verifiedUid(request, env);
   if (!uid) return pj(401, { error: "Login required" });
+  let username = "";
+  const tok = (request.headers.get("x-id-token") || "").trim();
+  if (tok.startsWith("rs1.")) {
+    const sess = await kv.get("auth:sess:" + (await authSha256(tok)), "json");
+    username = (sess && sess.username) || "";
+    if (username) { try { await kv.put("auth:uid:" + uid, JSON.stringify({ username: String(username).toLowerCase() })); } catch (e) {} }
+  }
   const key = `follows:${uid}`;
   const read = async () => {
     const v = await kv.get(key, "json");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    const list = Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : [];
+    const seen = new Set();
+    return list.filter((x) => { const k = x.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   };
   if (request.method === "GET" && url.pathname === "/follows") {
     return pj(200, { follows: await read() });
@@ -631,36 +702,34 @@ async function handleFollow(request, env, url) {
   if (request.method === "POST" && url.pathname === "/follow") {
     let body = null;
     try { body = await request.json(); } catch { return pj(400, { error: "Send JSON: {owner}" }); }
-    const owner = String((body && body.owner) || "").trim().replace(/^@/, "");
-    if (!/^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner)) return pj(400, { error: "Invalid owner" });
-    let username = "";
-    const tok = (request.headers.get("x-id-token") || "").trim();
-    if (tok.startsWith("rs1.")) {
-      const sess = await kv.get("auth:sess:" + (await authSha256(tok)), "json");
-      username = (sess && sess.username) || "";
-    }
-    if (owner === uid || (username && owner.toLowerCase() === username.toLowerCase())) {
+    const raw = followCleanOwner(body && body.owner);
+    if (!followOwnerValid(raw)) return pj(400, { error: "Invalid owner" });
+    const resolved = await followResolveOwner(kv, raw);
+    if (resolved.canonical === uid || (username && resolved.username === String(username).toLowerCase()) ||
+        (username && raw.toLowerCase() === String(username).toLowerCase())) {
       return pj(400, { error: "You cannot follow yourself" });
     }
+    const aliasKeys = new Set(resolved.aliases.map((a) => a.toLowerCase()));
+    const isAlias = (x) => aliasKeys.has(String(x).toLowerCase());
     const list = await read();
-    const has = list.includes(owner);
+    const has = list.some(isAlias);
     const want = typeof (body && body.following) === "boolean" ? body.following : !has;
-    let next = list;
-    if (want && !has) {
-      if (list.length >= FOLLOWS_MAX) return pj(400, { error: "Follow limit reached" });
-      next = [owner, ...list];
-    } else if (!want && has) {
-      next = list.filter((x) => x !== owner);
+    if (want && !has && list.length >= FOLLOWS_MAX) return pj(400, { error: "Follow limit reached" });
+    const next = want
+      ? [resolved.canonical, ...list.filter((x) => !isAlias(x))].slice(0, FOLLOWS_MAX)
+      : list.filter((x) => !isAlias(x));
+    // Always reconcile BOTH sides, even when this side already looks
+    // right: a partial earlier write must not leave the count stale.
+    const followers = await followReadFollowers(kv, resolved);
+    const fnext = (want ? [...new Set([uid, ...followers])] : followers.filter((x) => x !== uid)).slice(0, FOLLOWERS_MAX);
+    await kv.put(key, JSON.stringify(next));
+    await kv.put(`followers:${resolved.canonical}`, JSON.stringify(fnext));
+    for (const alias of resolved.aliases) {
+      if (alias !== resolved.canonical) {
+        try { await kv.put(`followers:${alias}`, "[]"); } catch (e) {} // merged above; never double-count
+      }
     }
-    if (next !== list) {
-      await kv.put(key, JSON.stringify(next.slice(0, FOLLOWS_MAX)));
-      const fkey = `followers:${owner}`;
-      const fv = await kv.get(fkey, "json");
-      const flist = Array.isArray(fv) ? fv.filter((x) => typeof x === "string") : [];
-      const fnext = want ? [...new Set([uid, ...flist])].slice(0, 5000) : flist.filter((x) => x !== uid);
-      await kv.put(fkey, JSON.stringify(fnext));
-    }
-    return pj(200, { owner, following: want, follows: next });
+    return pj(200, { owner: resolved.canonical, username: resolved.username || undefined, following: want, follows: next, followersCount: fnext.length, exact: true });
   }
   return pj(404, { error: "Not found" });
 }

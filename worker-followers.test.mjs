@@ -1,0 +1,78 @@
+// BANK+Shorts robot 2: followers count accuracy. Run: node --test worker-followers.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import worker from "./worker.js";
+
+const store = new Map();
+const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))]
+  .map((b) => b.toString(16).padStart(2, "0")).join("");
+async function seed() {
+  store.clear();
+  for (const [name, uid] of [["alice", "u_alice"], ["bob", "u_bob"], ["eve", "u_eve"]]) {
+    store.set("auth:user:" + name, JSON.stringify({ uid, username: name }));
+    store.set("auth:sess:" + await sha("rs1." + name + "tok"), JSON.stringify({ uid, username: name, exp: Date.now() + 1e9 }));
+  }
+}
+const env = { POSTS_KV: {
+  async get(k, type) { const v = store.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; },
+  async put(k, v) { store.set(k, v); },
+  async delete(k) { store.delete(k); },
+} };
+const req = (path, tok, body) => new Request("https://research.example" + path, {
+  method: body ? "POST" : "GET",
+  headers: { "Content-Type": "application/json", ...(tok ? { "x-id-token": tok } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const count = async (owner) => (await (await worker.fetch(req("/followers?owner=" + encodeURIComponent(owner)), env, {})).json()).count;
+const follow = async (tok, owner, following) =>
+  worker.fetch(req("/follow", tok, { owner, following }), env, {});
+
+test("username, @Case and uid are one creator with one count", async () => {
+  await seed();
+  const r = await follow("rs1.bobtok", "Alice", true); // follow by capitalised username
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.owner, "u_alice");
+  assert.equal(d.followersCount, 1);
+  assert.equal(await count("alice"), 1);      // BANK asks by username
+  assert.equal(await count("@ALICE"), 1);
+  assert.equal(await count("u_alice"), 1);    // Shorts/profile asks by uid
+  await follow("rs1.bobtok", "u_alice", true); // duplicate via uid: still 1
+  assert.equal(await count("alice"), 1);
+  await follow("rs1.evetok", "u_alice", true);
+  assert.equal(await count("alice"), 2);
+  assert.equal(await count("u_alice"), 2);
+});
+
+test("legacy split lists merge; duplicates, junk and self never count", async () => {
+  await seed();
+  store.set("followers:alice", JSON.stringify(["u_bob", "u_bob", 42, "", "alice"]));
+  store.set("followers:u_alice", JSON.stringify(["u_bob", "u_eve", "u_alice"]));
+  assert.equal(await count("alice"), 2);
+  assert.equal(await count("u_alice"), 2); // reverse index written by the lookup above
+});
+
+test("unfollow by any alias decrements; stale sides are repaired", async () => {
+  await seed();
+  await follow("rs1.bobtok", "alice", true);
+  assert.equal(await count("u_alice"), 1);
+  await follow("rs1.bobtok", "u_alice", false); // unfollow by uid
+  assert.equal(await count("alice"), 0);
+  // Partial earlier write: follows says yes, followers list lost it.
+  store.set("follows:u_bob", JSON.stringify(["u_alice"]));
+  store.set("followers:u_alice", JSON.stringify([]));
+  await follow("rs1.bobtok", "alice", true); // idempotent re-follow repairs count
+  assert.equal(await count("alice"), 1);
+  // Opposite stale side: followers has bob, follows does not.
+  store.set("follows:u_bob", JSON.stringify([]));
+  await follow("rs1.bobtok", "alice", false);
+  assert.equal(await count("alice"), 0);
+});
+
+test("self-follow rejected by username and by uid", async () => {
+  await seed();
+  assert.equal((await follow("rs1.alicetok", "alice", true)).status, 400);
+  assert.equal((await follow("rs1.alicetok", "@Alice", true)).status, 400);
+  assert.equal((await follow("rs1.alicetok", "u_alice", true)).status, 400);
+  assert.equal(await count("alice"), 0);
+});
