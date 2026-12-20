@@ -8404,7 +8404,7 @@ function rsBankAdd(b,pts,label){b.points+=pts;b.total+=pts;b.history.unshift({at
 let rsBankFollowers=null;
 async function rsBankFetchFollowers(){
   try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};const owner=u.id||u.uid||u.username||"";const base=(typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");
-  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;return;}
+  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;/*RS_BANK_FIX2*/if(document.getElementById("bankFollowers"))rsBankRender();return;}
   const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
   if(r.ok){const d=await r.json();rsBankFollowers=+d.count||0;}else if(rsBankFollowers===null)rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();
   }catch(e){if(rsBankFollowers===null)rsBankFollowers=0;}
