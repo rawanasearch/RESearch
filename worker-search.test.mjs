@@ -1452,3 +1452,30 @@ t("overview12b facetMissing needs a claim, not the facet word",()=>{
   assert.equal(overviewFacetMissing([{snippet:"Dengue is a febrile illness ranging from mild to severe."}],"dengue warning signs"),true);
 });
 console.log("ai-overview12b "+n+" passed");
+
+// Overall robot run 11 (RS_WILD2): wildcard pool depth + loose fallback.
+// Live before: "best * in sri lanka" n=0 (shopping rest-variants flooded
+// the pool; exact-one filter then dropped everything, no retry).
+t("wildcard loose fallback + filler fan-out",()=>{
+  const items=[
+    {title:"Best luxury hotels in Sri Lanka",url:"https://example.lk/hotels",snippet:"stays"},
+    {title:"Band Sealer for Sale in Sri Lanka",url:"https://ikman.lk/x",snippet:"best price on ikman, the largest marketplace in Sri Lanka"},
+    {title:"Best in Sri Lanka awards",url:"https://news.lk/best",snippet:"winners"}];
+  // exact-one empty -> loose one-or-more (capped): hotels page in, ikman
+  // sentence-span and zero-word gap out.
+  assert.deepEqual(applyOperators(items,'"best * in sri lanka"').map(x=>x.url),
+    ["https://example.lk/hotels"]);
+  // exact-one present -> precision kept, loose rows not added.
+  const exact=[{title:"Best bank in Sri Lanka",url:"https://nsb.lk/",snippet:""},
+    {title:"Best luxury hotels in Sri Lanka",url:"https://example.lk/hotels",snippet:""}];
+  assert.deepEqual(applyOperators(exact,'"best * in sri lanka"').map(x=>x.url),
+    ["https://nsb.lk/"]);
+  const v=qvOps('"best * in sri lanka"');
+  assert.ok(v.includes('"best" "in sri lanka"'));
+  assert.ok(v.includes("best hotels in sri lanka") && v.includes("best bank in sri lanka"));
+  assert.ok(!v.some(x=>/daraz|ikman|price/.test(x))); // no shopping junk variants
+  assert.ok(v.every(x=>!x.includes("*")));
+  // non-superlative wildcard keeps its rest variants (cricket team pool).
+  assert.ok(qvOps("sri lanka * team").length>=4);
+});
+console.log("wildcard2 "+n+" passed");
