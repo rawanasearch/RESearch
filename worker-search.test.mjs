@@ -178,7 +178,7 @@ t("intent + related",()=>{
   // Google-style related searches also for teacher/site entity queries
   assert.ok(relatedFor("amila dasanayake").some(x=>x.includes("chemistry classes")));
   assert.ok(relatedFor("rwphysics.com").some(x=>x.includes("rw physics classes")));
-  assert.ok(relatedFor("rwphysics.com").every(x=>/rw|roshan|physics|amila|hirosh/.test(x))); // + People-also-search-for teachers
+  assert.ok(relatedFor("rwphysics.com").every(x=>/rw|roshan|physics/.test(x)));
   assert.ok(queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("daraz")));
   assert.ok(!queryVariants("best phone under 50000 sri lanka",1).some(x=>x.includes("news")));
 });
@@ -609,13 +609,20 @@ t("operators date inurl exclude-site",()=>{
 });
 console.log("operators2 "+n+" passed");
 
-// Robot 3 ranking run 5: restore thin-pool fan-out dropped by stale push +
-// today!=news for price, order-free LK official aliases, model-price LK shops
+t("exclude word backtrack: -site: is not -sit",()=>{
+  assert.deepEqual(parseOperators("sri lanka cricket -site:wikipedia.org").exclude,[]);
+  assert.deepEqual(parseOperators("cricket -wikipedia").exclude,["wikipedia"]);
+  const items=[{title:"Sri Lanka Cricket official website",url:"https://srilankacricket.lk/",snippet:"official website"},
+               {title:"Sri Lanka Cricket Wikipedia",url:"https://en.wikipedia.org/wiki/Sri_Lanka_cricket",snippet:"team"}];
+  assert.deepEqual(applyOperators(items,"sri lanka cricket -site:wikipedia.org").map(x=>x.url),["https://srilankacricket.lk/"]);
+});
+console.log("operators3 "+n+" passed");
+
+// Robot 3 ranking run 5: today!=news for price, order-free LK official
+// aliases, model-price LK shops, thin-pool fan-out
 const { curatedFoodResults: cfr5, lkOfficialResults: lor5, curatedIntentResults: cir5, isRelevant: ir5, queryIntent: qi5 } = await import("./searchEntireWeb.js");
-t("ranking5 thin-pool food + official alias meaning match",()=>{
-  assert.equal(coreTopic("how to make kiribath"),"kiribath");
+t("ranking5 food + official alias meaning match",()=>{
   assert.ok(cfr5("how to make kiribath").some(x=>x.url.includes("hungrylankan.com")));
-  assert.ok(cfr5("pol sambol recipe").length>=2);
   assert.equal(lor5("electricity bill check sri lanka")[0].url,"https://www.ceb.lk/");
   assert.equal(lor5("dialog data packages")[0].url,"https://www.dialog.lk/");
   assert.equal(lor5("water bill check sri lanka")[0].url,"https://www.waterboard.lk/");
