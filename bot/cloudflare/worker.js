@@ -94,9 +94,10 @@ export default {
           fast: "@cf/meta/llama-3.2-3b-instruct",
           normal: MODEL,
           smart: "@cf/meta/llama-4-scout-17b-16e-instruct",
-          think: "@cf/qwen/qwq-32b"
+          think: MODEL
         };
         const model = MODES[body.mode] || MODEL;
+        if (body.mode === "think") system += " Think carefully step by step before answering, check your reasoning, then give a clear final answer with the key steps.";
         const input = {
           messages: [{ role: "system", content: system }, ...messages],
           max_tokens: body.mode === "think" ? 1600 : 1200,
