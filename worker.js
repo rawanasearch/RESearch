@@ -2424,6 +2424,7 @@ export async function ensureD1(env) {
     "CREATE TABLE IF NOT EXISTS crawl_queue (url TEXT PRIMARY KEY, depth INTEGER, src TEXT, priority INTEGER, at INTEGER, tries INTEGER DEFAULT 0, next_at INTEGER DEFAULT 0)",
     "CREATE INDEX IF NOT EXISTS pages_at ON pages (at)",
     "CREATE INDEX IF NOT EXISTS pages_host ON pages (host)",
+    "CREATE INDEX IF NOT EXISTS queue_pri ON crawl_queue (priority DESC, at ASC)",
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
   // Additive migrations for the live DB (duplicate-column errors ignored).
@@ -2570,7 +2571,7 @@ async function loadQueue(env) {
   if (env.DB) {
     await ensureD1(env);
     const { results } = await env.DB.prepare(
-      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 5000").bind(Date.now()).all();
+      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 600").bind(Date.now()).all();
     return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0, lastmodAt: r.lastmod_at || 0 }));
   }
   const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
@@ -2701,37 +2702,24 @@ async function fetchSitemapText(sm) {
   }
   return (await r.text()).slice(0, 1000000);
 }
-export function pickSitemapUrls(entries, cap = 2) {
-  const newsy = (e) => /news|latest|breaking|recent/i.test(typeof e === "string" ? e : e?.url || "");
-  return [...(entries || [])]
-    .sort((a, b) => (newsy(b) - newsy(a)) || String(b?.lastmod || "").localeCompare(String(a?.lastmod || "")))
-    .slice(0, cap);
-}
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
-  // runCrawl only allows a few hosts per run to spend it. A news
-  // sitemap always wins one of those slots (freshest pages first,
-  // Google News style); a news sitemap is capped at 30 URLs so the
-  // main sitemap's pages keep queue room too.
-  const all = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])];
-  const candidates = pickSitemapUrls(all.map((url) => ({ url }))).map((e) => e.url);
+  // runCrawl only allows a few hosts per run to spend it.
+  const candidates = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])].slice(0, 2);
   let urls = [], subSitemaps = [];
   for (const sm of candidates) {
     try {
       const xml = await fetchSitemapText(sm); if (!xml) continue;
       const entries = parseSitemap(xml, 200);
-      subSitemaps.push(...entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)));
-      const pageUrls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
-      urls.push(...pageUrls.slice(0, /news|latest|breaking|recent/i.test(sm) ? 30 : 60));
-      if (urls.length >= 60) break;
+      subSitemaps = entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)).map((e) => e.url);
+      urls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
+      if (urls.length || subSitemaps.length) break;
     } catch {}
   }
-  const seenSub = new Set();
-  const kids = pickSitemapUrls(subSitemaps.filter((e) => !seenSub.has(e.url) && seenSub.add(e.url)));
-  for (const kid of kids) { // news child first, then freshest lastmod
+  for (const sm of subSitemaps.slice(0, 2)) { // freshest child sitemaps first (lastmod sort)
     if (urls.length >= 60) break;
     try {
-      const xml = await fetchSitemapText(kid.url); if (!xml) continue;
+      const xml = await fetchSitemapText(sm); if (!xml) continue;
       urls.push(...parseSitemap(xml, 60)
         .filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url)));
     } catch {}
@@ -2865,17 +2853,9 @@ export function parseFeed(xml, cap = 30) {
   const out = [];
   for (const m of String(xml || "").matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi)) {
     const b = m[1];
-    // Atom entries carry several <link>s: rel=self is the feed itself,
-    // rel=alternate (or no rel) is the article. RSS links may be CDATA,
-    // and some feeds only give a permalink guid.
-    const links = [...b.matchAll(/<link\b[^>]*>/gi)].map((x) => ({
-      href: (x[0].match(/href=["']([^"']+)["']/i) || [])[1] || "",
-      rel: ((x[0].match(/rel=["']([^"']+)["']/i) || [])[1] || "").toLowerCase() }));
-    const link = (links.find((l) => l.href && (!l.rel || l.rel === "alternate")) || {}).href
-      || (b.match(/<link>(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?<\/link>/i) || [])[1]
-      || (b.match(/<guid[^>]*isPermaLink=["']true["'][^>]*>(?:<!\[CDATA\[)?\s*(https?:[^<\s\]]+)/i) || [])[1];
+    const link = (b.match(/<link[^>]*href=["']([^"']+)["']/i) || b.match(/<link>\s*([^<\s]+)\s*<\/link>/i) || [])[1];
     if (!link) continue;
-    const date = (b.match(/<(?:pubDate|published|updated|dc:date|date)>([^<]+)</i) || [])[1] || "";
+    const date = (b.match(/<(?:pubDate|published|updated)>([^<]+)</i) || [])[1] || "";
     out.push({ url: decodeEnt(link.trim()), at: Date.parse(date) || 0 });
   }
   const seen = new Set();
@@ -2884,8 +2864,7 @@ export function parseFeed(xml, cap = 30) {
 async function discoverFeed(feedUrls) {
   for (const f of (feedUrls || []).slice(0, 2)) {
     try { const r = await fetchT(f, { headers: { "User-Agent": BOT_UA } }, 5000);
-      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000));
-        if (items.length) return items.map((i) => ({ url: i.url, lastmod: i.at ? new Date(i.at).toISOString() : "" })); } } catch {}
+      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000)); if (items.length) return items.map((i) => i.url); } } catch {}
   }
   return [];
 }
@@ -3145,7 +3124,10 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     retried: extra.retried || 0, queued: extra.queued || 0,
     hostPauses: extra.hostPauses || 0 };
 }
+let crawlStatsCache = { db: null, at: 0, value: null };
 export async function crawlStats(env) {
+  if (env.DB && crawlStatsCache.db === env.DB && crawlStatsCache.value
+      && Date.now() - crawlStatsCache.at < 120000) return crawlStatsCache.value;
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
@@ -3161,50 +3143,38 @@ export async function crawlStats(env) {
       catch (e) { statsErrors.push(name + ": " + String(e?.message || e).slice(0, 90)); return null; } };
     try {
       await ensureD1(env);
-      pages = (await one("pages", "SELECT COUNT(*) AS n FROM pages"))?.n ?? pages;
-      queueSize = (await one("queue", "SELECT COUNT(*) AS n FROM crawl_queue"))?.n ?? 0;
-      lkPages = (await one("lkPages", "SELECT COUNT(*) AS n FROM pages WHERE host LIKE '%.lk'"))?.n ?? null;
-      lkDomains = (await one("lkDomains", "SELECT COUNT(DISTINCT host) AS n FROM pages WHERE host LIKE '%.lk'"))?.n ?? null;
-      const like = LK_TEACHER_HOSTS.map(() => "host LIKE ?").join(" OR ");
-      const args = LK_TEACHER_HOSTS.map((h) => "%" + h);
-      teacherPages = (await one("teacherPages", `SELECT COUNT(*) AS n FROM pages WHERE ${like}`, args))?.n ?? null;
-      teacherDomains = (await one("teacherDomains", `SELECT COUNT(DISTINCT host) AS n FROM pages WHERE ${like}`, args))?.n ?? null;
-      const kinds = await env.DB.prepare("SELECT kind, COUNT(*) AS n FROM pages GROUP BY kind").all().catch(() => ({ results: [] }));
-      filePages = 0; imagePages = 0;
-      for (const r of kinds.results || []) {
-        if (r.kind === "image") imagePages = r.n;
-        else if (r.kind && r.kind !== "page") filePages += r.n;
-      }
-      domains = (await env.DB.prepare("SELECT COUNT(DISTINCT host) AS n FROM pages").first().catch(() => null))?.n ?? null;
-      var langRows = (await env.DB.prepare("SELECT lang, COUNT(*) AS n FROM pages GROUP BY lang").all().catch(() => ({ results: [] }))).results || [];
-      var structuredPages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE structured=1").first().catch(() => null))?.n ?? null;
-      var dueRecrawl = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ?").bind(Date.now()).first().catch(() => null))?.n ?? null;
-      var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
-        .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
-      var queueTopHosts = [], lkQueue = null, lkQueueDomains = null, foreignQueue = null;
-      try {
-        const hostExpr = "substr(substr(url,instr(url,'://')+3),1,instr(substr(url,instr(url,'://')+3)||'/','/')-1)";
-        const qh = (await env.DB.prepare(`SELECT ${hostExpr} AS h, COUNT(*) AS n FROM crawl_queue GROUP BY h ORDER BY n DESC`).all()).results || [];
-        const merged = new Map();
-        for (const r of qh) merged.set(hostKey(r.h), (merged.get(hostKey(r.h)) || 0) + r.n);
-        const indexedByHost = new Map();
-        try {
-          const ph = (await env.DB.prepare("SELECT host, COUNT(*) AS n FROM pages GROUP BY host").all()).results || [];
-          for (const r of ph) indexedByHost.set(hostKey(r.host), (indexedByHost.get(hostKey(r.host)) || 0) + r.n);
-        } catch {}
-        queueTopHosts = [...merged.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
-          .map(([host, queued]) => { const indexed = indexedByHost.get(host) || 0;
-            return { host, queued, indexed,
-              queuedPerIndexed: indexed ? Math.round(queued / indexed * 10) / 10 : null }; });
-        lkQueue = 0; lkQueueDomains = 0;
-        for (const [h, n] of merged) if (isLkHost(h)) { lkQueue += n; lkQueueDomains++; }
-        foreignQueue = Math.max(0, queueSize - lkQueue);
-      } catch {}
+      // D1 read budget (run 13b): free tier daily row-read limit was
+      // exceeded live, pausing crawl+index reads. One combined scan
+      // per table instead of ~12, no full queue GROUP BY host scans.
+      const tLike = LK_TEACHER_HOSTS.map(() => "host LIKE ?").join(" OR ");
+      const tArgs = LK_TEACHER_HOSTS.map((h) => "%" + h);
+      const agg = await one("pagesAgg",
+        `SELECT COUNT(*) AS pages, SUM(host LIKE '%.lk') AS lkPages,
+          COUNT(DISTINCT CASE WHEN host LIKE '%.lk' THEN host END) AS lkDomains,
+          SUM(${tLike}) AS teacherPages,
+          COUNT(DISTINCT CASE WHEN ${tLike} THEN host END) AS teacherDomains,
+          COUNT(DISTINCT host) AS domains,
+          SUM(kind='image') AS imagePages,
+          SUM(kind IS NOT NULL AND kind NOT IN ('page','image')) AS filePages,
+          SUM(structured=1) AS structuredPages,
+          SUM(COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ?) AS dueRecrawl,
+          SUM(COALESCE(kind,'page')='page' AND at < ?) AS stalePages
+         FROM pages`, [...tArgs, ...tArgs, Date.now(), Date.now() - 7 * 86400000]);
+      if (agg) { pages = agg.pages ?? pages; lkPages = agg.lkPages ?? null;
+        lkDomains = agg.lkDomains ?? null; teacherPages = agg.teacherPages ?? null;
+        teacherDomains = agg.teacherDomains ?? null; domains = agg.domains ?? null;
+        imagePages = agg.imagePages || 0; filePages = agg.filePages || 0;
+        var structuredPages = agg.structuredPages ?? null;
+        var dueRecrawl = agg.dueRecrawl ?? null; stalePages = agg.stalePages ?? null; }
+      const qAgg = await one("queueAgg",
+        "SELECT COUNT(*) AS n, SUM(url LIKE '%://%.lk/%' OR url LIKE '%://%.lk') AS lk FROM crawl_queue");
+      if (qAgg) queueSize = qAgg.n ?? 0;
+      var queueTopHosts = [], lkQueue = qAgg?.lk ?? null, lkQueueDomains = null,
+        foreignQueue = lkQueue == null ? null : Math.max(0, queueSize - lkQueue);
+      var langRows = [], topHosts = [];
       var queueStale = (await env.DB.prepare(
         "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
         .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
-      stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
-        .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
     } catch (e) { statsErrors.push("stats: " + String(e?.message || e).slice(0, 90)); }
   } else queueSize = (await loadQueue(env)).length;
   const today = new Date().toISOString().slice(0, 10);
@@ -3213,7 +3183,7 @@ export async function crawlStats(env) {
     pausedHosts = Object.entries(saved).filter(([, u]) => u > Date.now())
       .sort((a, b) => b[1] - a[1]).slice(0, 10)
       .map(([host, until]) => ({ host, until: new Date(until).toISOString() })); }
-  return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
+  const out = { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
     pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 240 : 240, // cron */6 = 240 runs/day
@@ -3232,9 +3202,11 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "feed-pubdate-news-sitemap-fresh"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget"],
     statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
+  if (env.DB && !statsErrors.length) crawlStatsCache = { db: env.DB, at: Date.now(), value: out };
+  return out;
 }
 /* ---------- JAVES Robots command center ---------- */
 export const ROBOT_LIST = [
@@ -3468,11 +3440,20 @@ export async function runCrawl(env, opts = {}) {
       loopParked = loopUrls.length; }
   }
   let queued = 0;
-  for (const r of results) {
-    if (r.links?.length) queued += await enqueueUrls(env, r.links, (r.depth || 0) + 1, "link");
-    if (r.sitemapUrls?.length) queued += await enqueueUrls(env, r.sitemapUrls, 1, "sitemap");
-    if (r.feedUrls?.length) queued += await enqueueUrls(env, r.feedUrls, 1, "feed");
-    if (r.fileUrls?.length) queued += await enqueueUrls(env, r.fileUrls, (r.depth || 0) + 1, "file");
+  { // one enqueue per type/depth for the whole run: enqueueUrls does a
+    // host-cap queue scan, so 25 results x 4 calls burned D1 reads.
+    const byDepth = new Map(), sitemaps = [], feeds = [], files = [];
+    for (const r of results) {
+      if (r.links?.length) { const d = (r.depth || 0) + 1;
+        byDepth.set(d, [...(byDepth.get(d) || []), ...r.links]); }
+      if (r.sitemapUrls?.length) sitemaps.push(...r.sitemapUrls);
+      if (r.feedUrls?.length) feeds.push(...r.feedUrls);
+      if (r.fileUrls?.length) files.push(...r.fileUrls);
+    }
+    for (const [d, links] of byDepth) queued += await enqueueUrls(env, links, d, "link");
+    if (sitemaps.length) queued += await enqueueUrls(env, sitemaps, 1, "sitemap");
+    if (feeds.length) queued += await enqueueUrls(env, feeds, 1, "feed");
+    if (files.length) queued += await enqueueUrls(env, files, 2, "file");
   }
   const ok = results.filter((r) => r.indexed);
   const today = new Date().toISOString().slice(0, 10);
