@@ -1,5 +1,5 @@
 /* RESearch Service Worker v4: Network-first for live freshness, offline app-shell fallback, query-param resilient. */
-const V="res-v178",SHELL=["./","index.html","style.css","app.js","manifest.json","icon-192.png","icon-512.png","opensearch.xml","privacy.html","terms.html","config.js","API.md"];
+const V="res-v179",SHELL=["./","index.html","style.css","app.js","manifest.json","icon-192.png","icon-512.png","opensearch.xml","privacy.html","terms.html","config.js","API.md"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));
 });
@@ -8,7 +8,7 @@ self.addEventListener("activate",e=>{
 });
 /* Speed (Google Core Web Vitals): app.js (~560KB, never loaded by index.html)
    and API.md are trimmed from the precache so phones do not download them. */
-["app.js","API.md"].forEach(x=>{const i=SHELL.indexOf(x);if(i>=0)SHELL.splice(i,1);});
+["app.js","API.md","style.css"].forEach(x=>{const i=SHELL.indexOf(x);if(i>=0)SHELL.splice(i,1);});
 self.addEventListener("fetch",e=>{
   const r=e.request,u=new URL(r.url);
   if(r.method!=="GET"||u.origin!==location.origin||u.pathname.endsWith("data.json"))return;
