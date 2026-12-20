@@ -285,32 +285,6 @@ export function entityOfQuery(query) {
   }
   return null;
 }
-/* Navigational intent inside an entity query: "echem login" means the
-   echem.lk LOGIN page, not the homepage + generic entity pack (live
-   2026-12-20: student.echem.lk/student/login was buried at #15 under
-   homepage/pages/Facebook/YouTube). Google promotes the matching
-   official page first; do the same for login/register/contact/results/
-   classes/admission on the entity's own domain (incl. subdomains). */
-const ENTITY_INTENTS = [
-  { key: "login", q: /\b(login|log in|sign in|signin)\b/, page: /(login|sign[-_ ]?in|student|portal|lms)/i },
-  { key: "register", q: /\b(register|registration|sign up|signup|enrol|enroll)\b/, page: /(register|registration|sign[-_ ]?up|enrol)/i },
-  { key: "contact", q: /\b(contact|phone number|telephone|address)\b/, page: /(contact|about)/i },
-  { key: "results", q: /\bresults?\b/, page: /(results?)/i },
-  { key: "classes", q: /\b(classes|class|courses|course)\b/, page: /(class|course|theory|revision)/i },
-  { key: "admission", q: /\b(admission|admissions|apply)\b/, page: /(admission|apply)/i },
-];
-export function entityIntent(query) {
-  const q = normalizeQuery(query);
-  if (!entityOfQuery(q)) return null;
-  return ENTITY_INTENTS.find((x) => x.q.test(q)) || null;
-}
-export function isIntentPage(item, query) {
-  const ent = entityOfQuery(query), intent = entityIntent(query);
-  if (!ent?.dom || !intent) return false;
-  let h; try { h = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return false; }
-  if (h !== ent.dom && !h.endsWith("." + ent.dom)) return false;
-  return intent.page.test(`${item.url} ${item.title || ""}`);
-}
 /* ---- Spelling correction (Google "Showing results for / Search instead for") ----
    Google checks each query word against the most common spelling in its
    index, corrects confident typos (transpositions, dropped letters) and
@@ -529,17 +503,15 @@ export function queryVariants(query, page = 1) {
   let v;
   if (ent?.panel) {
     const n = ent.name.toLowerCase();
-    const intent = entityIntent(q);
     v = page === 1
-      ? [q, intent && `site:${dom} ${intent.key}`, dom, `site:${dom}`, `${n} official`, `${n} youtube`, `${n} facebook`, `${n} news`].filter(Boolean)
+      ? [q, dom, `site:${dom}`, `${n} official`, `${n} youtube`, `${n} facebook`, `${n} news`]
       : [`${n} contact`, `${n} instagram`, `site:${dom} news`, `${n} sri lanka`, `${dom.split(".")[0]} login`];
   } else if (dom) {
     const base = dom.split(".")[0];
     const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
     const person = (ent.person || []).join(" ");
-    const intent = entityIntent(q);
     v = page === 1
-      ? [q, intent && `site:${dom} ${intent.key}`, intent && `${base} ${intent.key}`, dom, `site:${dom}`, person && `${person} ${ent.subject || ""}`.trim(), person && `"${person}"`, `${base} youtube`, person && `${person} facebook`, person && `${person} instagram`].filter(Boolean)
+      ? [q, dom, `site:${dom}`, person && `${person} ${ent.subject || ""}`.trim(), person && `"${person}"`, `${base} youtube`, person && `${person} facebook`, person && `${person} instagram`].filter(Boolean)
       : [`${spaced} classes`, `${spaced} facebook`, `${base} login`, person && `${person} classes`, `site:${dom} classes`, `${spaced} contact`].filter(Boolean);
   } else {
     const words = q.split(" ").filter(Boolean);
@@ -850,7 +822,7 @@ const slugTitle = (url) => {
     return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
   } catch { return ""; }
 };
-export function extractSiteLinks(html, dom, keepIntent = false) {
+export function extractSiteLinks(html, dom) {
   const pages = [], social = [], seen = new Set();
   for (const m of String(html || "").matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
     let u; try { u = new URL(decodeEntities(m[1]), `https://${dom}/`); } catch { continue; }
@@ -861,7 +833,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
     const key = u.toString().replace(/\/$/, "");
     if (seen.has(key)) continue;
     if (host === dom || host.endsWith("." + dom)) {
-      if (u.pathname === "/" || (JUNK_PATH.test(u.pathname + u.search) && !(keepIntent && /(login|register)/i.test(u.pathname)))) continue;
+      if (u.pathname === "/" || JUNK_PATH.test(u.pathname + u.search)) continue;
       seen.add(key);
       pages.push({ url: u.toString(), text });
     } else if (/(^|\.)(youtube\.com|youtu\.be|facebook\.com|tiktok\.com|instagram\.com|x\.com|twitter\.com)$/.test(host)) {
@@ -870,7 +842,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
       social.push({ url: u.toString(), host, text });
     }
   }
-  const pref = (x) => keepIntent && /(login|register)/i.test(x.url) ? -1 : /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
+  const pref = (x) => /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
   pages.sort((a, b) => pref(a) - pref(b));
   return { pages, social };
 }
@@ -986,8 +958,7 @@ export async function fetchDomainSite(query, page = 1) {
     .find((t) => t.length > 2 && !/^(home|welcome|official website)$/i.test(t)) || brandSpaced(dom);
   // Brand name tokens (e.g. roshan, wickramaarachchi) for strict relevance of social/video results.
   const brandTerms = [...new Set([...tokenize(home.title).filter((t) => t.length > 3), ...(ent.person || [])])];
-  const intent = entityIntent(query);
-  const { pages: navPages, social: rawSocial } = extractSiteLinks(html, dom, !!intent);
+  const { pages: navPages, social: rawSocial } = extractSiteLinks(html, dom);
   const social = filterOfficialSocial(rawSocial, brand, dom, ent.person || []);
   const [sitemapPages, videos] = await Promise.all([
     fetchSitemapPages(dom),
@@ -1004,7 +975,6 @@ export async function fetchDomainSite(query, page = 1) {
     allPages.push({ title: `${t} | ${brand}`, url: pg.url,
       snippet: `${brand} (${dom}) — ${slugTitle(pg.url) || t}`, source: "official-page", date: "" });
   }
-  if (intent) allPages.sort((a, b) => (isIntentPage(b, query) ? 1 : 0) - (isIntentPage(a, query) ? 1 : 0));
   const perPage = 14;
   const pageItems = allPages.slice((page - 1) * perPage, page * perPage);
   const socialItems = page === 1 ? social.slice(0, 4).map((x) => ({
@@ -1700,21 +1670,11 @@ export function rankResults(items, query, brandTerms = []) {
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
-    if (it.source === "curated-lk") score += 60; // verified LK source for this intent // RESearch's own crawled index
+    if (it.source === "curated-lk") score += 135; // official first: thin-pool YouTube (+110) must not bury ceb.lk/dialog.lk // verified LK source for this intent // RESearch's own crawled index
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
     if (it.source === "official-social") score += 120;
     if (it.source === "youtube") score += 110;
-    // Navigational intent ("echem login"): matching official page beats
-    // the homepage (+500); generic social/videos sink below it.
-    const intent = entityIntent(query);
-    if (intent && panelEnt) {
-      if (isIntentPage(it, query)) {
-        score += 800;
-        if (intent.key === "login" && /student/i.test(it.url)) score += 60; // student login before instructor/cm
-      }
-      if (it.source === "official-social" || it.source === "youtube") score -= 250;
-    }
     // Sibling entities (other universities for "university of peradeniya")
     // are "People also search for", not top results for this entity.
     if (siblings.size && it.source !== "official-site") {
@@ -1771,13 +1731,11 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   let ranked = rankResults(pool, query, brandTerms);
   const rankEnt = entityOfQuery(query);
   if (rankEnt && !rankEnt.panel) {
-    const intentFirst = entityIntent(query) ? ranked.filter((x) => isIntentPage(x, query)) : [];
-    const rest = ranked.filter((x) => !intentFirst.includes(x));
-    const grp = (src) => rest.filter((x) => x.source === src);
+    const grp = (src) => ranked.filter((x) => x.source === src);
     const pages = grp("official-page");
-    ranked = [...intentFirst, ...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
+    ranked = [...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
       ...grp("youtube"), ...pages.slice(6),
-      ...rest.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
+      ...ranked.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
   }
   ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
   // Sitelinks: other pages from the top result's host, Google-style.
@@ -2068,7 +2026,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v21/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2091,7 +2049,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v30:lk:${query}`;
+  return `web_search:v31:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
