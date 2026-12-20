@@ -1403,12 +1403,42 @@ export function suggestLang(q) {
   if (/[\u0B80-\u0BFF]/.test(s)) return "ta"; // Tamil script
   return "en";
 }
+const SINGLISH_WORDS = new Set(["eka","eke","ekak","mata","ona","balanna","kohomada","ada","heta","meka","ewa","karanna","karanne","ganna","yanna","enna","kiyanna","hadanna","mokakda","kauda","koheda","kochchara","ganne","thiyana","thiyena","hoyanna","ahanna","liyanna","kiyawanna","sindu","katha","puwath","hondai","neda","nathnam","balanna","denna","wenne","wenna","thiyanawa","innawa","giya","awa","kiwwa","karala","balala","ahala"]);
+export function isSinglish(q) {
+  return String(q || "").toLowerCase().split(/[^a-z]+/).some((w) => SINGLISH_WORDS.has(w));
+}
+export function singlishCore(q) {
+  const drop = new Set(["balanna","eka","eke","ekak","mata","ona","kohomada","karanna","kiyanna"]);
+  return String(q || "").toLowerCase().trim().split(/\s+/).filter((w) => !drop.has(w)).join(" ");
+}
+export function singlishSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!query || !isSinglish(query)) return [];
+  if (["eka","eke","ekak"].includes(query))
+    return ["ada news eka","cricket score eka","a level results eka balanna","gold price eka sri lanka","colombo weather eka"];
+  const core = singlishCore(query), out = [];
+  const push = (s) => { s = String(s || "").trim(); if (s && s !== query && !out.includes(s)) out.push(s); };
+  if (/^ada\b/.test(query)) {
+    if (/news|puwath/.test(query)) { push(query + " sinhala"); push("ada derana sinhala news"); push("ada hiru sinhala news"); push(query + " sri lanka"); }
+    else { push("ada derana news"); push("ada hiru news"); push("ada sri lanka news"); push("ada cricket score"); push("ada gold price sri lanka"); }
+  }
+  if (/results|exam|a level|o level|a\/l|o\/l|scholarship/.test(query)) {
+    push(query + " online"); if (core) { push(core + " sri lanka"); push(core + " doenets.lk"); }
+  }
+  if (/cricket|score/.test(query)) { push(query + " live"); push("sri lanka cricket live score eka"); if (core) push(core + " sri lanka"); }
+  if (/sindu|song|lyrics/.test(query)) { push(query + " lyrics"); push(query + " sinhala"); push(query + " youtube"); }
+  if (query === "mata ona") { push("mata ona deyak"); push("mata ona deyak lyrics"); }
+  if (core && core !== query) push(core + " sri lanka");
+  if (!/kohomada/.test(query) && !/sri lanka|sinhala/.test(query)) { push(query + " sri lanka"); push(query + " sinhala"); }
+  return out.slice(0, 6);
+}
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
   const qLang = suggestLang(query);
+  const sing = isSinglish(query);
   const scores = new Map();
   (lists || []).forEach((list, li) => {
-    const weight = [3, 3, 2][li] ?? 1; // DDG-LK, Bing, Google
+    const weight = [4, 3, 3, 2][li] ?? 1; // Singlish curated, DDG-LK, Bing, Google
     (list || []).forEach((x, i) => {
       const t = String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
       if (!t || t === query || t.length > 80 || /^https?:\/\//.test(t)) return;
@@ -1417,6 +1447,7 @@ export function rankSuggestions(q, lists) {
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
       if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
+      if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       const prev = scores.get(t);
       scores.set(t, prev ? prev + s + 1.2 : s);                 // agreement across sources
     });
@@ -1468,7 +1499,15 @@ async function suggestFor(q) {
     jobs.push(grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q + " sri lanka")}&type=list&kl=lk-en`)
       .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
   }
-  const lists = await Promise.all(jobs);
+  if (isSinglish(q)) {
+    const core = singlishCore(q);
+    if (core && core !== q.toLowerCase()) {
+      const first = core.split(/\s+/)[0];
+      jobs.push(grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(core + " sri lanka")}&type=list&kl=lk-en`)
+        .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
+    }
+  }
+  const lists = [singlishSuggestions(q), ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
