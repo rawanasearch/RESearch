@@ -6,7 +6,7 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", na
 function fakeKV() {
   const m = new Map(); let writes = 0;
   m.set("crawl:stats", JSON.stringify({ pages: 0, runs: 0,
-    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString() }));
+    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString(), seedVersion: 2 }));
   return { m, get writes() { return writes; },
     async get(k, type) { const v = m.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; },
     async put(k, v) { writes++; m.set(k, v); } };
@@ -907,5 +907,28 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
   const st = await crawlStats({ DB: db, POSTS_KV: kv });
   assert.equal(st.budget.mode, "pause", "budget visible in stats");
   assert.ok(st.abilities.includes("d1-budget-governor"));
+});
+
+await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
+  const w = await import("./worker.js");
+  assert.equal(w.CRAWL_SEED_VERSION, 2);
+  for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
+    assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
+  assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
+  const st = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(st.seeds >= 100, "seed count grew: " + st.seeds);
+  assert.ok(st.abilities.includes("lk-institution-seeds-v2"));
+  assert.ok("seedVersion" in st, "seedVersion surfaced in stats");
+  const kv = fakeKV();
+  const old = JSON.parse(kv.m.get("crawl:stats")); old.seedVersion = 1;
+  kv.m.set("crawl:stats", JSON.stringify(old));
+  const env = { POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "4" };
+  await enqueueUrls(env, ["https://a.example/1", "https://b.example/2",
+    "https://c.example/3", "https://d.example/4"], 0, "submit");
+  globalThis.fetch = async () => new Response("no", { status: 404 });
+  await runCrawl(env);
+  const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
+  assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 2);
 });
 console.log(n + " passed");

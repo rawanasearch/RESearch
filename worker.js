@@ -2160,7 +2160,22 @@ const CRAWL_SEEDS = [
   "https://www.sltda.gov.lk/", "https://www.olympic.lk/", "https://www.riyasewana.com/",
   "https://www.patpat.lk/", "https://www.wow.lk/",
   "https://www.nlb.lk/", "https://www.dlb.lk/", "https://goldpricetoday.lk/",
+  // LK institutions added 2026-12-21 (crawl robot 2, HTTP-200 verified):
+  // finance, more universities, official services, Sinhala/Tamil news, daily life
+  "https://www.cse.lk/", "https://www.sec.gov.lk/", "https://www.hnb.lk/",
+  "https://www.sampath.lk/", "https://www.amanabank.lk/",
+  "https://www.vau.ac.lk/", "https://gwu.ac.lk/", "https://www.sliit.lk/",
+  "https://www.nsbm.ac.lk/",
+  "https://elections.gov.lk/", "https://www.rgd.gov.lk/", "https://www.trc.gov.lk/",
+  "https://www.ntc.gov.lk/", "https://www.slpa.lk/", "https://www.nmra.gov.lk/",
+  "https://www.divaina.lk/", "https://www.virakesari.lk/", "https://www.tamilmirror.lk/",
+  "https://xpress.jobs/", "https://pickme.lk/", "https://www.kapruka.com/",
+  "https://www.autolanka.com/", "https://www.hitad.lk/", "https://www.glomark.lk/",
 ];
+/* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
+   once on a version change instead of waiting for the daily lastSeed timer,
+   so a newly added Sri Lankan site enters the frontier on the next run. */
+export const CRAWL_SEED_VERSION = 2;
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2192,7 +2207,8 @@ export function isTeacherHost(host) {
    Wikipedia + BBC Sinhala/Tamil). Everything else is foreign and waits
    behind every LK page in the frontier. */
 export const LK_RELEVANT_HOSTS = ["srilanka.travel", "economynext.com", "abans.com",
-  "keellssuper.com", "srilankan.com", "riyasewana.com", "si.wikipedia.org", "ta.wikipedia.org"];
+  "keellssuper.com", "srilankan.com", "riyasewana.com", "si.wikipedia.org", "ta.wikipedia.org",
+  "kapruka.com", "autolanka.com", "xpress.jobs"];
 export function isLkRelevantUrl(urlOrHost) {
   let h = String(urlOrHost || "").toLowerCase(), path = "";
   try { if (h.includes("://")) { const u = new URL(h); h = u.hostname; path = u.pathname; } } catch {}
@@ -3446,10 +3462,11 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
-    lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
+    lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
+    seedVersion: stats.seedVersion || null };
   if (env.DB && !statsErrors.length) crawlStatsCache = { db: env.DB, at: Date.now(), value: out };
   if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(
     { at: Date.now(), ttl: statsErrors.length ? 600000 : 1800000, data: out })).catch(() => {});
@@ -3594,10 +3611,12 @@ export async function runCrawl(env, opts = {}) {
   const queueLoaded = queue.length;
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
-  if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 86400000) {
+  if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 86400000
+      || stats.seedVersion !== CRAWL_SEED_VERSION) {
     await enqueueUrls(env, CRAWL_SEEDS, 0, "seed");
     await enqueueUrls(env, LK_TEACHER_SEEDS, 0, "teacher");
     stats.lastSeed = new Date().toISOString();
+    stats.seedVersion = CRAWL_SEED_VERSION;
     queue = await loadQueue(env);
   }
   if (env.DB) { // recrawl stale pages EVERY run (was: only when queue empty,
