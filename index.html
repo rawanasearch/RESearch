@@ -492,15 +492,18 @@ td,th{overflow-wrap:anywhere}
 }
 </style>
 <style>
-/* ===== Mobile top row: profile icon + apps grid pinned to top-right corner (rs-profilecorner1) ===== */
+/* ===== Mobile top row: profile icon + apps grid pinned to top-right corner, icons 70% (rs-profilecorner2) ===== */
 @media(max-width:720px){
   .top{flex-wrap:nowrap;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;gap:6px}
   .top>.row{flex-wrap:nowrap;padding:0;min-width:0}
   .top>.row:first-child{flex:1 1 auto;overflow:hidden}
   .top>.row:last-child{flex:none;margin-left:auto;flex-wrap:nowrap}
   #wx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0!important;flex:0 1 auto}
-  #authB{order:0;margin-left:0;flex:none;min-height:44px}
-  #ab{width:48px;height:48px;min-width:48px;min-height:48px;flex:none}
+  #authB{order:0;margin-left:0;flex:none;min-height:34px}
+  #authB.auth-ava{width:31px;height:31px;min-width:31px;min-height:31px}
+  #authB .auth-init{font-size:12px}
+  #ab{width:34px;height:34px;min-width:34px;min-height:34px;flex:none}
+  #ab svg{width:15px;height:15px}
 }
 </style>
 <style>
