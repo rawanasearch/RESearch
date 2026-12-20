@@ -932,18 +932,23 @@ async function fetchOwnIndex(query, env) {
     if (!terms.length) return { items: [] };
     if (env.DB) { // D1 index (RESearchBot scale-up); tables may not exist before first crawl
       const { results } = await env.DB.prepare(
-        `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, p.kind, p.image, SUM(po.score) AS s
+        `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, p.kind, p.image, p.lang, p.published, p.authority, SUM(po.score) AS s
          FROM postings po JOIN pages p ON p.id = po.page_id
          WHERE po.term IN (${terms.map(() => "?").join(",")})
          GROUP BY p.id ORDER BY s DESC LIMIT 30`).bind(...terms).all();
+      const qLang = /[\u0D80-\u0DFF]/.test(query) ? "si" : /[\u0B80-\u0BFF]/.test(query) ? "ta" : "en";
+      const ownScore = (pg) => (pg.s || 0) + (/\.lk$/i.test(pg.host || "") ? 15 : 0)
+        + Math.min(20, (pg.authority || 0) * 6) // link-graph authority
+        + (pg.lang === qLang ? 6 : 0) // language match
+        + (pg.at && Date.now() - pg.at < 7 * 86400000 ? 5 : pg.at && Date.now() - pg.at < 30 * 86400000 ? 2 : 0); // freshness
       return { items: (results || [])
-        .sort((a, b) => ((b.s || 0) + (/\.lk$/i.test(b.host || "") ? 15 : 0)) - ((a.s || 0) + (/\.lk$/i.test(a.host || "") ? 15 : 0)))
+        .sort((a, b) => ownScore(b) - ownScore(a))
         .slice(0, 20)
         .filter((pg) => !siteM || pg.host.endsWith(siteM[1].toLowerCase()))
         .map((pg) => ({ title: pg.title, url: pg.url,
           snippet: (pg.kind && pg.kind !== "page" ? "[" + pg.kind.toUpperCase() + "] " : "") + (pg.desc || pg.snippet || ""),
           kind: pg.kind || "page", ...(pg.image ? { thumb: pg.image } : {}),
-          source: "research-index", date: pg.at ? new Date(pg.at).toISOString() : "" })) };
+          source: "research-index", date: pg.published || (pg.at ? new Date(pg.at).toISOString() : "") })) };
     }
     const kv = env.POSTS_KV || null;
     if (!kv) return { items: [] };

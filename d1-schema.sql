@@ -18,3 +18,7 @@ CREATE TABLE IF NOT EXISTS crawl_queue (
   url TEXT PRIMARY KEY, depth INTEGER, src TEXT, priority INTEGER, at INTEGER,
   tries INTEGER DEFAULT 0, next_at INTEGER DEFAULT 0
 );
+-- v159 abilities: lang/published/structured, link authority, change-rate
+-- recrawl (recrawl_h/next_crawl/changes), conditional GET validators.
+-- (Worker ensureD1 adds these lazily; listed here for explicit setup.)
+-- ALTER TABLE pages ADD COLUMN lang TEXT; ... authority REAL; etag TEXT; etc.

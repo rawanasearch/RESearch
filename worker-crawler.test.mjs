@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -266,6 +266,52 @@ await t("JS homepage with little text still indexed from title/nav", async () =>
   };
   const r = await crawlOne(env, { url: "https://tuition.lk/", depth: 0, src: "teacher" }, { deferIndex: true });
   assert.ok(r.doc, "homepage doc produced");
-  assert.ok(r.links.some((u) => u.endsWith("/physics")), "nav links discovered");
+  assert.ok(r.links.some((l) => l.url.endsWith("/physics")), "nav links discovered");
+});
+
+await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
+  const html = `<html lang="si"><head><link rel="canonical" href="https://news.lk/story-1">
+    <link rel="alternate" hreflang="ta" href="https://news.lk/ta/story-1">
+    <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+    <meta property="og:site_name" content="News LK">
+    <script type="application/ld+json">{"@type":"NewsArticle","headline":"Cricket win","datePublished":"2026-12-20","author":{"name":"Nimal"}}</script>
+    </head><body></body></html>`;
+  const st = extractStructured(html, "https://news.lk/story-1?utm=x");
+  assert.equal(st.canonical, "https://news.lk/story-1");
+  assert.deepEqual(st.feeds, ["https://news.lk/feed.xml"]);
+  assert.deepEqual(st.hreflangs, ["https://news.lk/ta/story-1"]);
+  assert.equal(st.published, "2026-12-20"); assert.equal(st.author, "Nimal");
+  assert.ok(st.text.includes("Cricket win"));
+  assert.equal(detectLang("ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය අද දිනයේදී"), "si");
+  assert.equal(detectLang("இலங்கை கிரிக்கெட் போட்டியில் வெற்றி பெற்றது இன்று"), "ta");
+  assert.equal(detectLang("Sri Lanka won the cricket match today in Colombo stadium"), "en");
+  const feed = parseFeed(`<rss><channel><item><link>https://a.lk/old</link><pubDate>Mon, 01 Dec 2025 00:00:00 GMT</pubDate></item>
+    <item><link>https://a.lk/new</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`);
+  assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
+  assert.ok(crawlPriority("https://a.lk/x", 1, "feed") > crawlPriority("https://a.lk/x", 1, "link"));
+});
+await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (u.endsWith("/feed.xml")) return new Response(`<rss><channel><item><link>https://news.lk/fresh-story</link></item></channel></rss>`, { status: 200 });
+    if (opts?.headers?.["If-None-Match"] === '"abc"') return new Response(null, { status: 304 });
+    return new Response(`<html lang="en"><head><title>Story</title>
+      <link rel="canonical" href="https://news.lk/story-canonical">
+      <link rel="alternate" type="application/rss+xml" href="/feed.xml"></head>
+      <body><article><h1>Story</h1><p>${"cricket match report from colombo stadium with wickets and runs ".repeat(4)}</p>
+      <a href="/other">Other news</a></article></body></html>`,
+      { status: 200, headers: { "content-type": "text/html", etag: '"abc"' } });
+  };
+  const r = await crawlOne(env, { url: "https://news.lk/", depth: 0, src: "seed" }, { deferIndex: true });
+  assert.equal(r.doc.url, "https://news.lk/story-canonical", "indexed under canonical");
+  assert.equal(r.doc.etag, '"abc"'); assert.equal(r.doc.lang, "en");
+  assert.ok(r.feedUrls.includes("https://news.lk/fresh-story"), "RSS fresh urls discovered");
+  assert.ok(r.outlinks.some((u) => u.endsWith("/other")), "outlinks for authority");
+  const r2 = await crawlOne(env, { url: "https://news.lk/story-canonical", depth: 1, src: "recrawl" },
+    { deferIndex: true, validators: { etag: '"abc"' } });
+  assert.equal(r2.notModified, true, "304 conditional GET");
 });
 console.log(n + " passed");

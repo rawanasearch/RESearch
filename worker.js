@@ -1533,7 +1533,7 @@ async function getRobots(env, origin) {
 }
 function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 export function crawlPriority(url, depth = 0, src = "link") {
-  let p = { submit: 100, seed: 90, teacher: 88, sitemap: 70, commoncrawl: 65, search: 60, recrawl: 55, read: 50, link: 40, file: 35 }[src] ?? 40;
+  let p = { submit: 100, seed: 90, teacher: 88, feed: 78, sitemap: 70, commoncrawl: 65, search: 60, recrawl: 55, read: 50, link: 40, file: 35 }[src] ?? 40;
   if (fileKind(url)) p -= 5; // pages first, documents right behind
   p -= (depth || 0) * 10;
   try {
@@ -1542,6 +1542,8 @@ export function crawlPriority(url, depth = 0, src = "link") {
     if (isLkHost(h)) p += 15; // Sri Lankan sites first
     if (/\.(gov|ac)\.lk$/i.test(h)) p += 8;
     if (isTeacherHost(h)) p += 12; // guruwarunge sites
+    if (/\/(news|latest|breaking|202\d)\//i.test(new URL(url).pathname)) p += 6; // fresh paths first
+    if (/tuition|past.?paper|classes|courses/i.test(url)) p += 5;
   } catch {}
   return p;
 }
@@ -1564,17 +1566,27 @@ export async function ensureD1(env) {
     "ALTER TABLE pages ADD COLUMN content_type TEXT",
     "ALTER TABLE crawl_queue ADD COLUMN tries INTEGER DEFAULT 0",
     "ALTER TABLE crawl_queue ADD COLUMN next_at INTEGER DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN lang TEXT", "ALTER TABLE pages ADD COLUMN published TEXT",
+    "ALTER TABLE pages ADD COLUMN structured INTEGER DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN inlinks INTEGER DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN authority REAL DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN changes INTEGER DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN recrawl_h INTEGER DEFAULT 168",
+    "ALTER TABLE pages ADD COLUMN next_crawl INTEGER DEFAULT 0",
+    "ALTER TABLE pages ADD COLUMN etag TEXT", "ALTER TABLE pages ADD COLUMN lastmod TEXT",
   ]) { try { await env.DB.prepare(s).run(); } catch {} }
   d1Ready.add(env.DB);
   return true;
 }
-function pageRecord(env, { url, title, description, text, kind = "page", image = "", contentType = "" }) {
+function pageRecord(env, { url, title, description, text, kind = "page", image = "", contentType = "", lang = "", published = "", structured = 0, etag = "", lastmod = "" }) {
   const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "30", 10) || 30) : 10;
   const terms = termWeights(title, description, text, limit);
   return { id: pageId(url), url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
     snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
     at: new Date().toISOString(), hash: contentHash(title + "|" + text), terms,
-    kind, image: image || null, contentType: contentType || null };
+    kind, image: image || null, contentType: contentType || null,
+    lang: lang || detectLang(title + " " + text), published: published || null,
+    structured: structured ? 1 : 0, etag: etag || null, lastmod: lastmod || null };
 }
 /* Batch-index many pages at once: the write-cost win. Returns per-doc results. */
 export async function indexPages(env, docs) {
@@ -1586,23 +1598,30 @@ export async function indexPages(env, docs) {
     const existing = new Map();
     if (ids.length) {
       const { results } = await env.DB.prepare(
-        `SELECT id, hash FROM pages WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
-      for (const r of results || []) existing.set(r.id, r.hash);
+        `SELECT id, hash, recrawl_h, changes FROM pages WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+      for (const r of results || []) existing.set(r.id, r);
     }
     const stmts = [], out = [];
+    const nowMs = Date.now();
     for (const r of recs) {
-      if (existing.get(r.id) === r.hash) {
-        // Touch recrawled pages so the stalest-first recrawl queue moves on
-        // (metadata docs skip the write to protect the D1 write budget).
-        if (r.kind === "page") stmts.push(env.DB.prepare("UPDATE pages SET at = ? WHERE id = ?").bind(Date.parse(r.at), r.id));
+      const ex = existing.get(r.id);
+      const newsy = /news|adaderana|hiru|derana|mirror|times/i.test(r.host);
+      if (ex && ex.hash === r.hash) {
+        // Unchanged: back off (interval x2, cap 30d; news cap 2d) so crawl
+        // budget goes to pages that actually change — Google-style.
+        if (r.kind === "page") { const h = Math.min(newsy ? 48 : 720, Math.max(24, (ex.recrawl_h || 168) * 2));
+          stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
+            .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
       }
-      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type")
-        .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType));
+      // Changed/new: halve interval (floor 6h news, 24h others).
+      const h = ex ? Math.max(newsy ? 6 : 24, Math.floor((ex.recrawl_h || 168) / 2)) : (newsy ? 12 : 168);
+      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=excluded.etag,lastmod=excluded.lastmod")
+        .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType, r.lang, r.published, r.structured, ex ? 1 : 0, h, nowMs + h * 3600000, r.etag, r.lastmod));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
       for (const [term, score] of r.terms)
         stmts.push(env.DB.prepare("INSERT OR REPLACE INTO postings (term,page_id,score) VALUES (?,?,?)").bind(term, r.id, score));
-      out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !existing.has(r.id), kind: r.kind });
+      out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !ex, kind: r.kind });
     }
     if (stmts.length) await env.DB.batch(stmts);
     return out;
@@ -1650,10 +1669,13 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   const items = [];
   const seen = new Set();
   for (const raw of urls) {
-    const url = crawlableUrl(raw);
+    const anchor = typeof raw === "object" && raw ? String(raw.anchor || "") : "";
+    const url = crawlableUrl(typeof raw === "object" && raw ? raw.url : raw);
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    items.push({ url, depth, src, pri: crawlPriority(url, depth, src), at: Date.now() });
+    let pri = crawlPriority(url, depth, src);
+    if (/tuition|past paper|classes|news|latest|results|exam/i.test(anchor)) pri += 6; // anchor text signal
+    items.push({ url, depth, src, pri, at: Date.now() });
   }
   if (!items.length) return 0;
   if (env.DB) {
@@ -1792,6 +1814,68 @@ export function selectBatch(queue, perRun) {
   }
   return batch;
 }
+
+/* Structured data Google reads: JSON-LD, canonical, hreflang, RSS feeds,
+   OpenGraph article dates, html lang. Pure parse, no extra fetches. */
+export function detectLang(text, htmlLang = "") {
+  const t = String(text || "");
+  const si = (t.match(/[\u0D80-\u0DFF]/g) || []).length;
+  const ta = (t.match(/[\u0B80-\u0BFF]/g) || []).length;
+  const en = (t.match(/[A-Za-z]/g) || []).length;
+  if (si > 20 && si >= ta) return "si";
+  if (ta > 20) return "ta";
+  const hl = String(htmlLang || "").toLowerCase().slice(0, 2);
+  if (["si", "ta"].includes(hl) && en < 200) return hl;
+  return en > 20 ? "en" : (hl || "en");
+}
+export function extractStructured(html, baseUrl) {
+  const doc = String(html || "").slice(0, 1500000);
+  const abs = (h) => { try { return new URL(decodeEnt(h || ""), baseUrl).toString(); } catch { return ""; } };
+  const linkRel = (rel) => { const m = doc.match(new RegExp(`<link[^>]+rel=["'][^"']*${rel}[^"']*["'][^>]*>`, "i"));
+    return m ? abs((m[0].match(/href=["']([^"']+)["']/i) || [])[1]) : ""; };
+  const canonical = linkRel("canonical");
+  const alternates = [...doc.matchAll(/<link[^>]+rel=["'][^"']*alternate[^"']*["'][^>]*>/gi)].map((m) => ({
+    hreflang: ((m[0].match(/hreflang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase(),
+    type: ((m[0].match(/type=["']([^"']+)["']/i) || [])[1] || "").toLowerCase(),
+    href: abs((m[0].match(/href=["']([^"']+)["']/i) || [])[1]) })).filter((a) => a.href);
+  const feeds = alternates.filter((a) => /rss|atom/.test(a.type)).map((a) => a.href);
+  const hreflangs = alternates.filter((a) => a.hreflang && a.hreflang !== "x-default").map((a) => a.href);
+  const htmlLang = ((doc.match(/<html[^>]+lang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
+  const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))
+    || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
+  let ld = {};
+  for (const m of doc.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { let j = JSON.parse(m[1].trim()); if (Array.isArray(j)) j = j[0];
+      if (j && j["@graph"]) j = j["@graph"].find((g) => /Article|News|Product|Course|Organization|WebPage/i.test(g["@type"] || "")) || j["@graph"][0];
+      if (j && (j.headline || j.name)) { ld = j; break; } } catch {}
+  }
+  const author = typeof ld.author === "string" ? ld.author : (ld.author?.name || (Array.isArray(ld.author) ? ld.author[0]?.name : "") || "");
+  const published = ld.datePublished || meta("article:published_time") || meta("date") || "";
+  const parts = [ld.headline, ld.name, ld.description, author, ld["@type"], meta("og:site_name"), meta("keywords")]
+    .filter((x) => typeof x === "string" && x.length > 2);
+  return { canonical, feeds, hreflangs, htmlLang, published: String(published).slice(0, 40),
+    type: String(ld["@type"] || meta("og:type") || ""), author: String(author || "").slice(0, 80),
+    structured: parts.length > 0, text: parts.join(" ").slice(0, 1000) };
+}
+export function parseFeed(xml, cap = 30) {
+  const out = [];
+  for (const m of String(xml || "").matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi)) {
+    const b = m[1];
+    const link = (b.match(/<link[^>]*href=["']([^"']+)["']/i) || b.match(/<link>\s*([^<\s]+)\s*<\/link>/i) || [])[1];
+    if (!link) continue;
+    const date = (b.match(/<(?:pubDate|published|updated)>([^<]+)</i) || [])[1] || "";
+    out.push({ url: decodeEnt(link.trim()), at: Date.parse(date) || 0 });
+  }
+  const seen = new Set();
+  return out.filter((e) => !seen.has(e.url) && seen.add(e.url)).sort((a, b) => b.at - a.at).slice(0, cap);
+}
+async function discoverFeed(feedUrls) {
+  for (const f of (feedUrls || []).slice(0, 2)) {
+    try { const r = await fetchT(f, { headers: { "User-Agent": BOT_UA } }, 5000);
+      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000)); if (items.length) return items.map((i) => i.url); } } catch {}
+  }
+  return [];
+}
 function metaDocsFor(data, pageUrl, pageTitle) {
   // File + image metadata from the page itself: searchable in D1 without
   // downloading the files. Files are also queued for a HEAD verification.
@@ -1844,7 +1928,11 @@ export async function crawlOne(env, item, opts = {}) {
     return { url: doc.url, ...res, queued: 0, delay: robots.delay };
   }
   for (let hop = 0; hop <= 3; hop++) {
-    const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml" } }, 8000);
+    const cond = {};
+    if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
+    if (hop === 0 && opts.validators?.lastmod) cond["If-Modified-Since"] = opts.validators.lastmod;
+    const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml", ...cond } }, 8000);
+    if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if ([301, 302, 303, 307, 308].includes(r.status)) {
       const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
       const next = crawlableUrl(new URL(loc, u).toString());
@@ -1868,31 +1956,47 @@ export async function crawlOne(env, item, opts = {}) {
     const html = (await r.text()).slice(0, 1500000);
     if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html)) return { url: item.url, skipped: "noindex" };
     const data = extractReadable(html, u.toString());
+    const st = extractStructured(html, u.toString());
+    let docUrl = u.toString(); // canonical dedupe: index under canonical URL
+    if (st.canonical && st.canonical !== docUrl) { const c = crawlableUrl(st.canonical);
+      if (c && (new URL(c).hostname === u.hostname || isLkHost(new URL(c).hostname))) docUrl = c; }
     let text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
     // JS-heavy homepages: index title/description/nav text instead of
     // dropping the site entirely (many LK homepages are like this).
     if (text.length < 80)
       text = [data.title, data.description, ...(data.links || []).map((l) => l.text)].join(" ").slice(0, 2000);
     const links = (item.depth || 0) < 3
-      ? data.links.map((l) => l.url).filter((l) => { try { const h = new URL(l).hostname;
+      ? [...data.links, ...st.hreflangs.map((href) => ({ url: href, text: "" }))]
+        .filter((l) => { try { const h = new URL(l.url).hostname;
           return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } })
-        .sort((a, b) => crawlPriority(b, 1, "link") - crawlPriority(a, 1, "link")).slice(0, 15)
+        .sort((a, b) => crawlPriority(b.url, 1, "link") - crawlPriority(a.url, 1, "link")).slice(0, 15)
+        .map((l) => ({ url: l.url, anchor: l.text || "" }))
       : [];
+    const outlinks = data.links.map((l) => l.url); // link-graph authority input
     const isHome = u.pathname === "/" || u.pathname === "";
     const wantSitemap = (isHome || (item.depth || 0) === 0) && !fileKind(u.toString())
       && (!opts.sitemapBudget || opts.sitemapBudget.left > 0);
     if (wantSitemap && opts.sitemapBudget) opts.sitemapBudget.left--;
     const sitemapUrls = wantSitemap ? await discoverSitemap(env, u.origin, robots) : [];
+    let feedUrls = [];
+    if (isHome && st.feeds.length && (!opts.feedBudget || opts.feedBudget.left > 0)) {
+      if (opts.feedBudget) opts.feedBudget.left--;
+      feedUrls = await discoverFeed(st.feeds); // RSS/Atom: freshest posts first
+    }
     const { docs: metaDocs, fileUrls } = metaDocsFor(data, u.toString(), data.title);
+    if (st.text) text = (st.text + " " + text).slice(0, 20000); // JSON-LD/OG terms indexed
     if (text.length < 40)
-      return { url: item.url, skipped: "too little text", links, sitemapUrls, metaDocs, fileUrls, depth: item.depth || 0 };
-    const doc = { url: u.toString(), title: data.title, description: data.description, text,
-      kind: "page", image: data.image || "", contentType: "text/html" };
-    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, metaDocs, fileUrls, delay: robots.delay, depth: item.depth || 0 };
+      return { url: item.url, skipped: "too little text", links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, depth: item.depth || 0 };
+    const doc = { url: docUrl, title: data.title, description: data.description, text,
+      kind: "page", image: data.image || "", contentType: "text/html",
+      lang: detectLang(text, st.htmlLang), published: st.published, structured: st.structured ? 1 : 0,
+      etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "" };
+    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, delay: robots.delay, depth: item.depth || 0 };
     const res = await indexPage(env, doc);
     if (metaDocs.length) await indexPages(env, metaDocs).catch(() => {});
     let queued = await enqueueUrls(env, links, (item.depth || 0) + 1, "link");
     queued += await enqueueUrls(env, sitemapUrls, 1, "sitemap");
+    queued += await enqueueUrls(env, feedUrls, 1, "feed");
     queued += await enqueueUrls(env, fileUrls, (item.depth || 0) + 1, "file");
     return { url: doc.url, ...res, queued, delay: robots.delay };
   }
@@ -1921,6 +2025,11 @@ export async function crawlStats(env) {
         else if (r.kind && r.kind !== "page") filePages += r.n;
       }
       domains = (await env.DB.prepare("SELECT COUNT(DISTINCT host) AS n FROM pages").first().catch(() => null))?.n ?? null;
+      var langRows = (await env.DB.prepare("SELECT lang, COUNT(*) AS n FROM pages GROUP BY lang").all().catch(() => ({ results: [] }))).results || [];
+      var structuredPages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE structured=1").first().catch(() => null))?.n ?? null;
+      var dueRecrawl = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ?").bind(Date.now()).first().catch(() => null))?.n ?? null;
+      var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
+        .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
       stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
         .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
       pages = p?.n || 0; queueSize = q?.n || 0;
@@ -1937,6 +2046,11 @@ export async function crawlStats(env) {
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
     filePages, imagePages, domains, stalePages,
+    languages: Object.fromEntries((typeof langRows !== "undefined" ? langRows : []).map((r) => [r.lang || "?", r.n])),
+    structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
+    dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
+    topHosts: typeof topHosts !== "undefined" ? topHosts : [],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -1961,8 +2075,8 @@ export async function runCrawl(env, opts = {}) {
     try {
       await ensureD1(env);
       const { results } = await env.DB.prepare(
-        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND at < ? ORDER BY at ASC LIMIT 5")
-        .bind(Date.now() - 86400000).all();
+        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND (COALESCE(next_crawl,0) <= ? OR at < ?) ORDER BY COALESCE(next_crawl,0) ASC, at ASC LIMIT 5")
+        .bind(Date.now(), Date.now() - 86400000).all();
       if (results?.length) { await enqueueUrls(env, results.map((r) => r.url), 1, "recrawl"); queue = await loadQueue(env); }
       if (queue.length > 6000) // prune lowest-priority tail, keep queue bounded
         await env.DB.prepare(`DELETE FROM crawl_queue WHERE url IN
@@ -1981,6 +2095,14 @@ export async function runCrawl(env, opts = {}) {
   const results = new Array(batch.length);
   const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map();
   const sitemapBudget = { left: 3 }; // protect the 50-subrequest free limit
+  const feedBudget = { left: 2 };
+  const validators = new Map(); // conditional GET: 304 = no download, no reindex
+  if (env.DB && batch.length) { try { await ensureD1(env);
+    const { results } = await env.DB.prepare(
+      `SELECT url, etag, lastmod FROM pages WHERE url IN (${batch.map(() => "?").join(",")}) AND (etag IS NOT NULL OR lastmod IS NOT NULL)`)
+      .bind(...batch.map((b) => b.url)).all();
+    for (const r of results || []) validators.set(r.url, { etag: r.etag, lastmod: r.lastmod });
+  } catch {} }
   let next = 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function worker() {
@@ -1992,7 +2114,7 @@ export async function runCrawl(env, opts = {}) {
         const delay = Math.min(5, hostDelay.get(host) || 0);
         const since = Date.now() - (hostLast.get(host) || 0);
         if (delay && since < delay * 1000) await sleep(delay * 1000 - since);
-        results[i] = await crawlOne(env, item, { deferIndex: true, sitemapBudget });
+        results[i] = await crawlOne(env, item, { deferIndex: true, sitemapBudget, feedBudget, validators: validators.get(item.url) });
         if (results[i].delay) hostDelay.set(host, results[i].delay);
       } catch (e) { results[i] = { url: item.url, skipped: "error " + (e?.name || ""), retry: true }; }
       hostLast.set(host, Date.now());
@@ -2009,6 +2131,23 @@ export async function runCrawl(env, opts = {}) {
     .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 40);
   const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
   const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
+  // Link-graph authority (PageRank-lite): inlinks from this run's pages,
+  // authority = log1p(inlinks); cross-host links count double.
+  if (env.DB) { try {
+    const inCount = new Map();
+    for (const r of results) { let srcHost = ""; try { srcHost = new URL(r.url).hostname; } catch {}
+      for (const l of new Set(r.outlinks || [])) { const c = crawlableUrl(l); if (!c || c === r.url) continue;
+        let wgt = 1; try { if (new URL(c).hostname !== srcHost) wgt = 2; } catch {}
+        inCount.set(c, Math.min(10, (inCount.get(c) || 0) + wgt)); } }
+    const top = [...inCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
+    if (top.length) await env.DB.batch(top.map(([u, n]) =>
+      env.DB.prepare("UPDATE pages SET inlinks = COALESCE(inlinks,0) + ?, authority = LN(1 + COALESCE(inlinks,0) + ?) WHERE url = ?").bind(n, n, u)));
+    // 304 not-modified: touch + back off like unchanged.
+    const nm = results.filter((r) => r.notModified).map((r) => r.url);
+    if (nm.length) await env.DB.batch(nm.map((u) =>
+      env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = MIN(720, MAX(24, COALESCE(recrawl_h,168)*2)), next_crawl = ? + MIN(720, MAX(24, COALESCE(recrawl_h,168)*2))*3600000 WHERE url = ?")
+        .bind(Date.now(), Date.now(), u)));
+  } catch {} }
   // Transient failures retry with backoff (max 3 tries); permanent skips drop.
   const retryItems = batch.filter((b, i) => results[i]?.retry && (b.tries || 0) < 3);
   const retryUrls = new Set(retryItems.map((b) => b.url));
@@ -2029,6 +2168,7 @@ export async function runCrawl(env, opts = {}) {
   for (const r of results) {
     if (r.links?.length) queued += await enqueueUrls(env, r.links, (r.depth || 0) + 1, "link");
     if (r.sitemapUrls?.length) queued += await enqueueUrls(env, r.sitemapUrls, 1, "sitemap");
+    if (r.feedUrls?.length) queued += await enqueueUrls(env, r.feedUrls, 1, "feed");
     if (r.fileUrls?.length) queued += await enqueueUrls(env, r.fileUrls, (r.depth || 0) + 1, "file");
   }
   const ok = results.filter((r) => r.indexed);
