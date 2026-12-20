@@ -9160,7 +9160,7 @@ function rsBankAdd(b,pts,label){b.points+=pts;b.total+=pts;b.history.unshift({at
 let rsBankFollowers=null;
 async function rsBankFetchFollowers(){
   try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};const owner=u.id||u.uid||u.username||"";const base=(typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");
-  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;return;}
+  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;/*RS_BANK_FIX2*/if(document.getElementById("bankFollowers"))rsBankRender();return;}
   const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
   if(r.ok){const d=await r.json();rsBankFollowers=+d.count||0;}else if(rsBankFollowers===null)rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();
   }catch(e){if(rsBankFollowers===null)rsBankFollowers=0;}
@@ -9651,7 +9651,7 @@ body.javes-open #javesFab{display:none}
 #javesPanel iframe{flex:1;border:0;width:100%;background:#131314}
 #javesDrag{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:ew-resize;touch-action:none}
 @media(min-width:769px){body.javes-open{padding-right:var(--javes-w,400px)}}
-@media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{right:12px;bottom:calc(72px + env(safe-area-inset-bottom,0px));padding:10px 15px;font-size:13px}body.kb-open #javesFab{display:none}}
+@media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{bottom:76px}}
 </style>
 <button id="javesFab" type="button" aria-label="STARK side panel open karanna">⚡ Ask STARK</button>
 <aside id="javesPanel" aria-label="STARK AI side panel" aria-hidden="true">
