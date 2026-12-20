@@ -3478,6 +3478,14 @@ export function cleanRobotCommand(robot, command){
   if(/(password|secret|token|api[_ -]?key)\s*[:=]/i.test(c)) return null;
   return {robot:r, command:c};
 }
+/* javesdev5: pending robot command ekak id/prefix eken cancel karanna */
+export function cancelRobotCommand(list, id){
+  const key=String(id||"").trim().toLowerCase();
+  if(key.length<4||!Array.isArray(list)) return {list:Array.isArray(list)?list:[],removed:null};
+  const idx=list.findIndex(x=>String((x&&x.id)||"").toLowerCase()===key||String((x&&x.id)||"").toLowerCase().startsWith(key));
+  if(idx<0) return {list,removed:null};
+  return {list:list.filter((_,i)=>i!==idx),removed:list[idx]};
+}
 async function loadRobotCommands(env){
   if(!env.POSTS_KV) return [];
   const v=await env.POSTS_KV.get("javes:commands","json").catch(()=>null);
@@ -3932,6 +3940,19 @@ export default {
     if (reqUrl.pathname === "/robots/commands" && request.method === "GET") {
       return new Response(JSON.stringify({ ok:true, commands:(await loadRobotCommands(env)).slice(0,50) }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
+    }
+    if (reqUrl.pathname === "/robots/command/cancel" && request.method === "POST") {
+      /* javesdev5: JAVES "command N cancel" — pending list eken ain karanawa */
+      const body = await request.json().catch(() => ({}));
+      if (String(body.id||"").trim().length < 4) return new Response(JSON.stringify({ ok:false, error: "Command id eka hari na." }),
+        { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const cur = await loadRobotCommands(env);
+      const out = cancelRobotCommand(cur, body.id);
+      if (!out.removed) return new Response(JSON.stringify({ ok:false, error: "E command eka pending list eke na.", remaining: cur.length }),
+        { status: 404, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      await saveRobotCommands(env, out.list);
+      return new Response(JSON.stringify({ ok:true, cancelled: out.removed, remaining: out.list.length }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (reqUrl.pathname === "/robots/command" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
