@@ -883,3 +883,27 @@ t("javes robots list+command clean",()=>{
   assert.equal(cleanRobotCommand("crawl","token=abc123456"),null);
 });
 console.log("robots "+n+" passed");
+// Entity robot run 6: PASF peers, gibberish shop deferral, Google-order blocks
+const { isGibberishShop } = await import("./searchEntireWeb.js");
+t("entity6 people also search for peers",()=>{
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("daraz")).some(x=>/ikman/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("sri lanka cricket")).length>=3);
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("ikman")).some(x=>/daraz/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("university of colombo")).some(x=>/Peradeniya/.test(x)));
+  assert.ok(isSiblingResult(entityOfQuery("daraz"),"https://ikman.lk/"));
+  assert.ok(!isSiblingResult(entityOfQuery("daraz"),"https://daraz.lk/shop/british-cosmetics"));
+});
+t("entity6 gibberish shop deferral",()=>{
+  assert.ok(isGibberishShop("https://daraz.lk/shop/pqnokyo2"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/ln1mvc9w"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/qtpjrwuq"));
+  assert.ok(!isGibberishShop("https://daraz.lk/shop/british-cosmetics"));
+  assert.ok(!isGibberishShop("https://daraz.lk/"));
+  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"official-page"});
+  const ranked=[mk("https://daraz.lk/",0),mk("https://daraz.lk/shop/pqnokyo2",1),
+    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/pqnokyo2/.test(x.url)));
+  assert.equal(out.length,ranked.length);
+});
+console.log("entity6 "+n+" passed");

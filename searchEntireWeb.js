@@ -187,7 +187,7 @@ export const TEACHER_ENTITIES = [
    "sri lanka cricket" to only srilankacricket.lk pages, so panel entities
    skip the strict teacher/domain relevance gate. */
 export const NAME_ENTITIES = [
-  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"] },
+  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"], peers: ["Sri Lanka national cricket team", "ICC", "Lanka Premier League", "Bangladesh Cricket Board", "Pakistan Cricket Board"] },
   { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"] },
   { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
   { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
@@ -199,13 +199,13 @@ export const NAME_ENTITIES = [
   { dom: "ugc.ac.lk", name: "University Grants Commission", type: "Government · Sri Lanka", aliases: ["university grants commission"] },
   { dom: "doenets.lk", name: "Department of Examinations", type: "Government · Sri Lanka", aliases: ["department of examinations", "examinations department sri lanka", "doenets"] },
   { dom: "police.lk", name: "Sri Lanka Police", type: "Government · Sri Lanka", aliases: ["sri lanka police"] },
-  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"] },
-  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"] },
+  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"], peers: ["ikman", "Kapruka", "Keells Super", "AliExpress", "Amazon"] },
+  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"], peers: ["Daraz", "Kapruka", "Keells Super"] },
   { dom: "adaderana.lk", name: "Ada Derana", type: "News · Sri Lanka", aliases: ["ada derana"] },
   { dom: "hirunews.lk", name: "Hiru News", type: "News · Sri Lanka", aliases: ["hiru news"] },
-  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"] },
-  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
-  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
+  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"], peers: ["Daraz", "ikman", "Cargills Food City", "Arpico Supercentre"] },
+  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"], peers: ["Notes.lk", "Department of Examinations"] },
+  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"], peers: ["Past Paper LK", "Department of Examinations"] },
 ];
 
 /* Google knowledge panels end with "People also search for": related
@@ -222,8 +222,12 @@ export function peopleAlsoSearchFor(ent) {
   if (ent.name || ent.panel) {
     const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
     if (!me) return [];
-    return NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type)
-      .map((e) => e.name).slice(0, 6);
+    // Unique-type entities (Daraz, Sri Lanka Cricket) have no same-type
+    // sibling, so their panel ended without "People also search for"
+    // (live 2026-12-20: daraz/SLC peopleAlsoSearchFor []). Curated peers
+    // first, then same-type siblings, deduped.
+    const sameType = NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.name);
+    return [...new Set([...(me.peers || []), ...sameType])].slice(0, 6);
   }
   const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
   return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
@@ -243,10 +247,23 @@ export function isSiblingResult(ent, url, title = "") {
   if (base.length >= 4 && h.split(".")[0] === base) return true;
   return false;
 }
+/* Marketplace seller shops with gibberish slugs (daraz.lk/shop/pqnokyo2,
+   ln1mvc9w, qtpjrwuq — live in daraz top 10) are not what a brand query
+   means; Google shows the official site, categories and social channels.
+   Real shop names (british-cosmetics) stay. Deferred, never dropped. */
+export function isGibberishShop(url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  const m = u.pathname.match(/^\/shop\/([a-z0-9]+)\/?$/i);
+  if (!m) return false;
+  const slug = m[1].toLowerCase();
+  if (slug.length < 5) return false;
+  const vowels = (slug.match(/[aeiou]/g) || []).length;
+  return vowels / slug.length <= 0.15 || (/\d/.test(slug) && vowels / slug.length <= 0.25);
+}
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
   if (!ent?.panel || ranked.length <= 10) return ranked;
-  const isSib = (x) => x.source !== "official-site" && isSiblingResult(ent, x.url);
+  const isSib = (x) => x.source !== "official-site" && (isSiblingResult(ent, x.url) || isGibberishShop(x.url));
   const keep = ranked.filter((x) => !isSib(x));
   if (keep.length < 10) return ranked;
   return [...keep, ...ranked.filter(isSib)];
@@ -255,7 +272,8 @@ export function siblingEntityHosts(ent) {
   if (!ent?.dom) return new Set();
   const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
   if (!me) return new Set();
-  return new Set(NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom));
+  const peerDoms = NAME_ENTITIES.filter((e) => e.dom !== me.dom && (me.peers || []).includes(e.name)).map((e) => e.dom);
+  return new Set([...NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom), ...peerDoms]);
 }
 /* Official-site footers also link sponsors/partners (live: Sri Lanka
    Cricket's panel showed a sponsor energy-drink Facebook page as its own).
@@ -1860,14 +1878,25 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   const pool = relevant; // relevant only — an honest short page beats unrelated junk
   let ranked = rankResults(pool, query, brandTerms);
   const rankEnt = entityOfQuery(query);
-  if (rankEnt && !rankEnt.panel) {
-    const intentFirst = entityIntent(query) ? ranked.filter((x) => isIntentPage(x, query)) : [];
+  if (rankEnt) {
+    // Google entity order: official site, its pages (sitelinks), YouTube
+    // channel/videos, then Facebook/Instagram/social, then the rest.
+    // Panel entities (university of colombo, sri lanka cricket, daraz)
+    // skipped this, so social rows interleaved above official pages.
+    // Intent queries ("echem login") keep score order after the intent
+    // page: social/videos already sink there.
+    const intent = entityIntent(query);
+    const intentFirst = intent ? ranked.filter((x) => isIntentPage(x, query)) : [];
     const rest = ranked.filter((x) => !intentFirst.includes(x));
-    const grp = (src) => rest.filter((x) => x.source === src);
-    const pages = grp("official-page");
-    ranked = [...intentFirst, ...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
-      ...grp("youtube"), ...pages.slice(6),
-      ...rest.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
+    if (intent && rankEnt.panel) {
+      ranked = [...intentFirst, ...rest];
+    } else {
+      const grp = (src) => rest.filter((x) => x.source === src);
+      const pages = grp("official-page");
+      ranked = [...intentFirst, ...grp("official-site"), ...pages.slice(0, 6),
+        ...grp("youtube"), ...grp("official-social"), ...pages.slice(6),
+        ...rest.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
+    }
   }
   ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
   // Sitelinks: other pages from the top result's host, Google-style.
@@ -2158,7 +2187,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v22/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v23/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
