@@ -1106,6 +1106,11 @@ export async function fetchNews(query) {
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
     const isLkFeed = LK_NEWS_FEEDS.some(([n]) => n === x.source);
     if (terms.length && !terms.some((t) => termMatches(hay, t)) && !(isLkFeed && !terms.length)) continue;
+    // "colombo weather" filled with unrelated LK headlines matching only in
+    // the snippet. Multi-term topics: a term in the headline, or all terms.
+    if (terms.length >= 2 && queryIntent(q) !== "news"
+        && !terms.some((t) => termMatches(x.title.toLowerCase(), t))
+        && !terms.every((t) => termMatches(hay, t))) continue;
     const intent = queryIntent(q);
     if (intent && intent !== "news" && intent !== "sport") {
       if (!isLkFeed && !/\.lk\//.test(x.url)) continue; // foreign exam/shopping news is junk here
@@ -1220,6 +1225,9 @@ export async function fetchImages(query) {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
         && !/(abstract|background|vector|stock|clipart)/i.test(query)) return false;
+    if (/^(logo|home|image|img|banner|untitled)$/i.test((x.title || "").trim())) return false;
+    if (/(colou?r palette|hex code|shades of|colou?r codes)/i.test(x.title || "")
+        && !/(colou?r|palette|hex)/i.test(query)) return false;
     if (intent === "exam") return /paper|exam|past/i.test(x.title || "") || x.source === "page-image" || x.source === "official-image";
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
