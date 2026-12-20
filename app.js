@@ -1686,17 +1686,33 @@ async function currencyAnswer(c){
   }catch(e){return null;}
 }
 async function knowledgePanel(q){
+  if(qaNavigational(q))return null;
   try{
     const ws=await fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=en&limit=1&format=json&origin=*`).then(r=>r.json());
-    const top=(ws.search||[])[0];if(!top)return null;
+    const top=(ws.search||[])[0];if(!top||!qaTopicRelevant(q,top.label||""))return null;
     const sum=await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent((top.label||q).replace(/ /g,"_"))}`).then(r=>r.ok?r.json():null).catch(()=>null);
     return {title:top.label||q,desc:top.description||"",extract:(sum&&sum.extract)||"",thumb:(sum&&sum.thumbnail&&sum.thumbnail.source)||"",url:(sum&&sum.content_urls&&sum.content_urls.desktop.page)||("https://www.wikidata.org/wiki/"+top.id)};
   }catch(e){return null;}
 }
+/* Suggested-questions / knowledge-panel gate: Wikipedia opensearch reads
+   "echem login" as Echelon (intercept system/interferometer junk live
+   2026-12-20). Navigational/entity queries get none, and every topic must
+   share a real word with the query. */
+function qaNavigational(q){
+  return /\b(login|log in|sign in|signin|register|contact|official|website|youtube|facebook|instagram|tiktok)\b/i.test(q)
+    || /^[a-z0-9-]+\.[a-z]{2,}(\.|\s|$)/i.test(q.trim())
+    || /\b(echem|rwphysics|daraz|ikman|doenets)\b/i.test(q);
+}
+function qaTopicRelevant(q,topic){
+  const words=(q||"").toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2);
+  const t=" "+(topic||"").toLowerCase().replace(/[^a-z0-9]+/g," ")+" ";
+  return words.some(w=>t.includes(" "+w+" ")||t.includes(" "+w+"s "));
+}
 async function suggestedQuestions(q){
+  if(qaNavigational(q))return [];
   try{
     const d=await fetch(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=4&namespace=0&format=json&origin=*`).then(r=>r.json());
-    return (d&&d[1]||[]).slice(0,4).map(t=>({question:`What is ${t}?`,topic:t}));
+    return (d&&d[1]||[]).filter(t=>qaTopicRelevant(q,t)).slice(0,4).map(t=>({question:`What is ${t}?`,topic:t}));
   }catch(e){return [];}
 }
 async function renderQuickAnswers(q, box){
