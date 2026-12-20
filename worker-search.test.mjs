@@ -633,3 +633,35 @@ t("followups are questions without duplication",()=>{
   assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
 });
 console.log("ai-overview6 "+n+" passed");
+
+// serp6: Google date presentation — date once before snippet, relative news time
+const { tidySnippetDate, relativeTimeLabel, stripTags: stripTags6, parseNewsRss: parseNews6 } = await import("./searchEntireWeb.js");
+t("snippet date not duplicated",()=>{
+  assert.deepEqual(tidySnippetDate("2 days ago · Photosynthesis is the process","2 days ago"),
+    {snippet:"Photosynthesis is the process",date:"2 days ago"});
+  assert.deepEqual(tidySnippetDate("Sep 15, 2026 · Plants use sunlight","Sep 15, 2026"),
+    {snippet:"Plants use sunlight",date:"Sep 15, 2026"});
+  assert.deepEqual(tidySnippetDate("3 hours ago — Breaking story text",""),
+    {snippet:"Breaking story text",date:"3 hours ago"});
+  assert.deepEqual(tidySnippetDate("15 Sep 2026 - Plants use sunlight",""),
+    {snippet:"Plants use sunlight",date:"15 Sep 2026"});
+  assert.deepEqual(tidySnippetDate("In 2026 · a year of physics",""),
+    {snippet:"In 2026 · a year of physics",date:""});
+  const r=parseBingHtml(`<li class="b_algo"><h2><a href="https://example.com/p">Photosynthesis</a></h2><div class="b_caption"><p><span class="news_dt">2 days ago</span> · Green plants convert light</p></div></li>`);
+  assert.equal(r[0].date,"2 days ago"); assert.ok(!r[0].snippet.includes("2 days ago"),r[0].snippet);
+});
+t("news relative time, no raw GMT, no markup snippet",()=>{
+  const now=Date.parse("Sun, 20 Dec 2026 17:02:00 GMT");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 16:11:05 GMT",now),"50 minutes ago");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 15:02:00 GMT",now),"2 hours ago");
+  assert.equal(relativeTimeLabel("Sat, 19 Dec 2026 17:02:00 GMT",now),"1 day ago");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 17:01:30 GMT",now),"just now");
+  assert.equal(relativeTimeLabel("Mon, 01 Dec 2026 10:00:00 GMT",now),"Dec 1, 2026");
+  assert.equal(relativeTimeLabel("",now),"");
+  const r=parseNews6(`<item><title>ETCA talks resume</title><link>https://example.lk/a</link><description>&lt;a href="https://news.google.com/rss/articles/CBMi"&gt;ETCA talks&lt;/a&gt;</description><pubDate>Sun, 20 Dec 2026 15:59:57 GMT</pubDate></item>`);
+  assert.ok(!/href=|<a /.test(r[0].snippet),r[0].snippet);
+  assert.ok(/minutes ago|hours ago/.test(r[0].age),r[0].age);
+  assert.equal(r[0].date,"Sun, 20 Dec 2026 15:59:57 GMT");
+  assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
+});
+console.log("serp6 "+n+" passed");
