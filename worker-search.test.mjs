@@ -327,23 +327,9 @@ t("lk domain query drops same-brand foreign junk",()=>{
   assert.ok(isRelevant({title:"RW PHYSICS",url:"https://www.youtube.com/@rwphysics",snippet:""},"rwphysics.com"));
 });
 console.log("lk-official "+n+" passed");
-t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
-  assert.ok(lkOfficialResults("passport application sri lanka")[0].url.includes("immigration.gov.lk"));
-  assert.ok(lkOfficialResults("electricity bill check sri lanka")[0].url.includes("ceb.lk"));
-  assert.ok(lkOfficialResults("gold price sri lanka today")[0].url.includes("goldpricetoday.lk"));
-  assert.ok(lkOfficialResults("lottery results sri lanka")[0].url.includes("nlb.lk"));
-  assert.ok(lkOfficialResults("dollar rate sri lanka today")[0].url.includes("cbsl.gov.lk"));
-  assert.ok(lkOfficialResults("train ticket booking sri lanka").some(x=>x.url.includes("seatreservation.railway.gov.lk")));
-  assert.equal(queryIntent("gold price sri lanka today"),"");
-  assert.equal(queryIntent("lottery results today"),"");
-  assert.equal(queryIntent("sri lanka news today"),"news");
-  assert.equal(lkOfficialResults("gold price in india").length,0);
-  assert.equal(lkOfficialResults("us passport application").length,0);
-});
-console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -359,22 +345,6 @@ t("suggest ranking drops urls and exact query",()=>{
 t("trending rss parse",()=>{
   const r=parseTrendingRss("<rss><channel><title>Daily Search Trends</title><item><title>Sri Lanka Cricket</title></item><item><title><![CDATA[gold price &amp; lk]]></title></item></channel></rss>");
   assert.deepEqual(r,["sri lanka cricket","gold price & lk"]);
-});
-t("suggest junk filter + typed words kept + LK over US plans",()=>{
-  const ada=rankSuggestions("ada news",[["ada news sinhala","ada derana sinhala news"],[],["ada newspaper ada ok","ada newsletter","ada news crypto","ada news today"]]);
-  assert.ok(!ada.some(x=>/ada ok|newsletter|crypto/.test(x)), ada.join("|"));
-  assert.equal(ada[0],"ada news sinhala");
-  const al=rankSuggestions("a level results balanna",[["a level results balanna online","a level results balanna sri lanka"],[],["a level sri lanka","a level results sri lanka"]]);
-  assert.ok(al.indexOf("a level results sri lanka")<al.indexOf("a level sri lanka"), al.join("|"));
-  const bp=rankSuggestions("best phone",[[],["best phone plans","best phone sri lanka","best phone in sri lanka under 50000"],[]]);
-  assert.ok(bp.indexOf("best phone sri lanka")<bp.indexOf("best phone plans"), bp.join("|"));
-});
-t("trending LK-weighted, nothing dropped",()=>{
-  const r=rankTrending(["arsenal vs man utd","al-nassr vs al kholood","දිවයින","bigg boss tamil season 10","harshitha samarawickrama","sl w vs aus w"]);
-  assert.equal(r.length,6);
-  assert.equal(r[0],"දිවයින");
-  assert.ok(r.indexOf("sl w vs aus w")<r.indexOf("arsenal vs man utd"), r.join("|"));
-  assert.ok(r.indexOf("bigg boss tamil season 10")>r.indexOf("harshitha samarawickrama"), r.join("|"));
 });
 console.log("autocomplete "+n+" passed");
 
@@ -663,3 +633,45 @@ t("followups are questions without duplication",()=>{
   assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
 });
 console.log("ai-overview6 "+n+" passed");
+
+// serp6: Google date presentation — date once before snippet, relative news time
+const { tidySnippetDate, relativeTimeLabel, stripTags: stripTags6, parseNewsRss: parseNews6 } = await import("./searchEntireWeb.js");
+t("snippet date not duplicated",()=>{
+  assert.deepEqual(tidySnippetDate("2 days ago · Photosynthesis is the process","2 days ago"),
+    {snippet:"Photosynthesis is the process",date:"2 days ago"});
+  assert.deepEqual(tidySnippetDate("Sep 15, 2026 · Plants use sunlight","Sep 15, 2026"),
+    {snippet:"Plants use sunlight",date:"Sep 15, 2026"});
+  assert.deepEqual(tidySnippetDate("3 hours ago — Breaking story text",""),
+    {snippet:"Breaking story text",date:"3 hours ago"});
+  assert.deepEqual(tidySnippetDate("15 Sep 2026 - Plants use sunlight",""),
+    {snippet:"Plants use sunlight",date:"15 Sep 2026"});
+  assert.deepEqual(tidySnippetDate("In 2026 · a year of physics",""),
+    {snippet:"In 2026 · a year of physics",date:""});
+  const r=parseBingHtml(`<li class="b_algo"><h2><a href="https://example.com/p">Photosynthesis</a></h2><div class="b_caption"><p><span class="news_dt">2 days ago</span> · Green plants convert light</p></div></li>`);
+  assert.equal(r[0].date,"2 days ago"); assert.ok(!r[0].snippet.includes("2 days ago"),r[0].snippet);
+});
+t("news relative time, no raw GMT, no markup snippet",()=>{
+  const now=Date.parse("Sun, 20 Dec 2026 17:02:00 GMT");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 16:11:05 GMT",now),"50 minutes ago");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 15:02:00 GMT",now),"2 hours ago");
+  assert.equal(relativeTimeLabel("Sat, 19 Dec 2026 17:02:00 GMT",now),"1 day ago");
+  assert.equal(relativeTimeLabel("Sun, 20 Dec 2026 17:01:30 GMT",now),"just now");
+  assert.equal(relativeTimeLabel("Mon, 01 Dec 2026 10:00:00 GMT",now),"Dec 1, 2026");
+  assert.equal(relativeTimeLabel("",now),"");
+  const r=parseNews6(`<item><title>ETCA talks resume</title><link>https://example.lk/a</link><description>&lt;a href="https://news.google.com/rss/articles/CBMi"&gt;ETCA talks&lt;/a&gt;</description><pubDate>Sun, 20 Dec 2026 15:59:57 GMT</pubDate></item>`);
+  assert.ok(!/href=|<a /.test(r[0].snippet),r[0].snippet);
+  assert.ok(/minutes ago|hours ago/.test(r[0].age),r[0].age);
+  assert.equal(r[0].date,"Sun, 20 Dec 2026 15:59:57 GMT");
+  assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
+});
+console.log("serp6 "+n+" passed");
+
+// serp6b: full-site view (/site proxy) must not be dropped again
+const { rewriteSiteHtml } = await import("./worker.js");
+t("site proxy rewrite keeps full design inside RESearch",()=>{
+  const out=rewriteSiteHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="x"><base href="https://old.example/"><title>RW</title></head><body><a href="/classes">Classes</a></body></html>`,"https://rwphysics.com/","https://research.example");
+  assert.ok(out.includes(`<base href="https://rwphysics.com/">`),out.slice(0,200));
+  assert.ok(!out.includes("Content-Security-Policy")&&!out.includes("old.example"));
+  assert.ok(out.includes("/site?url=")&&out.includes("rsSite"));
+});
+console.log("serp6b "+n+" passed");

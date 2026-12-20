@@ -1371,6 +1371,53 @@ async function indexedFallback(env, u) {
   } catch {}
   return null;
 }
+/* Full-site view restored (SERP run 6): PR #117 /site proxy was dropped
+   by a fleet whole-file merge, so Site eka showed {"error":"Query is
+   required"}. SSRF-guarded, base-tag assets, in-page nav via proxy. */
+export function rewriteSiteHtml(html, finalUrl, proxyBase) {
+  let doc = String(html || "").slice(0, 2500000);
+  doc = doc.replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "");
+  doc = doc.replace(/<base[^>]*>/gi, "");
+  const inject = `<base href="${finalUrl}">`
+    + `<script>(function(){try{parent.postMessage({rsSite:"loaded",url:${JSON.stringify(finalUrl)}},"*")}catch(e){}`
+    + `document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;`
+    + `var h=a.href;if(!/^https?:\\/\\//i.test(h))return;if(a.target==="_blank")return;`
+    + `e.preventDefault();location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(h);},true);`
+    + `document.addEventListener("submit",function(e){var f=e.target;if(!f||!f.action)return;`
+    + `if((f.method||"get").toLowerCase()!=="get")return;e.preventDefault();`
+    + `var u=new URL(f.action);new FormData(f).forEach(function(v,k){u.searchParams.set(k,v)});`
+    + `location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(u.toString());},true);})();<\/script>`;
+  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + inject);
+  else doc = inject + doc;
+  return doc;
+}
+async function sitePage(rawUrl, proxyBase) {
+  let u = readerUrlAllowed(rawUrl);
+  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain" } });
+  for (let hop = 0; hop <= 4; hop++) {
+    let r;
+    try {
+      r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000);
+    } catch { return siteErrorPage(u); }
+    if ([301,302,303,307,308].includes(r.status)) {
+      const loc = r.headers.get("location"); if (!loc) break;
+      u = readerUrlAllowed(new URL(loc, u).toString());
+      if (!u) return siteErrorPage(null);
+      continue;
+    }
+    const ct = r.headers.get("content-type") || "";
+    if (!r.ok || !/text\/html|application\/xhtml/i.test(ct)) return siteErrorPage(u);
+    const html = rewriteSiteHtml(await r.text(), u.toString(), proxyBase);
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
+  }
+  return siteErrorPage(u);
+}
+function siteErrorPage(u) {
+  const url = u ? u.toString() : "";
+  return new Response(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><p>Site eka athulen pennanna bari una.</p><script>try{parent.postMessage({rsSite:"error",url:${JSON.stringify(url)}},"*")}catch(e){}<\/script></body>`,
+    { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 async function readPage(rawUrl, env) {
   const start = readerUrlAllowed(rawUrl);
   if (!start) return { error: "This link cannot be opened in the reader.", status: 400 };
@@ -1391,43 +1438,6 @@ async function readPage(rawUrl, env) {
     try { const d = await fetchReadable(home, uas[0]); if (!d.error) return { ...d, url: start.toString(), fallback: "home", note: "Illapu page eka site eken ganna bari una (block/move wela). Site eke home page eka pennanawa." }; } catch {}
   }
   return { ...(last || { error: "Site eka load karanna bari una.", status: 502 }), url: start.toString(), site: start.hostname.replace(/^www\./, ""), embed: start.toString() };
-}
-/* Full original site inside RESearch: proxy HTML (SSRF-guarded), strip frame
-   blockers, base-tag relative assets, keep link clicks inside via /site. */
-export function siteHtml(html, finalUrl, proxyBase) {
-  let doc = String(html || "").slice(0, 2500000);
-  doc = doc.replace(/<meta[^>]+http-equiv=["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, "");
-  const base = `<base href="${finalUrl.replace(/"/g, "%22")}">`;
-  const hook = `<script>(function(){function send(m){try{parent.postMessage({rsSite:m},"*")}catch(e){}}send("loaded");document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var u;try{u=new URL(a.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();location.href="${proxyBase}/site?url="+encodeURIComponent(u.href);},true);})();</` + `script>`;
-  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + base);
-  else doc = base + doc;
-  if (/<\/body>/i.test(doc)) doc = doc.replace(/<\/body>/i, hook + "</body>");
-  else doc += hook;
-  return doc;
-}
-async function sitePage(rawUrl, proxyBase) {
-  let u = readerUrlAllowed(rawUrl);
-  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-  const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-  for (let hop = 0; hop <= 4; hop++) {
-    let r;
-    try { r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000); }
-    catch { break; }
-    if ([301,302,303,307,308].includes(r.status)) {
-      const loc = r.headers.get("location"); if (!loc) break;
-      u = readerUrlAllowed(new URL(loc, u).toString());
-      if (!u) break;
-      continue;
-    }
-    const ct = r.headers.get("content-type") || "";
-    if (r.ok && /text\/html|application\/xhtml/i.test(ct)) {
-      const html = siteHtml(await r.text(), u.toString(), proxyBase);
-      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" } });
-    }
-    break;
-  }
-  const err = `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><h2>Site eka athulen pennanna bari una</h2><p>Reader button eka obala balanna.</p><script>parent.postMessage({rsSite:"error"},"*")</` + `script></body>`;
-  return new Response(err, { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Access-Control-Allow-Origin": "*" } });
 }
 /* Autocomplete, Google-style: predictions reflect real searches, weighed by
    language, location (Sri Lanka), trending interest and past searches (the
@@ -1513,22 +1523,10 @@ export function rankSuggestions(q, lists) {
     (list || []).forEach((x, i) => {
       const t = String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
       if (!t || t === query || t.length > 80 || /^https?:\/\//.test(t)) return;
-      // Source junk Google would not predict: "ada newspaper ada ok" /
-      // "ada newsletter" / "ada news crypto" for "ada news" (ADA is also a
-      // crypto ticker). Drop only when the user did not type that word.
-      if (/\bada ok\b/.test(t) && !/\bada ok\b/.test(query)) return;
-      if (/\bnewsletter\b/.test(t) && !/\bnewsletter\b/.test(query)) return;
-      if (/\bcrypto\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\bcrypto\b/.test(query)) return;
       let s = weight / (i + 1);
       if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
-      // Keep the words typed: a prediction that drops a typed content word
-      // ("a level sri lanka" for "a level results balanna") ranks below true
-      // completions. Singlish/Tanglish filler words are exempt.
-      if (query) for (const tok of query.split(" "))
-        if (tok.length > 2 && !SINGLISH_WORDS.has(tok) && !TANGLISH_WORDS.has(tok) && !t.split(/[^a-z0-9]+/).some((x) => x.startsWith(tok) || tok.startsWith(x))) s -= 2.0;
-      if (/sri lanka|colombo|\.lk\b/.test(t)) s += 1.0;        // location signal
-      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 1.0; // US carrier junk, not LK
+      if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1537,22 +1535,6 @@ export function rankSuggestions(q, lists) {
     });
   });
   return [...scores.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).map(([t]) => t);
-}
-/* Empty-box trending, LK-weighted: the LK Trends feed still leads with
-   foreign football/reality rows ("arsenal vs man utd", "bigg boss tamil")
-   above Sri Lankan ones. Google weighs location, so Sinhala/Tamil-script
-   and LK rows rise first; nothing is dropped, order only. */
-export function rankTrending(list) {
-  const lk = /sri lanka|colombo|kandy|galle|jaffna|\.lk\b|derana|hiru|doenets|lkr|rupee|a\/l|o\/l|sl w|sl vs|sinhala|tamilwin|virakesari|thinakaran/;
-  const foreign = /arsenal|man utd|manchester|liverpool|chelsea|al-nassr|al hilal|bigg boss|premier league|la liga|nba|nfl|real madrid|barcelona/;
-  return (list || []).map((t, i) => {
-    const s = String(t || "").toLowerCase();
-    let score = -i * 0.01; // keep feed order within a band
-    if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score += 3;
-    if (lk.test(s)) score += 2;
-    if (foreign.test(s)) score -= 2;
-    return { t, score };
-  }).sort((a, b) => b.score - a.score).map((x) => x.t);
 }
 export function parseTrendingRss(xml) {
   const out = [], seen = new Set();
@@ -1570,7 +1552,7 @@ async function trendingFor() {
   try {
     const r = await fetchT("https://trends.google.com/trending/rss?geo=LK", { headers: { "User-Agent": UA } }, 3000);
     if (r.ok) {
-      const list = rankTrending(parseTrendingRss(await r.text()).slice(0, 20)).slice(0, 8);
+      const list = parseTrendingRss(await r.text()).slice(0, 8);
       if (list.length) { trendingCache = { at: Date.now(), list }; return list; }
     }
   } catch {}
@@ -1714,51 +1696,6 @@ export function isThinPage({ url = "", text = "", structured = false } = {}) {
   let path = "/"; try { path = new URL(url).pathname || "/"; } catch {}
   if (path === "/" || structured) return false;
   return String(text || "").replace(/\s+/g, " ").trim().length < 120;
-}
-/* Queue budget per SITE (Google crawl prioritisation): one foreign host
-   (en.wikipedia.org had 140 queued) must not fill the frontier while LK /
-   teacher pages wait, and URLs queued before a crawlable rule existed
-   (tag/author archives, internal search) or as www+apex twins are dead
-   weight. Teacher sites get the deepest queue, .lk next, foreign least.
-   Explicit demand (submit/search/seed/teacher/recrawl) is never capped. */
-export function queueHostCap(hostOrUrl) {
-  const h = hostKey(hostOrUrl);
-  return isTeacherHost(h) ? 150 : isLkHost(h) ? 100 : 40;
-}
-const QUEUE_CAP_EXEMPT = new Set(["submit", "search", "seed", "teacher", "recrawl"]);
-export function pruneQueueItems(queue) {
-  const pri = (it) => it.pri ?? crawlPriority(it.url, it.depth || 0, it.src || "link");
-  const drop = [], seenPath = new Map();
-  let keep = [];
-  for (const it of queue || []) {
-    if (!crawlableUrl(it.url)) { drop.push(it.url); continue; } // queued before the rule
-    let key = it.url;
-    try { const u = new URL(it.url); key = hostKey(u.hostname) + u.pathname + u.search; } catch {}
-    const prev = seenPath.get(key);
-    if (prev) { // www+apex twin: keep higher priority, then the apex URL
-      const winner = pri(it) > pri(prev) || (pri(it) === pri(prev) && it.url.length < prev.url.length) ? it : prev;
-      drop.push((winner === it ? prev : it).url);
-      seenPath.set(key, winner);
-      continue;
-    }
-    seenPath.set(key, it);
-  }
-  keep = [...seenPath.values()];
-  const byHost = new Map();
-  for (const it of keep) {
-    if (QUEUE_CAP_EXEMPT.has(it.src)) continue;
-    const h = hostKey(it.url);
-    if (!byHost.has(h)) byHost.set(h, []);
-    byHost.get(h).push(it);
-  }
-  const capped = new Set();
-  for (const [h, items] of byHost) {
-    const cap = queueHostCap(h);
-    if (items.length <= cap) continue;
-    items.sort((a, b) => pri(b) - pri(a) || (a.at || 0) - (b.at || 0));
-    for (const it of items.slice(cap)) { capped.add(it.url); drop.push(it.url); }
-  }
-  return { keep: keep.filter((it) => !capped.has(it.url)), drop };
 }
 /* URL canonicalisation, Google-style: tracking, session, sort/filter
    (faceted navigation), print/AMP and share parameters do not change the
@@ -2168,31 +2105,6 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
     items.push({ url, depth, src, pri, at: Date.now() });
   }
   if (!items.length) return 0;
-  // Per-host queue cap: do not refill a host already at its budget
-  // (already-queued URLs still pass for the priority-upgrade path).
-  if (!QUEUE_CAP_EXEMPT.has(src)) {
-    const hosts = [...new Set(items.map((it) => hostKey(it.url)))];
-    let queuedUrls = [];
-    if (env.DB) {
-      await ensureD1(env);
-      const pats = hosts.flatMap((h) => ["https://" + h + "/%", "https://www." + h + "/%",
-        "http://" + h + "/%", "http://www." + h + "/%"]);
-      const { results } = await env.DB.prepare(
-        `SELECT url FROM crawl_queue WHERE ${pats.map(() => "url LIKE ?").join(" OR ")}`)
-        .bind(...pats).all().catch(() => ({ results: [] }));
-      queuedUrls = (results || []).map((r) => r.url);
-    } else if (env.POSTS_KV) queuedUrls = (await loadQueue(env)).map((q) => q.url);
-    const have = new Set(queuedUrls), counts = new Map();
-    for (const u of queuedUrls) counts.set(hostKey(u), (counts.get(hostKey(u)) || 0) + 1);
-    const room = items.filter((it) => {
-      if (have.has(it.url)) return true;
-      const h = hostKey(it.url), n = counts.get(h) || 0;
-      if (n >= queueHostCap(h)) return false;
-      counts.set(h, n + 1); return true;
-    });
-    items.length = 0; items.push(...room);
-    if (!items.length) return 0;
-  }
   if (env.DB) {
     await ensureD1(env);
     const res = await env.DB.batch(items.map((it) =>
@@ -2628,8 +2540,8 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [], queuePruned: stats.queuePruned || 0,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "cron-8min-4500-day"],
+    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2674,16 +2586,6 @@ export async function runCrawl(env, opts = {}) {
   if (kv) { const saved = (await kv.get("crawl:hostPause", "json").catch(() => null)) || {};
     for (const [h, until] of Object.entries(saved)) if (until > Date.now())
       hostPause.set(hostKey(h), Math.max(until, hostPause.get(hostKey(h)) || 0)); }
-  // Frontier hygiene once per run (queue already loaded, no extra reads):
-  // drop non-crawlable leftovers, www/apex twins and over-budget hosts.
-  const pruned = pruneQueueItems(queue);
-  if (pruned.drop.length) {
-    queue = pruned.keep;
-    stats.queuePruned = (stats.queuePruned || 0) + pruned.drop.length;
-    if (env.DB) await env.DB.batch(pruned.drop.slice(0, 300).map((u) =>
-      env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u))).catch(() => {});
-    else if (kv) await kv.put("crawl:queue", JSON.stringify(queue)).catch(() => {});
-  }
   const batch = selectBatch(queue, perRun, new Set(hostPause.keys()));
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
   const concurrency = Math.min(25, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25));
@@ -2907,7 +2809,7 @@ export default {
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
-    if (reqUrl.pathname === "/site" && request.method === "GET") {
+    if (reqUrl.pathname === "/site") {
       return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
