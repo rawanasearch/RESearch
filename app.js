@@ -7611,7 +7611,7 @@ td,th{overflow-wrap:anywhere}
   .rc-s mark{background:rgba(255,213,79,.55);color:inherit;border-radius:2px;padding:0 1px}`;
   document.head.appendChild(css);
   const box=document.createElement("div");box.id="rsReader";box.setAttribute("role","dialog");box.setAttribute("aria-label","Reader");
-  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="site" class="on">Site eka</button><button type="button" data-rsr="reader">Reader</button><button type="button" data-rsr="orig">Original</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
+  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
   let stack=[],current="";
@@ -7622,7 +7622,7 @@ td,th{overflow-wrap:anywhere}
     setMode("site");body.scrollTop=0;
     inner.innerHTML=`<iframe class="rsr-frame" title="Site" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer" src="${esc(workerBase())}/site?url=${encodeURIComponent(url)}"></iframe>`;
     clearTimeout(siteTimer);
-    siteTimer=setTimeout(()=>{if(current===url&&mode==="site")openReaderText(url);},15000);
+    siteTimer=null;
   }
   async function openReader(url,push=true){
     if(!/^https?:\/\//i.test(url))return;
@@ -7651,7 +7651,7 @@ td,th{overflow-wrap:anywhere}
   window.addEventListener("message",e=>{
     const d=e.data;if(!d||d.rsSite===undefined)return;
     if(d.rsSite==="loaded")clearTimeout(siteTimer);
-    if(d.rsSite==="error"&&current)openReaderText(current);
+    if(d.rsSite==="error"&&current)inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una.</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p>`;
   });
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
   box.addEventListener("click",e=>{
