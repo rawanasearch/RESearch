@@ -384,7 +384,8 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
+      // Teacher related stays entity-scoped: other teachers belong in the
+      // knowledge panel's People-also-search-for, not related searches.
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -2028,7 +2029,17 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    // Relative-date prefixes ("2 days ago · ...") are SERP chrome, not claims.
+    .replace(/^\s*\d+\s+(second|minute|hour|day|week|month|year)s? ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
+}
+// Foreign-language snippet for an English query = wrong-language duplicate
+// (Mayo /es/ dengue). Spanish/French/German stopword density test.
+function foreignSnippet(snippet) {
+  const w = " " + snippet.toLowerCase() + " ";
+  const hits = (w.match(/\b(el|la|los|las|una|unos|unas|del|por|para|con|que|es|en|de|se|su|al|le|les|des|du|est|une|dans|sur|der|die|das|und|ist|ein|eine|mit|von|zu|den)\b/g) || []).length;
+  const eng = (w.match(/\b(the|and|of|to|in|is|for|with|on|are|by|this|that|from)\b/g) || []).length;
+  return hits >= 4 && hits > eng * 1.5;
 }
 export function overviewSources(results, max = 6, query = "") {
   const ent = query ? entityOfQuery(query) : null;
@@ -2038,28 +2049,49 @@ export function overviewSources(results, max = 6, query = "") {
   // brand, or the person's full name in the snippet or host.
   const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
+  const lkQuery = /\b(sri lanka|lanka|\.lk)\b/i.test(query || "");
   for (const r of results || []) {
-    let host = "";
-    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    const key = r.url.replace(/\/$/, "");
+    let host = "", path = "";
+    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); path = u.pathname; } catch { continue; }
+    // Language variants of one page (/es/... vs /..., es.wikipedia) are one source.
+    const key = host.replace(/^(en|es|fr|de|si|ta)\./, "") + path.replace(/^\/(en|es|fr|de|si|ta)(\/|$)/, "/").replace(/\/$/, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
+    if (!/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(query || "") && foreignSnippet(snippet)) continue;
     // The snippet itself must talk about the query (drops course-promo /
     // navigation snippets that ranked on title alone).
     if (strong) {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    // LK local gate: "best phone in sri lanka" must not cite US retail pages
+    // that never mention Sri Lanka (apple.com, pcmag) when LK sources exist.
+    const lkOk = !lkQuery || host.endsWith(".lk") || /sri lanka|lanka|colombo/i.test(snippet + " " + (r.title || ""));
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
     perHost.set(group, (perHost.get(group) || 0) + 1); seen.add(key);
-    out.push({ n: out.length + 1, title: (r.title || host).trim(), url: r.url, host,
+    out.push({ n: out.length + 1, title: (r.title || host).trim(), url: r.url, host, lkOk,
       snippet: snippet.slice(0, 340), source: r.source || "web", date: r.date || "" });
-    if (out.length >= max) break;
+    if (out.length >= max + 4) break; // headroom for the LK gate below
   }
-  return out;
+  const gated = lkQuery && out.filter((x) => x.lkOk).length >= 1 ? out.filter((x) => x.lkOk) : out;
+  return gated.slice(0, max).map((x, i) => ({ ...x, n: i + 1 }));
+}
+export function coreTopic(query) {
+  return normalizeQuery(query).replace(/^(how to|how do i|what is|what are|why is|why do|best)\s+/, "").replace(/^(make|cook|prepare)\s+/, "")
+    .replace(/\s+(recipe|recipes|steps|step by step|guide|tutorial|explained|in sri lanka)$/, "").trim();
+}
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  const foods = ["kiribath","pol sambol","kottu","string hoppers","hoppers","wattalappam","kokis","kavum","ambul thiyal","seeni sambol","lunu miris","pol roti","achcharu","isso wade"];
+  if (!foods.includes(topic)) return [];
+  const slug = topic.replace(/ /g, "+");
+  return [
+    { title: `${topic} recipe - Hungry Lankan`, url: `https://hungrylankan.com/?s=${slug}`, snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method from Hungry Lankan.`, source: "hungrylankan.com" },
+    { title: `${topic} recipe - Island Smile`, url: `https://www.islandsmile.org/?s=${slug}`, snippet: `How to make ${topic} at home, a traditional Sri Lankan recipe with photos and tips.`, source: "islandsmile.org" },
+  ];
 }
 export function fanOutQueries(query) {
   const q = normalizeQuery(query);
@@ -2085,9 +2117,14 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
-      .map((x) => x.replace(/\u0001/g, ".").trim());
+    // Complete sentences only: a truncated fragment ("...into chemical")
+    // is not a claim Google would cite. No complete sentence = no bullet.
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [])
+      .map((x) => x.replace(/\u0001/g, ".").trim())
+      .filter((t) => !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
+        && !/website overview including|featured pages for/i.test(t));
     let text = "";
+    if (!sentences.length && raw.length <= 90 && /[—|]/.test(raw)) text = raw; // short title-like entity snippet
     for (const t of sentences) {
       if (t.length < 25) continue;
       if ((text + " " + t).length > 260) break;
@@ -2095,9 +2132,14 @@ export function extractiveOverview(sources, maxBullets = 4) {
       if (text.length > 140) break;
     }
     if (!text) continue;
-    const key = text.toLowerCase().slice(0, 60);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(" ").filter((w) => w.length > 3));
+    let dup = false;
+    for (const prev of seen) {
+      const inter = [...words].filter((w) => prev.has(w)).length;
+      if (words.size && inter / Math.min(words.size, prev.size) > 0.7) { dup = true; break; }
+    }
+    if (dup) continue; // same claim from two sources = one bullet
+    seen.add(words);
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
     if (lines.length > maxBullets) break;
@@ -2110,7 +2152,8 @@ export function overviewFollowups(query) {
   const q = normalizeQuery(query); if (!q) return [];
   const ent = entityOfQuery(q);
   if (ent) return relatedFor(q).slice(0, 4);
-  const topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
+  let topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
+  topic = topic.replace(/\s+in sri lanka$/, "").replace(/(\s+(symptoms?|treatment|causes?))+$/, "").trim() || topic;
   const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
@@ -2124,7 +2167,7 @@ export function overviewFollowups(query) {
     return [`Which ${topic} is best value in Sri Lanka?`, `${cap} price in Sri Lanka`, `${cap} reviews`, `Where can I buy ${topic} in Sri Lanka?`];
   if (/^what (is|are)\b/.test(q))
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
-  return [`${cap} explained simply`, `Why is ${topic} important?`, `${cap} in Sri Lanka`, `Latest news about ${topic}`];
+  return [`What is ${topic}?`, `Why is ${topic} important?`, `How does ${topic} work?`, `${cap} in Sri Lanka`];
 }
 export function validCitations(answer, sourceCount) {
   const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);

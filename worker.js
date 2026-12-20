@@ -2623,7 +2623,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, curatedFoodResults } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2967,6 +2967,7 @@ export default {
       let pool = [...(web.results || [])];
       if (web.summary?.url && web.summary?.text)
         pool.unshift({ title: web.summary.title, url: web.summary.url, snippet: web.summary.text, source: web.summary.source });
+      pool = [...pool, ...curatedFoodResults(searchQ)]; // kiribath etc: recipe sources when pool is thin
       let sources = overviewSources(pool, 6, searchQ);
       if (sources.length < 4) {
         const fan = fanOutQueries(searchQ);

@@ -608,3 +608,30 @@ t("operators date inurl exclude-site",()=>{
   assert.ok(qvOps("sri lanka cricket -site:wikipedia.org").length>=3);
 });
 console.log("operators2 "+n+" passed");
+
+// ai-overview6: LK gate, meta/truncated bullets, question follow-ups, kiribath depth
+t("overview LK gate drops foreign retail for sri lanka query",()=>{
+  const r=overviewSources([
+    {title:"Phones Daraz",url:"https://daraz.lk/smartphones/",snippet:"Buy smartphones online in Sri Lanka with prices offers and delivery."},
+    {title:"Phones ikman",url:"https://ikman.lk/phones",snippet:"New and used mobile phones for sale across Sri Lanka on ikman."},
+    {title:"iPhone Apple",url:"https://apple.com/iphone/",snippet:"With iPhone Mirroring you can view your iPhone screen on your Mac easily."},
+    {title:"Best phones PCMag",url:"https://pcmag.com/picks",snippet:"Our editors tested the best phones you can buy this year in the US market."},
+  ],6,"best phone in sri lanka");
+  assert.equal(r.length,2); assert.ok(r.every(x=>x.url.includes(".lk")));
+});
+t("extractive drops meta + near-duplicate claims",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.com/x",snippet:"Learn about photosynthesis with a definition, diagram, and glossary today."},
+    {title:"B",url:"https://b.com/y",snippet:"Photosynthesis turns sunlight water and carbon dioxide into sugar and oxygen."},
+    {title:"C",url:"https://c.com/z",snippet:"Photosynthesis turns sunlight, water and carbon dioxide into sugar and oxygen gas."},
+  ],6,"photosynthesis");
+  const out=extractiveOverview(src);
+  assert.ok(!out.includes("Learn about"),out);
+  assert.equal((out.match(/sugar and oxygen/g)||[]).length,1,out);
+});
+t("followups are questions without duplication",()=>{
+  assert.ok(overviewFollowups("photosynthesis").every(x=>x.endsWith("?")||x.includes("Sri Lanka")));
+  assert.ok(!overviewFollowups("best phone in sri lanka").some(x=>/in sri lanka.*in sri lanka/i.test(x)));
+  assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
+});
+console.log("ai-overview6 "+n+" passed");
