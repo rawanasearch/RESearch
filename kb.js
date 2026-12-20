@@ -894,18 +894,30 @@ export const KB_DOCS = [
 
 // Keyword retrieval (no embeddings needed). Title matches weigh more than body matches.
 const normKb = (s) => String(s || "").normalize("NFKC").toLowerCase();
+const KB_GENERIC = new Set("com www http https lk org net the and for with in of to a an is are how what why best sri lanka".split(" "));
 export function kbSearch(query, k = 3) {
-  const terms = normKb(query).split(/[^\p{L}\p{N}\p{M}]+/u).filter((t) => t.length >= 2);
+  const terms = [...new Set(normKb(query).split(/[^\p{L}\p{N}\p{M}]+/u)
+    .filter((t) => t.length >= 3 && !KB_GENERIC.has(t)))];
   if (!terms.length) return [];
+  const toks = (s) => normKb(s).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+  // Token match (exact, or prefix either way for longer words) — substring
+  // matching let "com" pull Trincomalee hotels into a rwphysics.com answer.
+  const hit = (term, words) => words.some((w) => w === term ||
+    (Math.min(w.length, term.length) >= 4 && (w.startsWith(term) || term.startsWith(w))));
   return KB_DOCS.map((d) => {
-    const title = normKb(d.title);
-    const body = normKb(`${d.text} ${d.text_si || ""}`);
-    let s = 0;
+    const title = toks(d.title), body = toks(`${d.text} ${d.text_si || ""}`);
+    let s = 0, matched = 0, titleMatched = 0;
     for (const t of terms) {
-      if (title.includes(t)) s += 3;
-      if (body.includes(t)) s += 1;
+      const inTitle = hit(t, title), inBody = hit(t, body);
+      if (inTitle) { s += 3; titleMatched++; }
+      if (inBody) s += 1;
+      if (inTitle || inBody) matched++;
     }
-    return { d, s };
+    // Coverage gate: one weak word is not grounding. Multi-term queries need
+    // 2 matched terms, or one long term matched in the title.
+    const ok = terms.length === 1 ? matched === 1
+      : matched >= 2 || (titleMatched >= 1 && terms.some((t) => t.length >= 6 && hit(t, title)));
+    return { d, s: ok ? s : 0 };
   })
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)
