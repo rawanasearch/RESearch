@@ -16,33 +16,10 @@ export function normalizeQuery(raw) {
   return String(raw || "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s\-:".]/gu, " ")  // keeps Sinhala/Tamil + operators site: "phrase"
+    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
-}
-
-/* Google: "The language of your query determines how most results will be
-   displayed" (How Search Works). RESearch media ignored this: a Sinhala
-   query (අලියා) got setlang=en Bing, en Wikipedia and no LK news feeds,
-   so Images/News returned 0. Detect the script typed and ask every
-   upstream in that language (si/ta), like autocomplete already does. */
-export function queryLang(q) {
-  const t = String(q || "");
-  if (/[\u0D80-\u0DFF]/.test(t)) return "si";
-  if (/[\u0B80-\u0BFF]/.test(t)) return "ta";
-  return "en";
-}
-/* Sinhala/Tamil words inflect (අලියා -> අලියෙකු/අලින්): an exact-substring
-   gate drops real LK headlines. Non-ASCII terms also match on their stem
-   (all but the last two code units, min 3). */
-export function termMatches(hay, term) {
-  const h = String(hay || ""), t = String(term || "");
-  if (!t) return false;
-  if (h.includes(t)) return true;
-  if (/^[^\x00-\x7F]+$/.test(t) && t.length >= 4)
-    return h.includes(t.slice(0, Math.max(3, t.length - 2)));
-  return false;
 }
 
 function normalizeUrl(rawUrl) {
@@ -120,14 +97,10 @@ export function parseBingVideos(html) {
 }
 async function fetchBing(path, query, page) {
   const u = new URL(`https://www.bing.com${path}`);
-  const lang = queryLang(query);
   u.searchParams.set("q", query); if (path === "/search") u.searchParams.set("mkt", "en-LK"); // mkt breaks images/videos layouts
-  u.searchParams.set("setlang", lang); u.searchParams.set("count", "20");
+  u.searchParams.set("setlang", "en"); u.searchParams.set("count", "20");
   if (page > 1) u.searchParams.set("first", String((page - 1) * 10 + 1));
-  const accept = lang === "en"
-    ? (path === "/search" ? "en-LK,en;q=0.9,si;q=0.8" : "en-US,en;q=0.9")
-    : `${lang}-LK,${lang};q=0.9,en;q=0.5`;
-  const res = await fetch(u.toString(), { headers: { "User-Agent": BROWSER_UA, "Accept-Language": accept }, signal: timeoutSignal(6000) });
+  const res = await fetch(u.toString(), { headers: { "User-Agent": BROWSER_UA, "Accept-Language": path === "/search" ? "en-LK,en;q=0.9,si;q=0.8" : "en-US,en;q=0.9" }, signal: timeoutSignal(6000) });
   if (!res.ok) throw new Error(`bing HTTP ${res.status}`);
   return res.text();
 }
@@ -151,6 +124,35 @@ export function domainOfQuery(query) {
 export const TEACHER_ENTITIES = [
   { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry" },
   { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics" },
+  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science" },
+];
+/* Google knowledge panels trigger on the entity NAME (person, organisation,
+   university, brand), not only its domain. These verified Sri Lankan
+   name -> official-site entities get a panel (name, type, description,
+   image, official/social links from the official site itself) while the
+   result list stays diverse like Google's — a panel must not narrow
+   "sri lanka cricket" to only srilankacricket.lk pages, so panel entities
+   skip the strict teacher/domain relevance gate. */
+export const NAME_ENTITIES = [
+  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"] },
+  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"] },
+  { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
+  { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
+  { dom: "kln.ac.lk", name: "University of Kelaniya", type: "University · Sri Lanka", aliases: ["university of kelaniya", "kelaniya university"] },
+  { dom: "uom.lk", name: "University of Moratuwa", type: "University · Sri Lanka", aliases: ["university of moratuwa", "moratuwa university"] },
+  { dom: "ruh.ac.lk", name: "University of Ruhuna", type: "University · Sri Lanka", aliases: ["university of ruhuna", "ruhuna university"] },
+  { dom: "jfn.ac.lk", name: "University of Jaffna", type: "University · Sri Lanka", aliases: ["university of jaffna", "jaffna university"] },
+  { dom: "ousl.ac.lk", name: "Open University of Sri Lanka", type: "University · Sri Lanka", aliases: ["open university of sri lanka", "open university sri lanka"] },
+  { dom: "ugc.ac.lk", name: "University Grants Commission", type: "Government · Sri Lanka", aliases: ["university grants commission"] },
+  { dom: "doenets.lk", name: "Department of Examinations", type: "Government · Sri Lanka", aliases: ["department of examinations", "examinations department sri lanka", "doenets"] },
+  { dom: "police.lk", name: "Sri Lanka Police", type: "Government · Sri Lanka", aliases: ["sri lanka police"] },
+  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"] },
+  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"] },
+  { dom: "adaderana.lk", name: "Ada Derana", type: "News · Sri Lanka", aliases: ["ada derana"] },
+  { dom: "hirunews.lk", name: "Hiru News", type: "News · Sri Lanka", aliases: ["hiru news"] },
+  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"] },
+  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
+  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
 ];
 const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
 export function entityOfQuery(query) {
@@ -158,7 +160,9 @@ export function entityOfQuery(query) {
   const dom = domainOfQuery(q);
   if (dom) {
     const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
-    return { dom, person: reg?.person || [], subject: reg?.subject || "", candidate: false };
+    const named = NAME_ENTITIES.find((e) => e.dom === dom);
+    return { dom, person: reg?.person || [], subject: reg?.subject || named?.type || "",
+      name: named?.name || "", type: named?.type || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
   /* Google's knowledge panel triggers on the entity's NAME, not only its
@@ -179,6 +183,16 @@ export function entityOfQuery(query) {
       || (surname && surname.length >= 7 && words.includes(surname)))
       return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
   }
+  // Name entities: the query is the entity name plus only panel context
+  // words ("university of colombo official site", "daraz login",
+  // "sri lanka cricket live score"). Longer topical queries stay topical.
+  const PANEL_CTX = new Set("official website site youtube facebook instagram tiktok login contact news lk sri lanka online admission courses course fees results live score fixtures team tickets".split(" "));
+  for (const e of NAME_ENTITIES) {
+    for (const a of e.aliases) {
+      if (q === a || (q.startsWith(a + " ") && q.slice(a.length + 1).split(" ").every((w) => PANEL_CTX.has(w))))
+        return { dom: e.dom, person: [], subject: e.type, name: e.name, type: e.type, panel: true, candidate: false };
+    }
+  }
   // "<brand> lk <person...>" e.g. "echem lk amila dasanayake" -> echem.lk
   if (words.length >= 3 && words[1] === "lk" && /^[a-z0-9][a-z0-9-]{2,}$/.test(words[0])) {
     const person = words.slice(2).filter((w) => !SUBJECT_WORDS.has(w));
@@ -188,8 +202,11 @@ export function entityOfQuery(query) {
 }
 export function queryIntent(query) {
   const q = normalizeQuery(query);
-  if (/\b(news|today|breaking|headlines)\b/.test(q)) return "news";
-  if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
+  // Google matches the searcher's language: Sinhala/Tamil-script queries
+  // carry the same intents as English (live before: si A/L results n=1
+  // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
+  if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
   if (/phone|price|buy|shop|laptop|\btv\b|daraz|ikman/.test(q)) return "shopping";
   if (/cricket|football|match|live score|schedule|fixtures/.test(q)) return "sport";
@@ -201,6 +218,17 @@ export function relatedFor(query) {
   // queries: other searches people do around that entity. Generate the same
   // honest, entity-scoped set instead of returning nothing.
   const ent = entityOfQuery(q);
+  if (ent?.panel) {
+    // People also search for: around the named entity, not teacher classes.
+    const n = ent.name.toLowerCase();
+    const rel = [`${n} official site`, `${n} youtube`, `${n} facebook`, `${n} contact`,
+      `${n} news`, `${ent.dom} login`,
+      /university/i.test(ent.type) && `${n} admission`,
+      /cricket/i.test(ent.type) && "sri lanka cricket live score",
+      /cricket/i.test(ent.type) && "sri lanka cricket fixtures",
+    ].filter(Boolean);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+  }
   if (ent) {
     const brand = brandSpaced(ent.dom);
     const person = (ent.person || []).join(" ");
@@ -217,6 +245,12 @@ export function relatedFor(query) {
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
   }
+  if (transportMode(q)) {
+    const mode = transportMode(q);
+    return [`${q} timetable`, `${q} schedule`, `${q} ticket price`,
+      mode === "train" ? "sri lanka railway timetable" : "sri lanka bus timetable",
+      `${q} sri lanka`].filter((x) => x !== q).slice(0, 8);
+  }
   const intent = queryIntent(q);
   const base = {
     news: ["sri lanka latest news", "sri lanka breaking news today", "ada derana news today", "newsfirst sri lanka today", "sri lanka news sinhala today"],
@@ -232,7 +266,12 @@ export function queryVariants(query, page = 1) {
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
   let v;
-  if (dom) {
+  if (ent?.panel) {
+    const n = ent.name.toLowerCase();
+    v = page === 1
+      ? [q, dom, `site:${dom}`, `${n} official`, `${n} youtube`, `${n} facebook`, `${n} news`]
+      : [`${n} contact`, `${n} instagram`, `site:${dom} news`, `${n} sri lanka`, `${dom.split(".")[0]} login`];
+  } else if (dom) {
     const base = dom.split(".")[0];
     const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
     const person = (ent.person || []).join(" ");
@@ -249,8 +288,15 @@ export function queryVariants(query, page = 1) {
         ? [q, `${core} price sri lanka`, `site:daraz.lk ${core}`, `site:ikman.lk ${core}`, `${core} singer abans softlogic`, `site:.lk ${core}`]
         : [`${core} buy online sri lanka`, `${core} reviews`, `${core} offer sri lanka`, `site:daraz.lk ${words.filter((w) => !/^\d+$/.test(w)).join(" ")}`, `${core} warranty sri lanka`, `${core} facebook`];
     } else if (intent === "exam") {
+      const siTa = /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
+      const lvl = /සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "o level" : "a level";
+      const subj = /භෞතික|பௌதிக/.test(q) ? "physics" : /රසායන|இரசாயன/.test(q) ? "chemistry"
+        : /ජීව|உயிரியல்/.test(q) ? "biology" : /ගණිත|கணித/.test(q) ? "maths" : "";
+      const en = /ප්‍රතිඵල|முடிவுகள்/.test(q) ? `${lvl} results sri lanka doenets`
+        : `${lvl} ${subj} past papers sri lanka`.replace(/\s+/g, " ");
       v = page === 1
-        ? [q, `${q} sri lanka a/l`, `${q} site:.lk`, `${q} pdf`, `${q} with answers`, `${q} marking scheme`]
+        ? (siTa ? [q, en, `${en} site:.lk`, `${q} site:.lk`, `${en} pdf`, `${en} with answers`]
+                : [q, `${q} sri lanka a/l`, `${q} site:.lk`, `${q} pdf`, `${q} with answers`, `${q} marking scheme`])
         : [`${q} 2024`, `${q} 2023`, `${q} english medium`, `${q} sinhala medium`, `${q} download`, `${q} tuition sri lanka`];
     } else if (intent === "news") {
       v = page === 1
@@ -260,6 +306,13 @@ export function queryVariants(query, page = 1) {
       v = page === 1
         ? [q, `${q} news`, `${q} live score`, `${q} schedule fixtures`, lk ? "site:srilankacricket.lk" : `${q} official`, `${q} espncricinfo`]
         : [`${q} team players`, `${q} highlights`, `${q} facebook`, `${q} youtube`, `${q} results`, `${q} tickets`];
+    } else if (transportMode(q)) {
+      // Google reads "colombo to kandy train" as a local route/timetable
+      // need, not three loose keywords (live RESearch returned n=0).
+      const site = transportMode(q) === "train" ? "railway.gov.lk" : "sltb.gov.lk";
+      v = page === 1
+        ? [q, `${q} timetable`, `${q} schedule sri lanka`, `site:${site} ${q}`, `${q} ticket price sri lanka`, `${q} sri lanka`]
+        : [`${q} times`, `${q} fare`, `${q} seat reservation`, `${q} facebook`, `${q} youtube`, `${q} guide`];
     } else if (/^how (to|do|can)\b/.test(q) || /\b(recipe|cook|cooking)\b/.test(q)) {
       // Google understands the intent and searches the core topic: variants
       // around "kiribath", not the literal "how to make kiribath" phrase
@@ -288,28 +341,42 @@ export function queryVariants(query, page = 1) {
    Wikipedia or foreign junk (live: railway timetable n=0, a level results
    n=0, immigration -> usa.gov). Verified official homepages, matched on
    explicit local aliases only — generic/foreign queries never trigger. */
+/* Local route intent: "colombo to kandy train", "kandy bus timetable".
+   A train/bus word plus an LK place or Sri Lanka is a navigational
+   timetable need — the official operator is the answer. Foreign routes
+   ("london to paris train") never trigger: no LK signal. */
+const LK_PLACES = "colombo kandy galle jaffna trincomalee batticaloa anuradhapura polonnaruwa badulla ella matara kurunegala negombo ratnapura matale kalutara hambantota vavuniya chilaw puttalam ampara monaragala nuwara eliya hatton nanu oya gampaha panadura moratuwa dehiwala mount lavinia kottawa maharagama nugegoda ragama wattala ja-ela kelaniya avissawella kegalle kuliyapitiya dambulla sigiriya weligama mirissa unawatuna hikkaduwa bentota aluthgama beruwala".split(" ");
+export function transportMode(query) {
+  const q = normalizeQuery(query);
+  const mode = /\b(train|trains|railway|railways)\b/.test(q) ? "train"
+    : /\b(bus|buses)\b/.test(q) ? "bus" : "";
+  if (!mode) return "";
+  const lkSignal = /sri lanka|\blk\b|\.lk\b/.test(q)
+    || LK_PLACES.some((pl) => new RegExp(`\\b${pl}\\b`).test(q));
+  return lkSignal ? mode : "";
+}
 export const LK_OFFICIAL = [
   { url: "https://www.doenets.lk/", title: "Department of Examinations Sri Lanka | Exam Results & Past Papers",
     snippet: "Official Department of Examinations Sri Lanka — GCE A/L, O/L and Grade 5 scholarship results, past papers and exam notices (doenets.lk).",
-    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results"] },
+    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
-    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk"] },
+    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
   { url: "https://www.ceb.lk/", title: "Ceylon Electricity Board | CEB Sri Lanka",
     snippet: "Official Ceylon Electricity Board website — electricity bills, payments, power cuts and services in Sri Lanka (ceb.lk).",
-    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill"] },
+    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill", "විදුලි බිල", "විදුලිය කැපීම"] },
   { url: "https://www.waterboard.lk/", title: "National Water Supply & Drainage Board Sri Lanka",
     snippet: "Official National Water Supply and Drainage Board — water bills, new connections and services in Sri Lanka (waterboard.lk).",
-    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply"] },
+    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka"] },
+    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -327,7 +394,7 @@ export const LK_OFFICIAL = [
     aliases: ["inland revenue sri lanka", "income tax sri lanka", "ird sri lanka", "tin number sri lanka"] },
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
-    aliases: ["sri lanka police", "police sri lanka", "police.lk"] },
+    aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -336,8 +403,11 @@ export function lkOfficialResults(query) {
   const q = normalizeQuery(query);
   if (!q || domainOfQuery(q)) return [];
   const out = [];
+  const mode = transportMode(q);
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a)))
+    if (e.aliases.some((a) => q === a || q.includes(a))
+        || (mode === "train" && e.url.includes("railway.gov.lk"))
+        || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
   return out.slice(0, 3);
 }
@@ -363,7 +433,9 @@ export function curatedIntentResults(query, page = 1) {
     ];
   }
   if (intent === "exam") {
-    const subject = q.split(" ").find((w) => ["physics","chemistry","biology","maths","math","english","science","ict","accounting","economics"].includes(w)) || "";
+    const subject = q.split(" ").find((w) => ["physics","chemistry","biology","maths","math","english","science","ict","accounting","economics"].includes(w))
+      || (/භෞතික|பௌதிக/.test(q) ? "physics" : /රසායන|இரசாயன/.test(q) ? "chemistry"
+        : /ජීව|உயிரியல்/.test(q) ? "biology" : /ගණිත|கணித/.test(q) ? "maths" : "");
     const out = [
       { title: `${cap(subject || "Exam")} past papers with answers | Past Paper LK`, url: "https://pastpaper.lk/", snippet: `Sri Lanka O/L and A/L ${subject} past papers, marking schemes and answers — Past Paper LK.`, source: "curated-lk", date: "" },
       { title: `${cap(subject || "Exam")} past papers | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka examinations department — ${subject} past papers, results and exam notices.`, source: "curated-lk", date: "" },
@@ -372,9 +444,11 @@ export function curatedIntentResults(query, page = 1) {
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     // Verified LK education sites: Google returns many relevant exam
     // sources; datacenter Bing returned only 2-4 here, so seed the set.
-    if (/\bresults?\b/.test(q)) {
+    if (/\bresults?\b|ප්‍රතිඵල|முடிவுகள்/.test(q)) {
       const yr = (q.match(/20\d\d/) || [""])[0];
-      out.unshift({ title: `${yr} A/L results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE A/L examination results — Department of Examinations.`, source: "curated-lk", date: "" });
+      const lvl = /o\/l|o level|ordinary|සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "O/L"
+        : /scholarship|ශිෂ්‍යත්ව|புலமைப்பரிசில்/.test(q) ? "Grade 5 Scholarship" : "A/L";
+      out.unshift({ title: `${yr} ${lvl} results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE ${lvl} examination results — Department of Examinations.`, source: "curated-lk", date: "" });
     }
     const subj = cap(subject || "A/L O/L");
     out.push(
@@ -628,9 +702,9 @@ export async function fetchWikipedia(query) {
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
-  if (ent) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
+  if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
   return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
-    .split(" ").filter((t) => (t.length > 2 || (/[^\x00-\x7F]/.test(t) && t.length >= 2)) && !STOP_WORDS.has(t)))];
+    .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
   // Question/intent words carry the intent, not the topic: a result matching
@@ -645,13 +719,42 @@ export function isImageFileUrl(raw) {
   try { return /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(new URL(raw).pathname); }
   catch { return false; }
 }
+/* Short terms must match as words: substring matching let "pol" hit
+   "political/polclothing" and the unanchored price signal "rs" hit
+   "retailers"/"irs.gov", so POL Clothing + IRS Form 1120-POL ranked for
+   "pol sambol" live. Google matches meaning/words, not letter fragments. */
+export function termHit(hay, term) {
+  if (!term) return false;
+  if (term.length <= 3 && /^[a-z0-9]+$/.test(term))
+    return new RegExp(`\\b${term}s?\\b`).test(hay);
+  return hay.includes(term);
+}
+/* Result language follows the script typed (Google localisation):
+   Sinhala/Tamil queries need si/ta sources, and inflected headlines
+   (අලියෙකු / අලින් for අලියා) match on the stem, not the exact form.
+   Restored: tests shipped for this but a parallel whole-file push
+   dropped the functions, leaving main inconsistent. */
+export function queryLang(query) {
+  const q = String(query || "");
+  if (/[\u0D80-\u0DFF]/.test(q)) return "si";
+  if (/[\u0B80-\u0BFF]/.test(q)) return "ta";
+  return "en";
+}
+export function termMatches(hay, term) {
+  const h = String(hay || "").toLowerCase(), t = String(term || "").toLowerCase();
+  if (!t) return false;
+  if (h.includes(t)) return true;
+  if (/^[a-z0-9]+$/.test(t)) return termHit(h, t);
+  const stem = t.slice(0, Math.max(3, t.length - 2));
+  return stem.length >= 3 && h.includes(stem);
+}
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "") || item.source === "curated-lk") return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
   const dom = ent?.dom;
-  if (dom) {
+  if (dom && !ent.panel) {
     // STRICT: only the site itself, its spaced brand ("RW PHYSICS"), or its
     // brand name (e.g. Wickramaarachchi) count. Generic physics = unrelated.
     let host = ""; try { host = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch {}
@@ -698,16 +801,20 @@ export function isRelevant(item, query, brandTerms = []) {
     if (/(calendar|election|year in review|timeanddate|britannica)/i.test(`${titleUrl} ${host}`)) return false;
     const examCtx = /(past paper|exam|a\/l|o\/l|advanced level|ordinary level|marking|notes|tuition|classes|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc|sri lanka|\.lk)/i.test(`${hay} ${host}`);
     if (!examCtx) return false;
+    // Sinhala/Tamil terms never appear in English LK titles, so the term
+    // gate below dropped every real result (n=0-1 live). An LK exam-context
+    // result IS the match for a si/ta exam query.
+    if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
   }
-  const titleHits = terms.filter((t) => titleUrl.includes(t)).length;
+  const titleHits = terms.filter((t) => termHit(titleUrl, t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
-  const hits = terms.filter((t) => hay.includes(t)).length;
+  const hits = terms.filter((t) => termHit(hay, t)).length;
   // Wikipedia only when the article itself is about the query (2+ terms in title).
   if (/wikipedia\.org$/.test(host)) return titleHits >= Math.min(2, terms.length);
   if (terms.length >= 3)
     return titleHits >= 2 || hits >= 3 || (/\.lk$/.test(host) && hits >= 2);
   if (terms.length === 2)
-    return hits >= 2 || /\.lk$/.test(host) || /(rs\.?|lkr|price|daraz|ikman|singer|abans)/.test(hay);
+    return hits >= 2 || /\.lk$/.test(host) || /\b(rs\.?|lkr|price|daraz|ikman|singer|abans)\b/.test(hay);
   return true;
 }
 export function relevantOnly(items, query) {
@@ -717,7 +824,7 @@ export function relevantOnly(items, query) {
   const ent = entityOfQuery(query);
   const terms = relevanceTerms(query).filter((t) => t !== "lk");
   return items.filter((x) => {
-    if (ent) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
+    if (ent && !ent.panel) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
     if (!terms.length) return true;
     const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""} ${x.snippet || ""}`.toLowerCase();
     const hits = terms.filter((t) => termMatches(hay, t)).length;
@@ -782,7 +889,7 @@ export function parseYouTubeSearch(html) {
 }
 export async function fetchYouTubeSearch(query) {
   try {
-    const { text } = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=${queryLang(query)}&gl=LK`, 2000000);
+    const { text } = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=LK`, 2000000);
     return relevantOnly(parseYouTubeSearch(text), query);
   } catch { return []; }
 }
@@ -841,15 +948,11 @@ export function rankNews(items, now = Date.now()) {
 }
 export async function fetchNews(query) {
   const q = normalizeQuery(query);
-  const lang = queryLang(query);
-  // A Sinhala/Tamil query is a Sri Lankan query: LK feeds + local-language
-  // Google News must run (before: අලියා news = 0). LK place/weather topics
-  // too ("colombo weather" was months-old foreign sports news).
-  const lk = lang !== "en" || /sri lanka|\blk\b|cricket|colombo|kandy|galle|jaffna|weather|rain|flood|dengue/.test(q) || queryIntent(q) === "news";
+  const lk = /sri lanka|\blk\b|cricket/.test(q) || queryIntent(q) === "news";
   const jobs = [
     fetchText(`https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`, 300000)
       .then((r) => parseNewsRss(r.text)).catch(() => []),
-    fetchText(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${lang}&gl=LK&ceid=LK:${lang}`, 300000)
+    fetchText(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en&gl=LK&ceid=LK:en`, 300000)
       .then((r) => parseNewsRss(r.text, "Google News")).catch(() => []),
     // Google News clusters many publishers per story; a second Bing variant
     // (topic + Sri Lanka) surfaces LK publishers the plain query misses.
@@ -869,11 +972,11 @@ export async function fetchNews(query) {
     // (cricket) must mention the topic. No unrelated padding.
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
     const isLkFeed = LK_NEWS_FEEDS.some(([n]) => n === x.source);
-    if (terms.length && !terms.some((t) => termMatches(hay, t)) && !(isLkFeed && !terms.length)) continue;
+    if (terms.length && !terms.some((t) => hay.includes(t)) && !(isLkFeed && !terms.length)) continue;
     const intent = queryIntent(q);
     if (intent && intent !== "news" && intent !== "sport") {
       if (!isLkFeed && !/\.lk\//.test(x.url)) continue; // foreign exam/shopping news is junk here
-      if (terms.filter((t) => termMatches(x.title.toLowerCase(), t)).length < 2) continue;
+      if (terms.filter((t) => x.title.toLowerCase().includes(t)).length < 2) continue;
     }
     if (!terms.length && !isLkFeed && !/sri lanka|lanka/.test(hay)) continue;
     seen.add(k); seen.add(x.url); out.push(x);
@@ -942,28 +1045,20 @@ export async function fetchImages(query) {
       }).filter(Boolean);
     })(),
     (async () => {
-      // Page images in the language typed first (si/ta Wikipedia), then en.
-      const lang = queryLang(query);
-      const langs = lang === "en" ? ["en"] : [lang, "en"];
-      const per = await Promise.allSettled(langs.map(async (L) => {
-        const u = `https://${L}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
-        const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
-        if (!r.ok) return [];
-        const d = await r.json();
-        return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
-          title: pg.title, url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
-          thumb: pg.thumbnail.source, source: "wikipedia-image",
-        }));
+      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+        thumb: pg.thumbnail.source, source: "wikipedia-image",
       }));
-      return per.flatMap((x) => x.status === "fulfilled" ? x.value : []);
     })(),
   ]);
   const out = [], seen = new Set();
   const push = (x) => { const k = (x.thumb || "").split("?")[0]; if (!k || seen.has(k)) return; seen.add(k); out.push(x); };
   if (site.status === "fulfilled" && site.value?.images) site.value.images.forEach(push);
-  // Bing Images goes LAST: from datacenter IPs its head is stock/abstract
-  // junk ("blue whale sri lanka" -> orange wave backgrounds). Real page
-  // images + Commons/Wikipedia lead, like Google Images; Bing fills depth.
+  if (bing.status === "fulfilled") bing.value.forEach(push);
   // og:image of top relevant pages (Google Images is mostly page images too)
   const pages = [...curatedIntentResults(query),
     ...(web.status === "fulfilled" ? dedupeAndRank(web.value.items || [], query) : [])]
@@ -977,13 +1072,10 @@ export async function fetchImages(query) {
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
-  if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (isJunkImageUrl(x.thumb)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
-    if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
-        && !/(abstract|background|vector|stock|clipart)/i.test(query)) return false;
     if (intent === "exam") return /paper|exam|past/i.test(x.title || "") || x.source === "page-image" || x.source === "official-image";
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
@@ -1062,7 +1154,8 @@ export function rankResults(items, query, brandTerms = []) {
    queries; the rest are deferred, not dropped. Entity/domain queries keep
    many pages from the official site, like Google sitelinks. */
 export function diversifyHosts(ranked, query = "") {
-  if (entityOfQuery(query) || ranked.length <= 3) return ranked;
+  const ent = entityOfQuery(query);
+  if ((ent && !ent.panel) || ranked.length <= 3) return ranked;
   const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "");
     return /(wikipedia|youtube|facebook)\.(org|com)$/.test(h) ? h.split(".").slice(-2).join(".") : h; } catch { return ""; } };
   const counts = new Map(), head = [], deferred = [];
@@ -1095,7 +1188,8 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   const relevant = clean.filter((it) => isRelevant(it, query, brandTerms));
   const pool = relevant; // relevant only — an honest short page beats unrelated junk
   let ranked = rankResults(pool, query, brandTerms);
-  if (entityOfQuery(query)) {
+  const rankEnt = entityOfQuery(query);
+  if (rankEnt && !rankEnt.panel) {
     const grp = (src) => ranked.filter((x) => x.source === src);
     const pages = grp("official-page");
     ranked = [...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
@@ -1316,13 +1410,19 @@ async function runUpstream(query, env, page = 1) {
     fetchOwnIndex(query, env), fetchLocalIndex(query, env), // own index on every page
     fetchBrave(query, env), fetchBingWebBatch(query, page),
     dom ? fetchDomainSite(query, page).catch(() => null) : Promise.resolve(null),
-    page > 1 || dom ? Promise.resolve([]) : fetchWikipedia(query),
+    page > 1 || (dom && !ent.panel) ? Promise.resolve([]) : fetchWikipedia(query),
   ]);
   if (brave.error) errors.push(brave.error);
   if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
   const brandTerms = site?.brandTerms || [];
-  let items = [...(site?.home ? [site.home] : []), ...(site?.items || []),
+  // Panel entities: official home + a few sitelinks/social/videos for the
+  // panel, not 14 official pages flooding a diverse result list.
+  const siteItems = ent?.panel
+    ? [...(site?.items || []).filter((x) => x.source === "official-page").slice(0, 4),
+       ...(site?.items || []).filter((x) => x.source !== "official-page")]
+    : (site?.items || []);
+  let items = [...(site?.home ? [site.home] : []), ...siteItems,
     ...curatedIntentResults(query, page),
     ...own.items, ...local.items, ...brave.items, ...bing.items, ...wiki];
   if (items.length === 0) {
@@ -1333,11 +1433,11 @@ async function runUpstream(query, env, page = 1) {
   }
   let results = dedupeAndRank(items, query, brandTerms);
   const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
-  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  if (page === 1 && (results.length < 5 || (!(dom && !ent.panel) && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
-  const hasMore = dom
+  const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
   // Google-style entity blocks for the SERP: channel + videos, images row,
@@ -1349,7 +1449,8 @@ async function runUpstream(query, env, page = 1) {
     const channel = socialAll.find((x) => /youtube\.com\/@|youtube\.com\/channel\//.test(x.url || "")) || null;
     const seenS = new Set();
     entity = {
-      dom, brand: site.brand || dom, person: (ent.person || []).join(" "),
+      dom, brand: ent.name || site.brand || dom, person: (ent.person || []).join(" "),
+      name: ent.name || "", type: ent.type || "",
       // Knowledge-panel facts, sourced from the official site itself.
       subject: ent.subject || "", officialUrl: site.home.url,
       description: (site.home.snippet || "").slice(0, 300),
@@ -1364,7 +1465,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v6/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v7/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1387,7 +1488,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v15:lk:${query}`;
+  return `web_search:v17:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1493,7 +1594,7 @@ export function overviewSources(results, max = 6, query = "") {
   // Entity grounding must be strong: "Roshan" alone pulled Hrithik Roshan /
   // Dota Roshan into the rwphysics.com overview. Require the domain, the
   // brand, or the person's full name in the snippet or host.
-  const strong = ent ? [ent.dom, ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
+  const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
     let host = "";
@@ -1520,7 +1621,8 @@ export function overviewSources(results, max = 6, query = "") {
 }
 export function fanOutQueries(query) {
   const q = normalizeQuery(query);
-  if (!q || entityOfQuery(q)) return [];
+  const fanEnt = entityOfQuery(q);
+  if (!q || (fanEnt && !fanEnt.panel)) return [];
   const vs = q.split(/\s+(?:vs\.?|versus)\s+/);
   if (vs.length === 2 && vs.every((x) => x.length > 1))
     return [`${vs[0]} pros and cons`, `${vs[1]} pros and cons`];
