@@ -4936,7 +4936,7 @@
     opts = opts || {};
     function done(summary, text, ok, key){
       if (key) accMarkCheck(key, ok);
-      localReply("", text, opts);
+      if (!(opts && opts.summaryOnly)) localReply("", text, opts); /* javesdev4 */
       return { summary:summary, text:text };
     }
     if (acct === "github") {
@@ -5016,7 +5016,7 @@
     }
     if (acct === "research") {
       return researchDeepCheck(true).then(function(r){
-        localReply("", r.lines.join("\n"), opts);
+        if (!(opts && opts.summaryOnly)) localReply("", r.lines.join("\n"), opts); /* javesdev4 */
         return { summary:"RESearch test eka kala" + (r.ok ? " ✅" : " — awulak thiyenawa"),
                  text:r.lines.join("\n") };
       });
@@ -6754,7 +6754,7 @@
     if (!IS_STARK && /(siyalu wada|hakiyawan|monawada puluwan|oba nathuwa|muse nathuwa|serama wada karanna puluwanda)/i.test(t) &&
         !/(check|balanna|report|wadada|status)/i.test(t)) {
       claim();
-      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🔗 Ekawara commands: **bank balanna, shorts balanna, robotsla wadada** — serama karala ekama report ekak\n- 🔐 Accounts serama test: **accounts serama test karanna** (GitHub + Cloudflare + RESearch + Gemini + Google)\n- 🔗 Check + accounts ekawara: **bank balanna ha accounts serama test karanna**\n- 📩 Robot commands 2k ekawara: **robot command: bank balanna; robot command: crawl balanna** · pending eke **command 1 status**\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
+      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🔗 Ekawara commands: **bank balanna, shorts balanna, robotsla wadada** — serama karala ekama report ekak\n- 🔐 Accounts serama test: **accounts serama test karanna** (GitHub + Cloudflare + RESearch + Gemini + Google)\n- 🔗 Check + accounts ekawara: **bank balanna ha accounts serama test karanna**\n- 📩 Robot commands 2k ekawara: **robot command: bank balanna; robot command: crawl balanna** · pending eke **command 1 status**\n- 🔗 Check + robot command + accounts ekawara: **bank balanna ha robot command: crawl balanna ha accounts serama test karanna** — ekama report ekak\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
       return true;
     }
     /* javesdev3: pending command ekaka status number/id eken balanna */
@@ -6803,16 +6803,23 @@
       return true;
     }
     /* javesdev2: ekawara check commands 2-3k dunnaama serama karala ekama report ekak denawa */
-    if (!IS_STARK && !/robot command\s*[:\-]/.test(t)) {
+    /* javesdev4: robot command ekakuth ekawara dunnaath (ha wen karala) serama karanawa */
+    if (!IS_STARK) {
+      var segs4 = text.split(/\s+ha\s+/i), robotSegs4 = [], otherSegs4 = [];
+      segs4.forEach(function(sg){ (/robot command\s*[:\-]/i.test(sg) ? robotSegs4 : otherSegs4).push(sg); });
+      var ot4 = " " + otherSegs4.join(" ha ").toLowerCase() + " ";
+      var robotCmds4 = [];
+      robotSegs4.forEach(function(sg){ sg.replace(/robot command\s*[:\-]\s*([^;]+)/gi, function(m, c){ robotCmds4.push(c.trim()); return m; }); });
       var chk = [];
-      if (/robots?(?:la)?\s*(wadada|wada\s*da|balanna|pennanna|status|kohomada)/.test(t)) chk.push("robots");
-      if (/bank(\s+eka)?\s*(check|balanna|wadada|status)/.test(t)) chk.push("bank");
-      if (/shorts(\s+eka)?\s*(check|balanna|wadada|status)/.test(t)) chk.push("shorts");
-      if (/(pending commands|yawapu commands)/.test(t)) chk.push("pending");
-      if (/\b(index|crawl)\b[^.]*\b(balanna|check|status|pennanna|kiyada)\b/.test(t)) chk.push("index");
+      if (/robots?(?:la)?\s*(wadada|wada\s*da|balanna|pennanna|status|kohomada)/.test(ot4)) chk.push("robots");
+      if (/bank(\s+eka)?\s*(check|balanna|wadada|status)/.test(ot4)) chk.push("bank");
+      if (/shorts(\s+eka)?\s*(check|balanna|wadada|status)/.test(ot4)) chk.push("shorts");
+      if (/(pending commands|yawapu commands)/.test(ot4)) chk.push("pending");
+      if (/\b(index|crawl)\b[^.]*\b(balanna|check|status|pennanna|kiyada)\b/.test(ot4)) chk.push("index");
       /* javesdev3: check 1k + accounts test ekawara dunnaath serama karanawa */
-      var acctTest = /(accounts?\s+(serama\s+)?(test|check)|serama\s+accounts?\s+(test|check)|mage accounts[^.]*(test|check))/.test(t);
-      if (chk.length >= 2 || (chk.length >= 1 && acctTest)) {
+      var acctTest = /(accounts?\s+(serama\s+)?(test|check)|serama\s+accounts?\s+(test|check)|mage accounts[^.]*(test|check))/.test(ot4);
+      if (chk.length >= 2 || (chk.length >= 1 && acctTest) ||
+          (chk.length >= 1 && robotCmds4.length >= 1) || (acctTest && robotCmds4.length >= 1)) {
         claim();
         Promise.all([
           fetch(RS_WORKER + "/robots").then(function(r){return r.json();}).catch(function(){return null;}),
@@ -6832,13 +6839,47 @@
             if (c === "pending") return "- \u{1F4E9} Pending robot commands: **" + pend + "**";
             return "- \u{1F50E} Index pages: **" + (stats.pages||"?") + "** (LK " + (stats.lkPages||"?") + "), queue **" + (stats.queueSize||"?") + "**, backend **" + (stats.backend||"?") + "**";
           });
-          localReply(text, "\u2705 **Check " + chk.length + "ma kala, Madusara:**\n" + lines.join("\n") +
-            (acctTest ? "\n\n🔐 Dan accounts test karanawa..." : "\nThawa command ekak denna — **bank balanna ha accounts serama test karanna** wage ekawara wada 2-3kuth puluwan."), opts);
-          if (acctTest && typeof testAccount === "function") {
-            ["github","cloudflare","research","gemini","google"].reduce(function(p, a){
-              return p.then(function(){ return testAccount(a, opts); }).catch(function(){ return null; });
-            }, Promise.resolve());
-          }
+          /* javesdev4: robot commands yawanna + accounts summary — serama ekama report ekak */
+          var route4 = function(cmd){
+            var rc = cmd.toLowerCase(), bn = rc.match(/bank\s*([1-5])\b/);
+            return bn ? "bank" + bn[1]
+              : /(visa|payout)/.test(rc) ? "bank3"
+              : /followers/.test(rc) ? "bank2"
+              : /(earnings|creator)/.test(rc) ? "bank4"
+              : /shorts/.test(rc) ? "bank5"
+              : /bank/.test(rc) ? "bank1"
+              : /travel/.test(rc) ? "travel"
+              : /(javes development|javesdev|hakiyawan)/.test(rc) ? "javesdev"
+              : /stark/.test(rc) ? "stark"
+              : /(study|google|ranking|serp|autocomplete|media|entity|speed|overall|teacher)/.test(rc) ? "study"
+              : /(crawl|index)/.test(rc) ? "crawl"
+              : /javes/.test(rc) ? "javes" : "crawl";
+          };
+          var sendRobots4 = robotCmds4.length ? Promise.all(robotCmds4.slice(0,5).map(function(cmd){
+            var target = route4(cmd);
+            return fetch(RS_WORKER + "/robots/command", { method:"POST", headers:{ "Content-Type":"application/json" },
+              body: JSON.stringify({ robot: target, command: cmd }) })
+              .then(function(r){ return r.json(); })
+              .then(function(d){ return "- **" + target + "**: " + cmd + (d.ok ? " ✅ yawwa" : " ⚠️ yawanna bari una"); })
+              .catch(function(){ return "- **" + target + "**: " + cmd + " ⚠️ yawanna bari una"; });
+          })) : Promise.resolve([]);
+          var acctSummary4 = (acctTest && typeof testAccount === "function")
+            ? ["github","cloudflare","research","gemini","google"].reduce(function(p, a){
+                return p.then(function(acc){
+                  return testAccount(a, { summaryOnly:true }).then(function(r){
+                    acc.push("- " + ((r && r.summary) || (a + " test eka kala"))); return acc;
+                  }).catch(function(){ acc.push("- " + a + " test eka bari una ⚠️"); return acc; });
+                });
+              }, Promise.resolve([]))
+            : Promise.resolve([]);
+          Promise.all([sendRobots4, acctSummary4]).then(function(res4){
+            var parts4 = [];
+            if (chk.length) parts4.push("\u2705 **Check " + chk.length + "ma kala, Madusara:**\n" + lines.join("\n"));
+            if (res4[0].length) parts4.push("🤖 **Robot commands " + res4[0].length + "ma yawwa:**\n" + res4[0].join("\n"));
+            if (res4[1].length) parts4.push("🔐 **Accounts test summary:**\n" + res4[1].join("\n"));
+            localReply(text, parts4.join("\n\n") +
+              "\nThawa ekawara denna puluwan: **bank balanna ha robot command: crawl balanna ha accounts serama test karanna**", opts);
+          });
         });
         return true;
       }
