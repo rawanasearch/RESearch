@@ -2764,19 +2764,55 @@ export function extractStructured(html, baseUrl) {
   const htmlLang = ((doc.match(/<html[^>]+lang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
   const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))
     || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
-  let ld = {};
+  // Index quality (crawl robot 5): read EVERY JSON-LD entity (arrays and
+  // @graph included), not just the first headline. FAQ Q&A, Product
+  // price/availability, Course provider, Event/Video/Job and breadcrumb
+  // names are indexable text Google uses; og:site_name/keywords alone are
+  // NOT structured data, so they no longer exempt thin pages from the
+  // thin-page skip or inflate structuredPages in /crawl/stats.
+  const entities = [];
+  const collect = (j, depth = 0) => {
+    if (!j || depth > 3) return;
+    if (Array.isArray(j)) { for (const x of j) collect(x, depth + 1); return; }
+    if (typeof j !== "object") return;
+    if (Array.isArray(j["@graph"])) for (const g of j["@graph"]) collect(g, depth + 1);
+    if (j["@type"]) entities.push(j);
+  };
   for (const m of doc.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try { let j = JSON.parse(m[1].trim()); if (Array.isArray(j)) j = j[0];
-      if (j && j["@graph"]) j = j["@graph"].find((g) => /Article|News|Product|Course|Organization|WebPage/i.test(g["@type"] || "")) || j["@graph"][0];
-      if (j && (j.headline || j.name)) { ld = j; break; } } catch {}
+    try { collect(JSON.parse(m[1].trim())); } catch {}
   }
-  const author = typeof ld.author === "string" ? ld.author : (ld.author?.name || (Array.isArray(ld.author) ? ld.author[0]?.name : "") || "");
-  const published = ld.datePublished || meta("article:published_time") || meta("date") || "";
-  const parts = [ld.headline, ld.name, ld.description, author, ld["@type"], meta("og:site_name"), meta("keywords")]
-    .filter((x) => typeof x === "string" && x.length > 2);
+  const ld = entities.find((e) => /Article|News|Product|Course|Event|Video|Job|Organization|WebPage/i.test(String(e["@type"] || "")) && (e.headline || e.name))
+    || entities.find((e) => e.headline || e.name) || entities[0] || {};
+  const nameOf = (v) => typeof v === "string" ? v : (v?.name || (Array.isArray(v) ? nameOf(v[0]) : "") || "");
+  const clean = (v) => decodeEnt(String(v || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const author = nameOf(ld.author) || nameOf(entities.find((e) => e.author)?.author);
+  const published = ld.datePublished || entities.find((e) => e.datePublished)?.datePublished
+    || meta("article:published_time") || meta("date") || "";
+  const parts = [];
+  const push = (v) => { const s = clean(v); if (s.length > 2 && !parts.includes(s)) parts.push(s); };
+  for (const e of entities.slice(0, 12)) {
+    push(e.headline); push(e.name); push(e.description); push(nameOf(e.author));
+    push(Array.isArray(e["@type"]) ? e["@type"][0] : e["@type"]);
+    push(nameOf(e.brand)); push(nameOf(e.provider)); push(nameOf(e.location));
+    push(e.location?.address?.addressLocality); push(e.employmentType);
+    push(e.startDate); push(e.uploadDate); push(e.duration);
+    const offers = Array.isArray(e.offers) ? e.offers : (e.offers ? [e.offers] : []);
+    for (const o of offers.slice(0, 3)) {
+      const price = o?.price ?? o?.priceSpecification?.price;
+      if (price != null && price !== "") push(String(price) + " " + (o.priceCurrency || o.priceSpecification?.priceCurrency || ""));
+      if (o?.availability) push(String(o.availability).split("/").pop());
+    }
+    if (e.aggregateRating?.ratingValue) push("rating " + e.aggregateRating.ratingValue);
+    const faq = Array.isArray(e.mainEntity) ? e.mainEntity : (e.mainEntity ? [e.mainEntity] : []);
+    for (const q of faq.slice(0, 5)) { push(q?.name); push(q?.acceptedAnswer?.text); }
+    const crumbs = Array.isArray(e.itemListElement) ? e.itemListElement : [];
+    for (const c of crumbs.slice(0, 8)) push(c?.name || c?.item?.name);
+  }
+  push(meta("og:site_name")); push(meta("keywords"));
+  const structured = entities.some((e) => e["@type"] && (e.headline || e.name || e.mainEntity || e.itemListElement || e.offers));
   return { canonical, feeds, hreflangs, htmlLang, published: String(published).slice(0, 40),
-    type: String(ld["@type"] || meta("og:type") || ""), author: String(author || "").slice(0, 80),
-    structured: parts.length > 0, text: parts.join(" ").slice(0, 1000) };
+    type: String((Array.isArray(ld["@type"]) ? ld["@type"][0] : ld["@type"]) || meta("og:type") || ""), author: String(author || "").slice(0, 80),
+    structured, text: parts.join(" ").slice(0, 1200) };
 }
 export function parseFeed(xml, cap = 30) {
   const out = [];
@@ -3056,6 +3092,24 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
 export async function crawlStats(env) {
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  // D1 read guard (crawl robot 5): the ~15 aggregate scans below run on
+  // every crawl (240/day) plus every robot/JAVES check, and live stats
+  // hit D1's free daily row-read limit (statsErrors, 2026-12-21). Cache
+  // the aggregate report in KV for 10 minutes (2 minutes when degraded,
+  // so a limit error is not re-burned by every checker); cheap KV run
+  // counters are overlaid fresh on a cache hit.
+  if (kv && env.DB) {
+    const cached = await kv.get("crawl:statsCache", "json").catch(() => null);
+    if (cached?.data && Date.now() - (cached.at || 0) < (cached.ttl || 600000)) {
+      const today = new Date().toISOString().slice(0, 10);
+      return { ...cached.data, pages: Math.max(cached.data.pages || 0, stats.pages || 0),
+        runs: stats.runs || cached.data.runs || 0, lastRun: stats.lastRun || cached.data.lastRun,
+        pagesToday: stats.day === today ? (stats.pagesToday || 0) : (cached.data.pagesToday || 0),
+        queuePruned: stats.queuePruned || cached.data.queuePruned || 0,
+        lastRunStats: stats.lastRunStats || cached.data.lastRunStats,
+        statsCachedAt: new Date(cached.at).toISOString() };
+    }
+  }
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
   let filePages = null, imagePages = null, domains = null, stalePages = null;
   const statsErrors = [];
@@ -3121,7 +3175,7 @@ export async function crawlStats(env) {
     pausedHosts = Object.entries(saved).filter(([, u]) => u > Date.now())
       .sort((a, b) => b[1] - a[1]).slice(0, 10)
       .map(([host, until]) => ({ host, until: new Date(until).toISOString() })); }
-  return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
+  const report = { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
     pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 240 : 240, // cron */6 = 240 runs/day
@@ -3140,9 +3194,12 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "json-ld-entity-quality", "stats-d1-read-cache"],
     statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
+  if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(
+    { at: Date.now(), ttl: statsErrors.length ? 120000 : 600000, data: report })).catch(() => {});
+  return report;
 }
 /* ---------- JAVES Robots command center ---------- */
 export const ROBOT_LIST = [

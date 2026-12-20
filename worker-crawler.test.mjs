@@ -755,4 +755,45 @@ await t("crawl13: stats fault isolation + redirect loop park", async () => {
   const sum = summarizeCrawlRun([{ url: loop.url }], [{ ...loop, fetchMs: 10 }], { loopParked: 2 });
   assert.equal(sum.loopParked, 2);
 });
+
+await t("crawl5: JSON-LD entity quality, og-only is not structured", () => {
+  const ogOnly = extractStructured(
+    `<html><head><meta property="og:site_name" content="Stub LK"><meta name="keywords" content="physics tuition"></head><body>coming soon</body></html>`,
+    "https://stub.lk/x");
+  assert.equal(ogOnly.structured, false, "og:site_name/keywords alone must not exempt thin pages");
+  assert.ok(ogOnly.text.includes("physics tuition"), "og/keywords still indexable text");
+  assert.equal(isThinPage({ url: "https://stub.lk/x", text: "coming soon", structured: ogOnly.structured }), true);
+  const html = `<html><head>
+    <script type="application/ld+json">{"@graph":[
+      {"@type":"WebSite","name":"Classes LK"},
+      {"@type":"Course","name":"A/L Physics 2027","provider":{"name":"RW Physics"},
+       "offers":{"@type":"Offer","price":"5000","priceCurrency":"LKR","availability":"https://schema.org/InStock"}},
+      {"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Class fees kohomada?",
+        "acceptedAnswer":{"@type":"Answer","text":"<p>Maseta Rs. 5,000</p>"}}]},
+      {"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home"},
+        {"@type":"ListItem","position":2,"item":{"name":"Physics Classes"}}]}]}</script>
+    <script type="application/ld+json">[{"@type":"Product","name":"Physics Book","brand":{"name":"Notes LK"},
+      "aggregateRating":{"@type":"AggregateRating","ratingValue":"4.8"}}]</script>
+    </head><body></body></html>`;
+  const st = extractStructured(html, "https://classes.lk/physics");
+  assert.equal(st.structured, true);
+  for (const s of ["A/L Physics 2027", "RW Physics", "5000 LKR", "InStock",
+      "Class fees kohomada?", "Maseta Rs. 5,000", "Physics Classes", "Physics Book", "rating 4.8"])
+    assert.ok(st.text.includes(s), "structured text includes " + s);
+  assert.ok(!st.text.includes("<p>"), "FAQ answer HTML stripped");
+});
+
+await t("crawl5: stats KV cache cuts D1 aggregate reads", async () => {
+  const db = fakeD1(), kv = fakeKV();
+  await indexPage({ DB: db, POSTS_KV: kv }, { url: "https://cache.lk/a", title: "Cache Page", description: "c", text: "cache alpha beta gamma ".repeat(4) });
+  const first = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(first.pages, 1); assert.equal(first.statsCachedAt, undefined);
+  const origPrepare = db.prepare.bind(db);
+  db.prepare = () => { throw new Error("d1-read-limit"); };
+  const second = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(second.pages, 1, "cached report served without D1 reads");
+  assert.ok(second.statsCachedAt, "cache hit is labelled");
+  assert.deepEqual(second.statsErrors, [], "no fresh D1 error burned on cache hit");
+  db.prepare = origPrepare;
+});
 console.log(n + " passed");
