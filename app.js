@@ -1329,6 +1329,35 @@ function lazyStart(el,fn){
   io.observe(el);
 }
 /* ---- Results: time filter, pagination, count line, thumbs feedback ---- */
+/* Operator filters for client-side blocks (Top stories / Wikipedia cards):
+   the Worker filters web results, but these blocks fetch separately and
+   leaked Wikipedia back into "-site:wikipedia.org" searches (live check
+   2026-12-20). Same semantics as Worker parseOperators, small version. */
+function rsOpFilter(items,q){
+  const exSites=[...String(q).matchAll(/(?:^|\s)-site:([a-z0-9.-]+)/gi)].map(m=>m[1].toLowerCase());
+  const site=(String(q).match(/(?:^|\s)site:([a-z0-9.-]+)/i)||[])[1]?.toLowerCase()||null;
+  const inurl=[...String(q).matchAll(/\binurl:([a-z0-9._~-]+)/gi)].map(m=>m[1].toLowerCase());
+  const excl=[...String(q).matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map(m=>m[1].toLowerCase());
+  if(!exSites.length&&!site&&!inurl.length&&!excl.length)return items;
+  return (items||[]).filter(x=>{
+    let host="",path="";try{const u=new URL(x.url);host=u.hostname.replace(/^www\./,"").toLowerCase();path=(u.pathname+u.search).toLowerCase();}catch(e){}
+    const hm=d=>host===d||host.endsWith("."+d);
+    if(site&&!hm(site))return false;
+    if(exSites.some(hm))return false;
+    if(inurl.some(w=>!path.includes(w)))return false;
+    const hay=((x.title||"")+" "+(x.url||"")+" "+(x.snippet||"")).toLowerCase();
+    if(excl.some(w=>hay.includes(w)))return false;
+    return true;
+  });
+}
+function rsWikiAllowed(q){
+  const exSites=[...String(q).matchAll(/(?:^|\s)-site:([a-z0-9.-]+)/gi)].map(m=>m[1].toLowerCase());
+  if(exSites.some(d=>"en.wikipedia.org"===d||"en.wikipedia.org".endsWith("."+d)))return false;
+  const site=(String(q).match(/(?:^|\s)site:([a-z0-9.-]+)/i)||[])[1]?.toLowerCase();
+  if(site&&!("en.wikipedia.org"===site||"en.wikipedia.org".endsWith("."+site)))return false;
+  if(/\b(inurl|filetype|after|before):/i.test(q))return false;
+  return true;
+}
 let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
 function renderWebPage(box){
   const total=WEB_RS.length;
@@ -2083,7 +2112,7 @@ async function webRes(w,q){
   const nBox=document.createElement("div");nBox.className="news-strip";w.appendChild(nBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")&&/\b(news|today|breaking|cricket|football|match|election|live score)\b/i.test(q)){
     gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,5);if(!rs.length)return;
+      if(k!==Q)return;const rs=rsOpFilter(d.results||[],q).slice(0,5);if(!rs.length)return;
       nBox.innerHTML=`<div class="img-h">📰 Top stories</div>`+rs.map(x=>`<article class="rc"><a class="rc-t" target="_blank" rel="noopener" href="${esc(x.url)}">${esc(x.title||x.url)}</a><p class="rc-s">${x.date?`<span class="rc-date">${esc(String(x.date).slice(0,16))} — </span>`:""}${esc(x.snippet||"")}</p><div class="mu" style="font-size:12px">${esc(x.source||"")}</div>${x.thumb?`<img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:220px;border-radius:10px;margin-top:6px">`:""}</article>`).join("");
     }).catch(()=>{});
   }
@@ -2127,7 +2156,8 @@ applySafety();
   }
   w.onclick=e=>{const ex=e.target.closest("a[data-exact]");if(ex){e.preventDefault();window.RS_EXACT=ex.dataset.exact;$("#q2").value=ex.dataset.exact;doSearch(ex.dataset.exact);return;}const a=e.target.closest("a[data-q]");if(a){e.preventDefault();window.RS_EXACT="";$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
-  const rs=await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(q):q;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}}));
+  const wikiQ=q.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi," ").replace(/(?:^|\s)-[a-z0-9]+/gi," ").replace(/\s+/g," ").trim()||q;
+  const rs=rsWikiAllowed(q)?await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(wikiQ):wikiQ;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}})):[{lg:"en",h:[]}];
   if(k!==Q)return;
   const noHits=rs.every(r=>!r.h.length);const sg=noHits?rs.map(r=>r.sg).find(Boolean):null;
   if(sg)w.insertAdjacentHTML("beforeend",`<div class="card">Did you mean: <a href="#" data-q="${esc(sg)}"><b>${esc(sg)}</b></a>?</div>`);
