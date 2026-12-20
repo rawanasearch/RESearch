@@ -884,7 +884,7 @@ async function fetchLiveVideos(q){
   // 2. Cloudflare Worker video endpoint (if configured)
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     try{
-      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`);
+      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`,25000);
       if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",duration:v.duration||"Video",durationSec:v.durationSec||0,date:v.date?new Date(v.date).getTime():Date.now()}));
     }catch(e){}
   }
@@ -1190,7 +1190,8 @@ function resetSettings(){
 function workerOn(){return typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_");}
 async function renderBraveImages(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="img"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,30000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="img"||Q!==q)return true;
@@ -1200,12 +1201,13 @@ async function renderBraveImages(q){
 }
 async function renderBraveNews(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="news"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,25000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
   $("#rb").innerHTML=rs.map(x=>{const t=Date.parse(x.date||x.age||"");const meta=[x.source||hostOf(x.url),t?relTime(t,uiLang()):""].filter(Boolean).join(" · ");
-    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
+    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:""})}).join("");
   return true;
 }
 /* Mobile bottom navigation */
