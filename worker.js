@@ -1502,6 +1502,13 @@ export function tanglishSuggestions(q) {
   if (!/sri lanka|ilankai|tamil/.test(query)) { push(query + " sri lanka"); push(query + " tamil"); }
   return out.slice(0, 6);
 }
+export function lkExamSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const m = query.match(/^(a level|o level|a\/l|o\/l|scholarship)(\s+results?)?$/);
+  if (!m) return [];
+  const base = m[1] + " results";
+  return [base + " sri lanka", base + " doenets.lk", base + " online sri lanka", base + " release date sri lanka"];
+}
 export function rankSuggestions(q, lists) {
   const query = String(q || "").trim().toLowerCase();
   const qLang = suggestLang(query);
@@ -1519,6 +1526,11 @@ export function rankSuggestions(q, lists) {
       if (/\bada ok\b/.test(t) && !/\bada ok\b/.test(query)) return;
       if (/\bnewsletter\b/.test(t) && !/\bnewsletter\b/.test(query)) return;
       if (/\bcrypto\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\bcrypto\b/.test(query)) return;
+      // "ada newsday resort and spa" / "ada newday resort hotel" for "ada
+      // news": Newsday is a US paper, the resort is in Turkey -- neither is
+      // the Sri Lankan news the user typed. Drop unless typed.
+      if (/\b(newsday|newday)\b/.test(t) && !/\b(newsday|newday)\b/.test(query)) return;
+      if (/\b(resort|spa|hotel)\b/.test(t) && /\b(news|puwath|seithi|seithigal)\b/.test(query) && !/\b(resort|spa|hotel)\b/.test(query)) return;
       let s = weight / (i + 1);
       if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
       else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
@@ -1528,7 +1540,17 @@ export function rankSuggestions(q, lists) {
       if (query) for (const tok of query.split(" "))
         if (tok.length > 2 && !SINGLISH_WORDS.has(tok) && !TANGLISH_WORDS.has(tok) && !t.split(/[^a-z0-9]+/).some((x) => x.startsWith(tok) || tok.startsWith(x))) s -= 2.0;
       if (/sri lanka|colombo|\.lk\b/.test(t)) s += 1.0;        // location signal
-      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 1.0; // US carrier junk, not LK
+      if (/\b(plans|carrier|verizon|t-mobile|at&t)\b/.test(t) && !/\b(plans|carrier)\b/.test(query)) s -= 2.5; // US carrier junk, not LK
+      // LK exam intent: "a level result" led with UK "results day 2026"
+      // rows, Sri Lanka rows 5th. Location weighs exam predictions too.
+      if (/\b(a level|o level|a\/l|o\/l|scholarship)\b/.test(query)) {
+        if (/sri lanka|doenets/.test(t)) s += 1.5;
+        if (/\bresults day\b/.test(t) && !/sri lanka/.test(t)) s -= 1.5; // UK results day
+      }
+      // Teacher/domain token: "rwphysics" -> "physics" drops the typed
+      // prefix; "rw physical therapy" is a US clinic chain, not RW Physics.
+      if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 2.0;
+      if (/\b(physical therapy|physiotherapy|physiotherapist)\b/.test(t) && !/therap|physio/.test(query)) s -= 1.5;
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1607,7 +1629,7 @@ async function suggestFor(q) {
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q)], ...(await Promise.all(jobs))];
+  const lists = [[...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
@@ -2738,29 +2760,6 @@ export async function crawlStats(env) {
     abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
-/* ---------- JAVES Robots command center ---------- */
-export const ROBOT_LIST = [
-  { id:"crawl", name:"Crawl robots 25", desc:"Winadi 8n 8ta web pages index karanawa (4500/day)", every:"8m" },
-  { id:"study", name:"Google study robots 10", desc:"Winadi 15n 15ta RESearch Google wage hadanawa", every:"15m" },
-  { id:"travel", name:"Travel tab robot", desc:"Winadi 15n 15ta Travel tab eka hadanawa", every:"15m" },
-  { id:"javes", name:"JAVES agents 12", desc:"JAVES + Tony agents", every:"chat" },
-];
-export function cleanRobotCommand(robot, command){
-  const r=String(robot||"crawl").toLowerCase().trim();
-  const c=String(command||"").replace(/\s+/g," ").trim().slice(0,500);
-  if(!ROBOT_LIST.some(x=>x.id===r)) return null;
-  if(c.length<3) return null;
-  if(/(password|secret|token|api[_ -]?key)\s*[:=]/i.test(c)) return null;
-  return {robot:r, command:c};
-}
-async function loadRobotCommands(env){
-  if(!env.POSTS_KV) return [];
-  const v=await env.POSTS_KV.get("javes:commands","json").catch(()=>null);
-  return Array.isArray(v)?v:[];
-}
-async function saveRobotCommands(env,list){
-  if(env.POSTS_KV) await env.POSTS_KV.put("javes:commands",JSON.stringify(list.slice(0,100)));
-}
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
@@ -3035,29 +3034,6 @@ export default {
         { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
-        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-    }
-
-    if (reqUrl.pathname === "/robots" && request.method === "GET") {
-      const stats = await crawlStats(env);
-      const commands = await loadRobotCommands(env);
-      return new Response(JSON.stringify({ ok:true, robots:ROBOT_LIST, stats, commands:commands.slice(0,20) }),
-        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
-    }
-    if (reqUrl.pathname === "/robots/commands" && request.method === "GET") {
-      return new Response(JSON.stringify({ ok:true, commands:(await loadRobotCommands(env)).slice(0,50) }),
-        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
-    }
-    if (reqUrl.pathname === "/robots/command" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const clean = cleanRobotCommand(body.robot, body.command);
-      if (!clean) return new Response(JSON.stringify({ error: "Robot ho command eka hari na. Password/token danna epa." }),
-        { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-      const item = { id: Date.now().toString(36)+Math.random().toString(36).slice(2,7), ...clean, status:"pending", at:new Date().toISOString(), via:"javes" };
-      const m = clean.command.match(/https?:\/\/[^\s]+/i);
-      if (m) { const u=crawlableUrl(m[0]); if(u){ const added=await enqueueUrls(env,[u],0,"submit"); item.status=added>0?"queued-crawl":"pending"; item.url=u; } }
-      const list = await loadRobotCommands(env); list.unshift(item); await saveRobotCommands(env,list);
-      return new Response(JSON.stringify({ ok:true, command:item }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (reqUrl.pathname === "/site" && request.method === "GET") {
