@@ -687,7 +687,7 @@ html.rs-hc a{color:#ffff00}
   <button class="ib" id="lens" title="Visual search">📷</button>
   <button class="ai" id="aiT" aria-pressed="true"><span id="aiL">AI Deep Search</span><i class="sw2 on"></i></button>
  </div><div id="ac"></div></div>
- <div class="row" style="margin-top:24px;justify-content:center;flex-wrap:wrap"><button class="btn" id="go">RESearch</button><a class="btn" id="javesBtn" href="bot/" aria-label="JAVES AI assistant open karanna" style="text-decoration:none;background:linear-gradient(90deg,#4f46e5,#06b6d4);color:#fff;font-weight:800;border-color:transparent">🤖 JAVES</a><button class="btn" id="lucky">I'm Feeling Lucky</button></div>
+ <div class="row" style="margin-top:24px;justify-content:center;flex-wrap:wrap"><button class="btn" id="go">RESearch</button><a class="btn" id="starkBtn" href="bot/?ai=stark" aria-label="STARK AI assistant open karanna" style="text-decoration:none;background:linear-gradient(90deg,#b91c1c,#f59e0b);color:#fff;font-weight:800;border-color:transparent">⚡ STARK</a><button class="btn" id="lucky">I'm Feeling Lucky</button></div>
    <div id="recent" class="recent"></div>
 <div id="rs-home"></div>
 <div id="rs-sugg" hidden></div>
@@ -6252,6 +6252,8 @@ setTimeout(async()=>{
         if(sessionStorage.getItem("rs_sw_reloaded_v137"))return;
         sessionStorage.setItem("rs_sw_reloaded_v137","1");
       }catch(e){return;}
+      const busy=()=>{try{const vis=id=>{const e=document.getElementById(id);return e&&getComputedStyle(e).display!=="none"&&e.getAttribute("aria-hidden")!=="true"};return vis("shortsPanel")||vis("rsReader")||vis("javesPanel")}catch(e){return false}};
+      if(busy()){const t=setInterval(()=>{if(!busy()){clearInterval(t);location.reload()}},2000);return;}
       location.reload();
     });
     window.addEventListener("load",()=>{
@@ -7791,6 +7793,8 @@ td,th{overflow-wrap:anywhere}
         if(Date.now()-last<15000)return;
         sessionStorage.setItem("rs_sw_reloaded_at",String(Date.now()));
       }catch(e){return;}
+      const busy=()=>{try{const vis=id=>{const e=document.getElementById(id);return e&&getComputedStyle(e).display!=="none"&&e.getAttribute("aria-hidden")!=="true"};return vis("shortsPanel")||vis("rsReader")||vis("javesPanel")}catch(e){return false}};
+      if(busy()){const t=setInterval(()=>{if(!busy()){clearInterval(t);location.reload()}},2000);return;}
       location.reload();
     });
     const checkUpdate=()=>{
@@ -9324,9 +9328,9 @@ function showGoogleSetupGuide() {
   <button type="button" class="bn" data-bnav="saved"><span class="bi">🔖</span><span>Travel</span></button>
   <button type="button" class="bn" data-bnav="settings"><span class="bi">⚙️</span><span>Settings</span></button>
 </nav>
-<!-- JAVES side panel (Gemini-in-Chrome wage): page eka ehemama, dakunu paththe panel ekak -->
+<!-- STARK side panel (Gemini-in-Chrome wage): page eka ehemama, dakunu paththe panel ekak -->
 <style>
-#javesFab{position:fixed;right:16px;bottom:84px;z-index:9990;border:0;border-radius:999px;padding:11px 18px;font:700 14px system-ui,sans-serif;color:#fff;background:linear-gradient(90deg,#4f46e5,#06b6d4);box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer}
+#javesFab{position:fixed;right:16px;bottom:84px;z-index:9990;border:0;border-radius:999px;padding:11px 18px;font:700 14px system-ui,sans-serif;color:#fff;background:linear-gradient(90deg,#b91c1c,#f59e0b);box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer}
 #javesFab:hover{filter:brightness(1.12)}
 body.javes-open #javesFab{display:none}
 #javesPanel{position:fixed;top:0;right:0;height:100dvh;width:var(--javes-w,400px);max-width:100vw;z-index:9995;background:#131314;color:#e3e3e3;display:flex;flex-direction:column;box-shadow:-8px 0 32px rgba(0,0,0,.45);transform:translateX(105%);transition:transform .28s ease;border-left:1px solid #2c2c2e}
@@ -9341,14 +9345,14 @@ body.javes-open #javesFab{display:none}
 @media(min-width:769px){body.javes-open{padding-right:var(--javes-w,400px)}}
 @media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{bottom:76px}}
 </style>
-<button id="javesFab" type="button" aria-label="JAVES side panel open karanna">✨ Ask JAVES</button>
-<aside id="javesPanel" aria-label="JAVES AI side panel" aria-hidden="true">
+<button id="javesFab" type="button" aria-label="STARK side panel open karanna">⚡ Ask STARK</button>
+<aside id="javesPanel" aria-label="STARK AI side panel" aria-hidden="true">
  <div id="javesDrag" title="Resize"></div>
- <div class="jp-head"><span>✨ JAVES</span><button class="jp-chip" id="javesCtxChip" type="button" title="Sharing on/off karanna obanna">🔍 Sharing: RESearch</button>
- <button class="jp-btn" id="javesNew" type="button" title="Aluth chat ekak" aria-label="Aluth JAVES chat ekak patan ganna">＋</button>
- <a class="jp-btn" href="bot/" target="_blank" rel="noopener" title="Full page open karanna" aria-label="JAVES full page open karanna">⧉</a>
- <button class="jp-btn" id="javesClose" type="button" title="Close" aria-label="JAVES panel close karanna">✕</button></div>
- <iframe id="javesFrame" title="JAVES AI assistant" allow="microphone; camera; autoplay"></iframe>
+ <div class="jp-head"><span>⚡ STARK</span><button class="jp-chip" id="javesCtxChip" type="button" title="Sharing on/off karanna obanna">🔍 Sharing: RESearch</button>
+ <button class="jp-btn" id="javesNew" type="button" title="Aluth chat ekak" aria-label="Aluth STARK chat ekak patan ganna">＋</button>
+ <a class="jp-btn" href="bot/?ai=stark" target="_blank" rel="noopener" title="Full page open karanna" aria-label="STARK full page open karanna">⧉</a>
+ <button class="jp-btn" id="javesClose" type="button" title="Close" aria-label="STARK panel close karanna">✕</button></div>
+ <iframe id="javesFrame" title="STARK AI assistant" allow="microphone; camera; autoplay"></iframe>
 </aside>
 <script>
 (function(){
@@ -9368,18 +9372,18 @@ body.javes-open #javesFab{display:none}
    chip.classList.toggle("off",!sharing);
    chip.textContent=sharing?("🔍 Sharing: "+(q?('“'+q.slice(0,40)+'”'):"RESearch")):"🔍 Sharing off — on karanna obanna";}
  function open(e){if(e)e.preventDefault();
-   if(!loaded){frame.src="bot/?panel=1";loaded=true;frame.addEventListener("load",function(){setTimeout(send,300);});}
+   if(!loaded){frame.src="bot/?panel=1&ai=stark";loaded=true;frame.addEventListener("load",function(){setTimeout(send,300);});}
    panel.classList.add("open");panel.setAttribute("aria-hidden","false");
    document.body.classList.add("javes-open");paintChip();setTimeout(send,350);}
  function close(){panel.classList.remove("open");panel.setAttribute("aria-hidden","true");
    document.body.classList.remove("javes-open");}
- var btn=document.getElementById("javesBtn");
+ var btn=document.getElementById("starkBtn");
  if(btn)btn.addEventListener("click",open);
  document.getElementById("javesFab").addEventListener("click",open);
  document.getElementById("javesClose").addEventListener("click",close);
  chip.addEventListener("click",function(){sharing=!sharing;paintChip();send();});
  document.getElementById("javesNew").addEventListener("click",function(){
-   loaded=true;frame.src="bot/?panel=1&fresh="+Date.now();
+   loaded=true;frame.src="bot/?panel=1&ai=stark&fresh="+Date.now();
    frame.addEventListener("load",function h(){frame.removeEventListener("load",h);setTimeout(send,300);});});
  document.addEventListener("keydown",function(e){if(e.key==="Escape")close();});
  window.addEventListener("message",function(e){
@@ -9396,7 +9400,7 @@ body.javes-open #javesFab{display:none}
    document.documentElement.style.setProperty("--javes-w",w+"px");});
  ["pointerup","pointercancel"].forEach(function(t){drag.addEventListener(t,function(){
    dragging=false;frame.style.pointerEvents="";});});
- window.openJavesPanel=open;window.closeJavesPanel=close;
+ window.openStarkPanel=open;window.closeStarkPanel=close;window.openJavesPanel=open;window.closeJavesPanel=close;
 })();
 </script>
 </body></html>
