@@ -1475,7 +1475,8 @@
   var BOT_NAME = IS_STARK ? "STARK" : "JAVES";
   /* RS_STARK_GUARD7: GitHub/personal account command ekak da? (danna prashna walata nemei) */
   function starkAccountCommand(t){
-    return /(mage\s+(repos?|accounts?)|repos?\s+(pennanna|balanna|list)|\b(github|cloudflare|gmail|google\s+(calendar|drive))\b[^.]{0,40}\b(pennanna|balanna|open|test|connect|danna|hadanna|list|check|login)\b|accounts?\s+(serama\s+)?(pennanna|balanna|test|check|connect)|token\s+(connect|danna|pennanna)|workers?\s+(pennanna|balanna|list))/.test(t);
+    /* RS_STARK_HOME9B: repo/issues/commits/files commanduth account wada (danna prashna nemei) */
+    return /(mage\s+(repos?|accounts?)|repos?\s+(pennanna|balanna|list)|\b(github|cloudflare|gmail|google\s+(calendar|drive))\b[^.]{0,40}\b(pennanna|balanna|open|test|connect|danna|hadanna|list|check|login)\b|accounts?\s+(serama\s+)?(pennanna|balanna|test|check|connect)|token\s+(connect|danna|pennanna)|workers?\s+(pennanna|balanna|list)|\b(repos?|issues?|commits?|pull\s+requests?|prs?)\b[^.]{0,30}\b(pennanna|balanna|list|danna|hadanna|open|check|kiyawanna)\b|\bissue\s+(ekak|eka)\s+(danna|hadanna|open|create)\b)/.test(t);
   }
   /* STARK hamotama Madusara kiyanne na — login una user ge nama witharai, nathnam nama na */
   function starkUserName(){
@@ -1510,6 +1511,9 @@
       var el=document.getElementById(id); if(el) el.style.display="none"; });
     document.querySelectorAll('[data-menu="accPanel"],[data-menu="ghPanel"],[data-menu="aboutPanel"]').forEach(function(el){ el.style.display="none"; });
     var pl=document.getElementById("personaLine"); if(pl) pl.textContent="⚡ STARK — RESearch AI assistant";
+    /* RS_STARK_HOME9B: Mage Tools label STARK ta Tools */
+    document.querySelectorAll('[data-menu="toolsPanel"]').forEach(function(el){ el.textContent="🧰 Tools"; });
+    var th=document.querySelector("#toolsPanel h2"); if(th) th.textContent="🧰 Tools — mata puluwan dewal";
     /* RS_STARK_CLEAN8: Gemini panel eke JAVES/oyage-Cloudflare wording STARK ta hariyanna */
     var gsub=document.querySelector("#geminiOverlay .sheet-sub"); if(gsub) gsub.textContent="Optional witharai — key ekak nathuwath STARK serama wada";
     var gline=document.querySelector("#geminiOverlay .no-key-line"); if(gline) gline.innerHTML="✅ <strong>Default widiyata API key ona na.</strong> STARK ge free AI brain eken serama wada karanawa. Meeka kamathi nam witharak: obage free Gemini key eken <strong>real Gemini model ekenma</strong> uththara ganna puluwan. Key eka obage phone eke witharai.";
