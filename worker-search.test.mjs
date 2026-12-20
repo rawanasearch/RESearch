@@ -1172,7 +1172,7 @@ t("ranking6 foreign utility junk sinks below LK official",()=>{
     {title:"Average Electric Bill in Dallas, TX",url:"https://powerwizard.com/electricity-costs/tx/dallas/",snippet:"electricity bill dallas texas",source:"web"},
   ],"electricity bill check");
   assert.equal(r[0].url,"https://www.ceb.lk/");
-  assert.ok(r.findIndex(x=>x.url.includes("ceb.lk"))<r.findIndex(x=>x.url.includes("youtube")), r.map(x=>x.url).join("|"));
+  assert.ok(!r.some(x=>x.url.includes("youtube")), r.map(x=>x.url).join("|")); // ranking7: pakistan junk dropped
   const lot=rankResults([
     {title:"Pennsylvania (PA) Lottery Results",url:"https://lotterypost.com/results/pa",snippet:"lottery results pennsylvania",source:"web"},
     {title:"SLAS Open Exam Results 2021",url:"https://notes.lk/slas-open-exam-results",snippet:"exam results",source:"web"},
@@ -1206,6 +1206,49 @@ t("ranking6 budget laptop/tv shopping curated LK shops",()=>{
   assert.ok(curated6("best phone under 50000 sri lanka")[0].url.includes("daraz.lk/smartphones"));
 });
 console.log("ranking6 "+n+" passed");
+// ranking7 (robot 3 run 7): foreign junk dropped on LK utility lookups,
+// official first for reload/bill/passport-renewal, DLB second lottery.
+t("ranking7 foreign junk dropped, LK rows kept, explicit foreign kept",()=>{
+  const lot=rankResults([
+    {title:"Lottery Results | Lottery Post",url:"https://lotterypost.com/results",snippet:"lottery results",source:"web"},
+    {title:"National Lotteries Board Sri Lanka | Lottery Results",url:"https://www.nlb.lk/results",snippet:"lottery results sri lanka",source:"curated-lk"},
+    {title:"Lottery USA : Lottery Numbers, Results",url:"https://lotteryusa.com/",snippet:"lottery usa results",source:"web"},
+    {title:"Sri Lanka lottery results today Ada Derana",url:"https://adaderana.lk/lottery",snippet:"sri lanka lottery results",source:"web"},
+  ],"lottery results sri lanka");
+  assert.equal(lot[0].url,"https://www.nlb.lk/results");
+  assert.ok(!lot.some(x=>/lotterypost|lotteryusa/.test(x.url)), lot.map(x=>x.url).join("|"));
+  assert.ok(lot.some(x=>x.url.includes("adaderana.lk")));
+  const pp=rankResults([
+    {title:"U.S. Passports - Travel",url:"https://travel.state.gov/content/travel/en/passports.html",snippet:"u.s. passports",source:"web"},
+    {title:"Department of Immigration & Emigration Sri Lanka | Passport",url:"https://www.immigration.gov.lk/",snippet:"passport sri lanka",source:"curated-lk"},
+    {title:"Sri Lankan passport",url:"https://en.wikipedia.org/wiki/Sri_Lankan_passport",snippet:"sri lankan passport",source:"wikipedia"},
+  ],"passport sri lanka");
+  assert.equal(pp[0].url,"https://www.immigration.gov.lk/");
+  assert.ok(!pp.some(x=>x.url.includes("state.gov")), pp.map(x=>x.url).join("|"));
+  assert.ok(pp.some(x=>x.url.includes("wikipedia")));
+  const vs=rankResults([
+    {title:"Visa Inc. - Wikipedia",url:"https://en.wikipedia.org/wiki/Visa_Inc.",snippet:"visa inc payment",source:"web"},
+    {title:"Sri Lanka ETA | Electronic Travel Authorization",url:"https://www.eta.gov.lk/",snippet:"sri lanka visa eta",source:"curated-lk"},
+    {title:"Apply for a U.S. Visa",url:"https://www.ustraveldocs.com/lk/",snippet:"us visa sri lanka",source:"web"},
+  ],"us visa sri lanka");
+  assert.ok(vs.some(x=>x.url.includes("ustraveldocs")), vs.map(x=>x.url).join("|")); // explicit US intent kept
+  const ck=rankResults([
+    {title:"Cricket Wireless | Unlimited Phone Plans",url:"https://www.cricketwireless.com/",snippet:"cricket wireless phone plans",source:"web"},
+    {title:"Sri Lanka Cricket | Official Website",url:"https://srilankacricket.lk/",snippet:"sri lanka cricket",source:"curated-lk"},
+  ],"crickett sri lanka");
+  assert.ok(!ck.some(x=>x.url.includes("cricketwireless")), ck.map(x=>x.url).join("|"));
+  assert.equal(ck[0].url,"https://srilankacricket.lk/");
+});
+t("ranking7 official aliases: reload/bill/passport renewal/DLB",()=>{
+  assert.ok(lkOfficialResults("dialog reload")[0].url.includes("dialog.lk"));
+  assert.ok(lkOfficialResults("mobitel reload")[0].url.includes("sltmobitel.lk"));
+  assert.ok(lkOfficialResults("slt bill")[0].url.includes("slt.lk"));
+  assert.ok(lkOfficialResults("passport renewal")[0].url.includes("immigration.gov.lk"));
+  assert.equal(lkOfficialResults("indian passport renewal").length,0);
+  const lot=lkOfficialResults("lottery results sri lanka");
+  assert.ok(lot[0].url.includes("nlb.lk") && lot.some(x=>x.url.includes("dlb.lk")), JSON.stringify(lot));
+});
+console.log("ranking7 "+n+" passed");
 
 // AI Overview run 11: intent fan-out + warning-sign/method lead.
 // Live before: "dengue warning signs" = "About 1 in 4 people..." stat,
@@ -1321,14 +1364,14 @@ t("ranking6b saudi/lotterypost/durham junk sinks, LK youtube kept",()=>{
     {title:"How to check electricity bill online Sri Lanka CEB",url:"https://youtube.com/watch?v=l",snippet:"ceb electricity bill sri lanka sinhala",source:"youtube"},
   ],"electricity bill check");
   assert.equal(r[0].url,"https://www.ceb.lk/");
-  assert.ok(r.findIndex(x=>x.url.includes("v=l"))<r.findIndex(x=>x.url.includes("v=s")), r.map(x=>x.url).join("|"));
+  assert.ok(r.some(x=>x.url.includes("v=l")) && !r.some(x=>x.url.includes("v=s")), r.map(x=>x.url).join("|")); // ranking7: saudi junk dropped, LK kept
   const lot=rankResults([
     {title:"Lottery Post",url:"https://lotterypost.com/",snippet:"lottery results",source:"web"},
     {title:"National Lotteries Board Sri Lanka | Lottery Results",url:"https://www.nlb.lk/results",snippet:"lottery results sri lanka",source:"curated-lk"},
     {title:"Sri Lanka lottery results today Ada Derana",url:"https://adaderana.lk/lottery",snippet:"sri lanka lottery results",source:"web"},
   ],"lottery results sri lanka");
   assert.equal(lot[0].url,"https://www.nlb.lk/results");
-  assert.equal(lot[lot.length-1].url,"https://lotterypost.com/");
+  assert.ok(!lot.some(x=>x.url.includes("lotterypost")), lot.map(x=>x.url).join("|")); // ranking7: dropped, not sunk
 });
 console.log("ranking6b "+n+" passed");
 console.log("ranking6b "+n+" passed");

@@ -739,13 +739,13 @@ export const LK_OFFICIAL = [
     aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "water bill check", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "passport renewal", "passport application", "passport status", "passport office", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
     aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
-    aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
+    aliases: ["eta sri lanka", "sri lanka visa", "visa sri lanka", "sri lanka eta", "eta visa", "eta.gov.lk"] },
   { url: "https://www.sltb.gov.lk/", title: "Sri Lanka Transport Board | SLTB Bus Timetable",
     snippet: "Official Sri Lanka Transport Board — bus timetable, routes and services (sltb.gov.lk).",
     aliases: ["sltb", "bus timetable sri lanka", "sri lanka transport board"] },
@@ -766,7 +766,7 @@ export const LK_OFFICIAL = [
     aliases: ["lottery results sri lanka", "lottery results", "lotteries results", "sri lanka lotteries", "lotteries sri lanka", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
   { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
     snippet: "Official Development Lotteries Board Sri Lanka — lottery results and winning numbers (dlb.lk).",
-    aliases: ["dlb results", "development lotteries board"] },
+    aliases: ["dlb results", "development lotteries board", "lottery results sri lanka", "lottery results", "sri lanka lottery", "lottery sri lanka"] },
   { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
     snippet: "Official Central Bank of Sri Lanka — USD/LKR exchange rates, monetary policy and statistics (cbsl.gov.lk).",
     aliases: ["central bank sri lanka", "cbsl", "exchange rate sri lanka", "dollar rate sri lanka", "usd to lkr", "මහ බැංකුව", "ඩොලර් මිල"] },
@@ -778,10 +778,13 @@ export const LK_OFFICIAL = [
     aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
   { url: "https://www.dialog.lk/", title: "Dialog Sri Lanka | Mobile, Data Packages & Broadband",
     snippet: "Official Dialog Sri Lanka website — mobile data packages, broadband, TV and offers (dialog.lk).",
-    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog.lk", "ඩයලොග්"] },
+    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog reload", "dialog recharge", "mydialog", "dialog.lk", "ඩයලොග්"] },
   { url: "https://www.sltmobitel.lk/", title: "SLT-MOBITEL Sri Lanka | Mobile & Data Packages",
     snippet: "Official SLT-MOBITEL Sri Lanka website — mobile data packages, broadband and offers (sltmobitel.lk).",
-    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "slt mobitel", "mobitel.lk"] },
+    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "mobitel reload", "mobitel recharge", "slt mobitel", "mobitel.lk"] },
+  { url: "https://www.slt.lk/", title: "SLT Sri Lanka | Broadband, Fibre & Bill Payment",
+    snippet: "Official SLT Sri Lanka website — broadband, fibre, MySLT bill payment and services (slt.lk).",
+    aliases: ["slt bill", "slt sri lanka", "slt broadband", "myslt", "slt.lk"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -791,7 +794,7 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   // RESearch is LK-localised (Google LK): "electricity bill check" means
   // CEB, but an explicit foreign place means that country's service.
-  if (/\b(india|indian|pakistan|pakistani|bangladesh|usa|america|american|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+  if (/\b(us|india|indian|pakistan|pakistani|bangladesh|usa|america|american|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
       && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
   const out = [];
   const mode = transportMode(q);
@@ -1996,7 +1999,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|national-lottery|india|indian|bangladesh|dubai|london)\b/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london)\b|lottery\.(net|co\.uk)|travel\.state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0;
@@ -2066,10 +2069,26 @@ export function rankResults(items, query, brandTerms = []) {
         if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
       } catch {}
     }
+    let drop = false;
     if (lkUtility && it.source !== "curated-lk") {
       const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
       let host = ""; try { host = new URL(it.url).hostname; } catch {}
       if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
+      /* ranking7: known foreign-service junk is DROPPED, not sunk — a sunk
+         row still fills page 1 when the LK pool is thin (live: lottery
+         results sri lanka = NLB then 5 US lottery rows; passport sri
+         lanka = immigration.gov.lk then 10 US passport rows; electricity
+         bill check kept Pakistan/Saudi YouTube). Explicit foreign intent
+         in the query ("us visa sri lanka") keeps those rows, sunk only. */
+      const nq = normalizeQuery(query);
+      const explicitForeign = /\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq);
+      const lkHay = /sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
+      if (!explicitForeign && !lkHay && !/\.lk$/i.test(host)
+          && (FOREIGN_UTILITY_JUNK.test(hay)
+              || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
+                  && /(^|\.)(visa\.com|visaonline\.com)$/i.test(host))
+              || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))))
+        drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
       // result with no Sri Lanka signal at all is foreign filler (live:
       // Saudi electric bill 2nd, lotterypost/national-lottery.co.uk 2nd/3rd,
@@ -2082,10 +2101,18 @@ export function rankResults(items, query, brandTerms = []) {
       if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
       if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
     }
+    /* ranking7: Cricket Wireless (US phone carrier) is junk for the sport
+       (live: "crickett sri lanka" had cricketwireless.com #2/#4). */
+    try {
+      const hh = new URL(it.url).hostname;
+      if (/cricket+/i.test(query) && /(^|\.)cricketwireless\.com$/i.test(hh)
+          && !/wireless|phone|plan|mobile|carrier/i.test(query)) drop = true;
+    } catch {}
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
-    return { it, i, score };
+    return { it, i, score, drop };
   });
-  return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
+  return scored.filter((x) => !x.drop)
+    .sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
 }
 /* Google-style host diversity: one site (e.g. Wikipedia) must not fill the
    whole first page. Max 2 results per host in the top 10 for non-entity
@@ -2434,7 +2461,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v30/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v31/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2457,7 +2484,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v39:lk:${query}`;
+  return `web_search:v40:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
