@@ -1064,3 +1064,38 @@ t("ranking6 budget laptop/tv shopping curated LK shops",()=>{
   assert.ok(curated6("best phone under 50000 sri lanka")[0].url.includes("daraz.lk/smartphones"));
 });
 console.log("ranking6 "+n+" passed");
+
+// AI Overview run 11: intent fan-out + warning-sign/method lead.
+// Live before: "dengue warning signs" = "About 1 in 4 people..." stat,
+// follow-up "What causes dengue warning signs?"; "how to make
+// kiribath" = definition only; "photosynthesis" = 2 sources, no fan.
+t("overview11 intent fan-out: warning signs, cook, sensitive + bare topic",()=>{
+  assert.ok(fanOutQueries("dengue warning signs").some(x=>x.includes("severe symptoms")));
+  assert.ok(fanOutQueries("dengue warning signs").some(x=>x.includes("seek medical care")));
+  assert.ok(fanOutQueries("dengue symptoms").some(x=>x.includes("warning signs")));
+  assert.deepEqual(fanOutQueries("how to make kiribath"),["kiribath recipe ingredients","how to make kiribath steps"]);
+  assert.deepEqual(fanOutQueries("dengue"),["dengue symptoms","dengue prevention"]);
+  assert.ok(fanOutQueries("photosynthesis").some(x=>x.includes("explained")));
+  assert.deepEqual(fanOutQueries("rwphysics.com"),[]); // entity: no fan, unchanged
+});
+t("overview11 warning-signs query leads with severe signs, not a stat",()=>{
+  const src=overviewSources([
+    {title:"Symptoms of Dengue and Testing",url:"https://cdc.gov/dengue/signs-symptoms/index.html",snippet:"About 1 in 4 people infected with dengue will get sick. Warning signs of severe dengue include abdominal pain, persistent vomiting and bleeding from the gums. Severe dengue is a medical emergency."},
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+  ],6,"dengue warning signs");
+  const out=extractiveOverview(src,4,"dengue warning signs");
+  assert.ok(!out.split("\n")[0].includes("1 in 4"), out);
+  assert.ok(/abdominal pain|medical emergency/.test(out.split("\n")[0]), out);
+  const f=overviewFollowups("dengue warning signs");
+  assert.ok(!f.some(x=>x.includes("causes dengue warning")), f.join("|"));
+  assert.ok(f.some(x=>x.includes("hospital for dengue")), f.join("|"));
+});
+t("overview11 how-to-cook leads with method, not definition",()=>{
+  const src=overviewSources([
+    {title:"Kiribath",url:"https://en.wikipedia.org/wiki/Kiribath",snippet:"Kiribath is a traditional Sri Lankan dish made from rice. It is prepared by cooking rice with coconut milk, hence this name."},
+    {title:"Kiribath recipe",url:"https://islandsmile.org/kiribath-recipe/",snippet:"To make kiribath, wash the rice and cook it with water until soft. Then stir in thick coconut milk and salt, simmer on low heat, and serve hot with lunu miris."},
+  ],6,"how to make kiribath");
+  const out=extractiveOverview(src,4,"how to make kiribath");
+  assert.ok(/cook it with water|stir in thick coconut milk/.test(out.split("\n")[0]), out);
+});
+console.log("ai-overview11 "+n+" passed");
