@@ -297,6 +297,11 @@ function profileHTML() {
   return `<div class="pf-top">${pic}<div class="pf-who"><b>${esc(name)}</b><span>${esc(me.email || "")}</span></div></div>
     <label class="pf-btn" style="cursor:pointer">📷 Profile photo danna<input id="pfPhoto" type="file" accept="image/*" style="display:none"></label>
     ${hasCustom ? `<button class="pf-btn" id="pfPhotoDel">🗑️ Photo eka ain karanna</button>` : ""}
+    <button class="pf-btn" id="pfShorts">🎬 Mage Shorts</button>
+    <button class="pf-btn" id="pfBank">🏦 BANK</button>
+    <button class="pf-btn" id="pfTravel">✈️ Travel</button>
+    <button class="pf-btn" id="pfTheme">🎨 Theme</button>
+    <button class="pf-btn" id="pfApp">📲 App install</button>
     <button class="pf-btn" id="pfSync">↻ Sync now</button>
     <button class="pf-btn" id="pfSet">⚙️ Settings</button>
     <button class="pf-btn pf-out" id="pfOut">Log out</button>`;
@@ -344,6 +349,12 @@ function toggleProfile(force) {
     } catch (e) {}
     refreshAccountUI(); toggleProfile(true);
   };
+  const pfGo = (sel) => () => { toggleProfile(false); document.querySelector(sel)?.click(); };
+  document.getElementById("pfShorts").onclick = pfGo('[data-bnav="shorts"]');
+  document.getElementById("pfBank").onclick = pfGo('[data-bnav="bank"]');
+  document.getElementById("pfTravel").onclick = pfGo('[data-bnav="saved"]');
+  document.getElementById("pfTheme").onclick = pfGo("#thBtn");
+  document.getElementById("pfApp").onclick = pfGo("#inst");
   document.getElementById("pfSync").onclick = async () => { await pullAndMerge(); alert("Sync කරා ✓"); };
   document.getElementById("pfSet").onclick = () => { toggleProfile(false); if (typeof openSettings === "function") openSettings(); };
   document.getElementById("pfOut").onclick = () => { toggleProfile(false); logout(); };
