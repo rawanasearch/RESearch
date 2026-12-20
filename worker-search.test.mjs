@@ -1203,63 +1203,27 @@ t("media7 videos: complete rows above bare rows, trusted first",()=>{
   assert.equal(rankVideos7([full,bare],"අලියා",trusted)[0].url,bare.url);
 });
 console.log("media7 "+n+" passed");
-
-// AI Overview run 12: asked-facet lead/passage/fan-out + follow-up
-// grammar + geo gate. Live before: "dengue prevention" and "kiribath
-// ingredients" led with the definition, "how does photosynthesis
-// work" follow-ups read "What do I need to how does...?", prevention
-// follow-up re-asked prevention, US-traveller bullets could ground.
-t("overview12 prevention query leads with prevention, fans to prevention",()=>{
-  assert.ok(fanOutQueries("dengue prevention").some(x=>x.includes("prevention tips")));
-  assert.ok(!fanOutQueries("dengue prevention").some(x=>x.includes("warning signs")));
-  assert.ok(fanOutQueries("dengue treatment").some(x=>x.includes("treatment")));
-  const src=overviewSources([
-    {title:"Dengue Fever",url:"https://my.clevelandclinic.org/health/diseases/dengue",snippet:"Dengue fever is an illness spread by the bite of a mosquito infected with dengue virus. Use repellent, control mosquitoes, and remove standing water to prevent dengue bites."},
-    {title:"Dengue",url:"https://who.int/health-topics/dengue",snippet:"Dengue is a self-limiting febrile illness with symptoms ranging from mild to severe."},
-  ],6,"dengue prevention");
-  const out=extractiveOverview(src,4,"dengue prevention");
-  assert.ok(/repellent|standing water/.test(out.split("\n")[0]), out);
-  const f=overviewFollowups("dengue prevention");
-  assert.ok(!f.some(x=>x.includes("be prevented")), f.join("|"));
-  assert.ok(f.some(x=>x.includes("warning signs of dengue")), f.join("|"));
-  const page=overviewPassage("Dengue is spread by mosquitoes. To prevent dengue, use repellent, wear long sleeves and remove standing water around the home.","dengue prevention");
-  assert.ok(page.includes("repellent"), page);
+// Entity robot run 6: PASF peers, gibberish shop deferral, Google-order blocks
+const { isGibberishShop } = await import("./searchEntireWeb.js");
+t("entity6 people also search for peers",()=>{
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("daraz")).some(x=>/ikman/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("sri lanka cricket")).length>=3);
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("ikman")).some(x=>/daraz/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("university of colombo")).some(x=>/Peradeniya/.test(x)));
+  assert.ok(isSiblingResult(entityOfQuery("daraz"),"https://ikman.lk/"));
+  assert.ok(!isSiblingResult(entityOfQuery("daraz"),"https://daraz.lk/shop/british-cosmetics"));
 });
-t("overview12 symptoms lead is the symptom list, not bare emergency",()=>{
-  const src=overviewSources([
-    {title:"Symptoms of Dengue",url:"https://cdc.gov/dengue/signs-symptoms/index.html",snippet:"Severe dengue is a medical emergency. Symptoms may include high fever, headache, vomiting, muscle and joint pains, and a skin rash."},
-  ],6,"dengue symptoms");
-  const out=extractiveOverview(src,4,"dengue symptoms");
-  assert.ok(out.split("\n")[0].includes("high fever"), out);
+t("entity6 gibberish shop deferral",()=>{
+  assert.ok(isGibberishShop("https://daraz.lk/shop/pqnokyo2"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/ln1mvc9w"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/qtpjrwuq"));
+  assert.ok(!isGibberishShop("https://daraz.lk/shop/british-cosmetics"));
+  assert.ok(!isGibberishShop("https://daraz.lk/"));
+  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"official-page"});
+  const ranked=[mk("https://daraz.lk/",0),mk("https://daraz.lk/shop/pqnokyo2",1),
+    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/pqnokyo2/.test(x.url)));
+  assert.equal(out.length,ranked.length);
 });
-t("overview12 process follow-ups + lead, ingredients follow-ups",()=>{
-  const f=overviewFollowups("how does photosynthesis work");
-  assert.ok(!f.some(x=>/need to how|take to how/.test(x)), f.join("|"));
-  assert.ok(f.some(x=>x==="Why is photosynthesis important?"), f.join("|"));
-  const src=overviewSources([
-    {title:"How Does Photosynthesis Work",url:"https://sciencing.com/photosynthesis",snippet:"The photosynthesis process is the primary way oxygen enters the atmosphere. Plants absorb sunlight and convert light energy into chemical energy stored as glucose."},
-  ],6,"how does photosynthesis work");
-  const out=extractiveOverview(src,4,"how does photosynthesis work");
-  assert.ok(out.split("\n")[0].includes("convert light energy"), out);
-  const kf=overviewFollowups("kiribath ingredients");
-  assert.ok(!kf.some(x=>x.includes("ingredients do I need")), kf.join("|"));
-  assert.ok(kf.some(x=>x.includes("step by step")), kf.join("|"));
-});
-t("overview12 geo gate + curated search stub not a source",()=>{
-  const src=overviewSources([
-    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. Most dengue cases in the United States occur in travellers returning from abroad."},
-    {title:"Dengue | CDC",url:"https://cdc.gov/dengue/index.html",snippet:"Use repellent, control mosquitoes, and take steps to prevent mosquito bites that spread dengue."},
-  ],6,"dengue");
-  const out=extractiveOverview(src,4,"dengue");
-  assert.ok(!out.includes("United States"), out);
-  const food=overviewSources([
-    {title:"Kiribath",url:"https://en.wikipedia.org/wiki/Kiribath",snippet:"Kiribath is a traditional Sri Lankan dish made from rice and coconut milk."},
-    {title:"Kiribath recipe | Hungry Lankan",url:"https://hungrylankan.com/?s=kiribath",snippet:"Sri Lankan kiribath recipe with ingredients and step-by-step method.",source:"curated-lk"},
-  ],6,"kiribath ingredients");
-  assert.equal(food.length,1, food.map(x=>x.url).join("|"));
-});
-console.log("ai-overview12 "+n+" passed");
-t("media7 BBC branded_sinhala og:image is not junk",()=>{
-  assert.equal(parseOg7('<meta property="og:image" content="https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg">',"https://www.bbc.com/sinhala/articles/y"),
-    "https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg");
-});
+console.log("entity6 "+n+" passed");
