@@ -4619,10 +4619,27 @@ async function myPull(){
     if(!myLoggedIn())seen=false;
   },1500);
 })();
+// RS_FREE_STORAGE1: photo upload weddi phone ekenma compress karanawa,
+// R2 free 10GB eka ithuru karaganna. Video wenas karanne na.
+async function rsCompressPhoto(f){
+  try{
+    if(!f||!f.type||!f.type.startsWith("image/")||f.size<600*1024)return f;
+    const bmp=await createImageBitmap(f);
+    const scale=Math.min(1,1440/Math.max(bmp.width,bmp.height));
+    if(scale>=1&&f.size<1500*1024)return f;
+    const cv=document.createElement("canvas");
+    cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
+    cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
+    const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",0.82));
+    if(!blob||blob.size>=f.size)return f;
+    return new File([blob],(f.name||"photo").replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"});
+  }catch(e){return f;}
+}
 // Uploads: logged-in users upload to their own folder; others use the anonymous upload
 const _svUploadFile0=svUploadFile;
 svUploadFile=async function(f){
   if(!f)return;
+  f=await rsCompressPhoto(f);
   if(!SV_UP_TYPES.includes(f.type))return renderSV("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");
   if(f.size>SV_UP_MAX)return renderSV("File එක 50MB ට වැඩියි.");
   const base=svWorkerBase();if(!base)return renderSV("Upload දැනට ලබාගත නොහැකියි.");
@@ -4633,6 +4650,7 @@ svUploadFile=async function(f){
     const d=await r.json().catch(()=>({}));
     if(r.status===429)return renderSV("විනාඩියකට upload ගොඩක්. ටික වෙලාවකින් උත්සාහ කරන්න.");
     if(r.status===401)return renderSV("Upload කරන්න login වෙන්න.");
+    if(r.status===507)return renderSV(d.error||"Storage full: free space iwara yi, dan upload karanna ba.");
     if(!r.ok)return renderSV(d.error||"Upload වුණේ නැහැ.");
     window.SV_SHARED_LOADED=false;renderSV("Upload කළා ✓ දැන් හැමෝටම පෙනේ.");
   }catch(e){renderSV("Upload වුණේ නැහැ (internet).");}
@@ -6206,9 +6224,9 @@ td,th{overflow-wrap:anywhere}
     });
     inp.click();
   };
-  function postUpload(){
+  async function postUpload(){
     if(!uploadFile)return;
-    const f=uploadFile;
+    const f=await rsCompressPhoto(uploadFile);
     if(typeof SV_UP_TYPES!=="undefined"&&!SV_UP_TYPES.includes(f.type)){toast("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");return;}
     if(typeof SV_UP_MAX!=="undefined"&&f.size>SV_UP_MAX){toast("File එක 50MB ට වැඩියි.");return;}
     const base=svWorkerBase();
