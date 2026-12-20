@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 5, model: MODEL, features: ["chat", "image", "vision", "search", "weather"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 6, model: MODEL, features: ["chat", "image", "vision", "search", "weather"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -80,7 +80,7 @@ export default {
       if (url.pathname === "/chat") {
         const messages = (Array.isArray(body.messages) ? body.messages : [])
           .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-          .slice(-16)
+          .slice(-24)
           .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
         if (!messages.length || messages[messages.length - 1].role !== "user") {
           return json({ error: "Send messages ending with a user message." }, 400, origin);
@@ -90,13 +90,26 @@ export default {
         if (memory) system += " Things to remember about the user: " + memory;
         const context = typeof body.context === "string" ? body.context.trim().slice(0, 8000) : "";
         if (context) system += "\n\nUse this reference material to answer, cite source titles/URLs when present, and say if it does not cover the question:\n" + context;
-        const out = await env.AI.run(MODEL, {
+        const MODES = {
+          fast: "@cf/meta/llama-3.2-3b-instruct",
+          normal: MODEL,
+          smart: "@cf/meta/llama-4-scout-17b-16e-instruct",
+          think: "@cf/qwen/qwq-32b"
+        };
+        const model = MODES[body.mode] || MODEL;
+        const input = {
           messages: [{ role: "system", content: system }, ...messages],
-          max_tokens: 900,
-        });
-        const reply = ((out && (out.response || out.result?.response)) || "").trim();
+          max_tokens: body.mode === "think" ? 1600 : 1200,
+        };
+        if (body.stream) {
+          const stream = await env.AI.run(model, { ...input, stream: true });
+          return new Response(stream, { headers: { ...corsHeaders(origin), "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+        }
+        const out = await env.AI.run(model, input);
+        let reply = ((out && (out.response || out.result?.response)) || "").trim();
+        reply = reply.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
         if (!reply) return json({ error: "Empty reply. Aye try karanna." }, 502, origin);
-        return json({ reply }, 200, origin);
+        return json({ reply, model }, 200, origin);
       }
 
       if (url.pathname === "/image") {

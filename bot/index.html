@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="J.A.V.E.S. — Madusara ge AI. JARVIS wage HUD, voice, internet research, weather, file reading, reminders, todo, photo, image saha chat. API key ekak one na.">
+<meta name="description" content="J.A.V.E.S. — Madusara ge real AI, ChatGPT / Gemini wage. Streaming uththara, Fast/Normal/Smart/Think modes, JARVIS HUD, voice, internet search sources ekka, weather, file, photo, image. API key ekak one na.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305111f'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%2322d3ee' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%2322d3ee'/%3E%3C/svg%3E">
 <title>J.A.V.E.S. — Madusara ge AI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,7 @@
   button{cursor:pointer;color:inherit}
   button:disabled{cursor:not-allowed;opacity:.5}
   .app{
-    max-width:1240px;margin:0 auto;height:calc(100dvh - 24px);min-height:520px;
+    max-width:1240px;margin:0 auto;height:calc(100dvh - 24px - max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));min-height:0;
     display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;
   }
   .panel{background:rgba(8,22,39,.92);border:1px solid var(--line);border-radius:var(--radius)}
@@ -177,7 +177,7 @@
   #modeHint{font-weight:700;color:var(--cyan)}
   @media (max-width:860px){
     body{padding:8px;padding-bottom:max(8px, env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))}
-    .app{grid-template-columns:1fr;height:calc(100dvh - 16px);min-height:0}
+    .app{grid-template-columns:1fr;height:calc(100dvh - 16px - max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));min-height:0}
     .side{
       position:fixed;top:0;left:0;bottom:0;width:min(320px,86vw);z-index:40;border-radius:0 18px 18px 0;
       transform:translateX(-105%);transition:transform .25s ease;
@@ -336,6 +336,87 @@
     .tools-row button{min-height:40px;padding:5px 3px;font-size:.7rem;line-height:1.2;border-radius:12px}
     .file-preview{padding-left:12px;padding-right:12px}
   }
+
+  /* ---------- Real AI: models, streaming, cards, tables ---------- */
+  .chat-search{padding:2px 14px 6px}
+  .chat-search input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;
+    background:var(--bot-bg);color:var(--ink);padding:10px 13px;font-size:.95rem}
+  .chat-search input:focus{outline:2px solid var(--cyan);outline-offset:1px}
+  .chat-group{font-size:.74rem;font-weight:800;color:var(--muted);letter-spacing:.04em;padding:10px 10px 2px}
+  .chat-item .rename{flex:none;width:38px;height:38px;border:0;border-radius:10px;background:transparent;color:var(--muted);
+    display:flex;align-items:center;justify-content:center}
+  .chat-item .rename:hover{background:rgba(34,211,238,.14);color:var(--cyan)}
+  .rename-row{display:flex;gap:6px;width:100%;padding:4px 0}
+  .rename-row input{flex:1;min-width:0;min-height:44px;border:1px solid var(--cyan);border-radius:10px;
+    background:var(--bot-bg);color:var(--ink);padding:8px 11px}
+  .rename-row button{flex:none;min-height:44px;border:0;border-radius:10px;padding:0 14px;font-weight:800;
+    background:linear-gradient(135deg,var(--cyan),var(--cyan2));color:#03222e}
+  .model-row{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:9px}
+  .model-btn{flex:1 1 120px;min-height:48px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:13px;padding:8px 10px;font-weight:800;font-size:.92rem;line-height:1.25}
+  .model-btn small{display:block;font-weight:600;color:var(--muted);font-size:.74rem;margin-top:1px}
+  .model-btn:hover{border-color:var(--cyan)}
+  .model-btn.active{background:linear-gradient(135deg,var(--cyan),var(--cyan2));color:#03222e;border-color:transparent}
+  .model-btn.active small{color:#0b3d4f}
+  .stop-btn{min-height:52px;border:1px solid #f87171;border-radius:15px;padding:0 16px;flex:none;font-weight:800;
+    background:#7f1d1d;color:#fecaca;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+  .stop-btn[hidden]{display:none}
+  .stream-cursor{display:inline-block;width:9px;height:1.05em;margin-left:3px;vertical-align:text-bottom;
+    background:var(--cyan);border-radius:2px;animation:cursorBlink .8s steps(1) infinite}
+  @keyframes cursorBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
+  @media (prefers-reduced-motion:reduce){.stream-cursor{animation:none}}
+  .suggest-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:84%}
+  .suggest-card{min-height:92px;text-align:left;border:1px solid var(--line);background:var(--panel2);
+    border-radius:16px;padding:14px 15px;display:flex;flex-direction:column;gap:4px}
+  .suggest-card:hover{border-color:var(--cyan)}
+  .suggest-card .sc-ico{font-size:1.35rem;line-height:1}
+  .suggest-card .sc-t{font-weight:800;font-size:.98rem}
+  .suggest-card .sc-s{color:var(--muted);font-size:.83rem;line-height:1.35}
+  .bubble table{width:100%;border-collapse:collapse;margin:0 0 10px;font-size:.9rem;table-layout:auto}
+  .bubble th,.bubble td{border:1px solid var(--line);padding:7px 9px;text-align:left;overflow-wrap:anywhere;vertical-align:top}
+  .bubble th{background:rgba(34,211,238,.12);color:#dff6ff}
+  .bubble tr:nth-child(even) td{background:rgba(34,211,238,.04)}
+  .code-head{display:flex;align-items:center;gap:8px;background:#06203a;border:1px solid var(--line);
+    border-bottom:0;border-radius:12px 12px 0 0;padding:6px 8px 6px 13px}
+  .code-head .lang{flex:1;font-family:"JetBrains Mono",monospace;font-size:.78rem;color:var(--cyan);font-weight:700}
+  .code-head button{min-height:38px;border:1px solid var(--line);background:transparent;color:var(--ink);
+    border-radius:9px;padding:5px 12px;font-weight:700;font-size:.82rem}
+  .code-head button:hover{border-color:var(--cyan)}
+  .code-head .run-btn{border-color:var(--cyan);color:var(--cyan)}
+  .code-wrap pre{border-radius:0 0 12px 12px}
+  .edit-area{width:100%;min-height:76px;resize:vertical;border:1px solid var(--cyan);border-radius:12px;
+    background:var(--bot-bg);color:var(--ink);padding:10px 12px;line-height:1.45}
+  .edit-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .edit-row button{min-height:44px;border-radius:11px;padding:8px 16px;font-weight:800;border:1px solid var(--line);background:transparent}
+  .edit-row .edit-send{border:0;background:linear-gradient(135deg,var(--cyan),var(--cyan2));color:#03222e}
+  /* Composer eka hamawelawema penna: messages witharak shrink wenawa */
+  .main>*{flex:none}
+  .main>.messages{flex:1 1 auto;min-height:0}
+  .model-row{flex-wrap:nowrap}
+  .model-btn{flex:1 1 0;min-width:0}
+  @media (max-width:860px){
+    .model-btn{min-height:46px;font-size:.8rem;padding:6px 4px}
+    .model-btn small{display:none}
+    .search-toggle{min-height:50px}
+    .search-toggle .st-sub{display:none}
+    /* Phone eke composer eka penna fixed kotas compact karanawa */
+    .head{padding:6px 10px}
+    .orb-wrap{width:48px;height:48px}
+    .voice-btn{min-height:46px}
+    .greet{padding:6px 10px}
+    .quick button{min-height:36px}
+    /* Phone eke tools row eka hide karanawa — e wada sidebar/command walin karanna puluwan,
+       composer ekata saha messages walata thana ithuru wenna */
+    .tools-row{display:none}
+    .mode-toggle{min-height:38px;padding:6px 12px}
+    .meta{display:none}
+    .composer{padding-top:8px}
+    .suggest-grid{max-width:100%;gap:8px}
+    .suggest-card{min-height:86px;padding:12px}
+    .stop-btn{padding:0 12px}
+    .bubble table{font-size:.84rem}
+    .bubble th,.bubble td{padding:6px 7px}
+  }
 </style>
 </head>
 <body>
@@ -354,6 +435,9 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       Aluth chat ekak
     </button>
+    <div class="chat-search">
+      <input id="chatSearch" type="search" placeholder="Chat ekak hoyanna..." aria-label="Chat ekak hoyanna" autocomplete="off">
+    </div>
     <div class="chat-list" id="chatList" aria-label="Obage chats"></div>
 
     <div class="side-scroll">
@@ -478,6 +562,7 @@
     </div>
 
     <div class="search-bar">
+      <div class="model-row" id="modelRow" role="group" aria-label="AI mode thoranna"></div>
       <button class="search-toggle on" id="searchToggle" type="button" aria-pressed="true"
               aria-label="Internet search on ho off karanna">
         <span class="st-text">
@@ -503,7 +588,11 @@
         <input type="file" id="docInput" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" hidden>
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
         <label for="input" style="position:absolute;left:-9999px">Obage prashnaya</label>
-        <textarea id="input" rows="2" maxlength="4000" placeholder="Type karanna..." autocomplete="off"></textarea>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Type karanna..." autocomplete="off"></textarea>
+        <button class="stop-btn" id="stopBtn" type="button" hidden aria-label="Uththara nawaththanna">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          <span>Nawaththanna</span>
+        </button>
         <button class="send" id="sendBtn" type="submit">
           <span>Yawanna</span>
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>
@@ -562,6 +651,17 @@
   var SEARCH_KEY = "javes-internet-search-v1";
   /* Internet search default ON — user OFF kaloth witharak off wenne */
   var searchOn = read(SEARCH_KEY) !== "0";
+  var AI_MODE_KEY = "javes-ai-mode-v1";
+  var AI_MODES = [
+    { id:"fast",   label:"⚡ Fast",   sub:"Ikman uththara" },
+    { id:"normal", label:"🧠 Normal", sub:"Dawasaka wada walata" },
+    { id:"smart",  label:"🚀 Smart",  sub:"Amaru prashna walata" },
+    { id:"think",  label:"🤔 Hithala uththara", sub:"Think — step by step" }
+  ];
+  var aiMode = read(AI_MODE_KEY);
+  if (!AI_MODES.some(function(m){ return m.id === aiMode; })) aiMode = "normal";
+  var currentAbort = null, userStopped = false, generating = false;
+  var chatSearchText = "", renamingId = null;
   var attached = null; /* {dataUrl, base64} */
   var attachedFile = null; /* {name, text} */
   var TODOS_KEY = "javes-todos-v1";
@@ -662,14 +762,35 @@
     var blocks = [];
     var src = String(text).replace(/```([a-zA-Z0-9]*)\n?([\s\S]*?)```/g, function(m, lang, code){
       var clean = code.replace(/\n$/,"");
-      var html = "<pre><code>" + esc(clean) + "</code></pre>";
-      if (/^(js|javascript)$/i.test(lang || "")) {
-        codeRegistry.push(clean);
-        html = '<div class="code-wrap">' + html +
-          '<button type="button" class="run-btn" data-run="' + (codeRegistry.length-1) + '">Run karanna</button></div>';
-      }
+      codeRegistry.push(clean);
+      var idx = codeRegistry.length - 1;
+      var langLabel = (lang || "code").toLowerCase();
+      var head = '<div class="code-head"><span class="lang">' + esc(langLabel) + '</span>' +
+        '<button type="button" class="copy-code-btn" data-copycode="' + idx + '">Copy</button>' +
+        (/^(js|javascript)$/i.test(lang || "")
+          ? '<button type="button" class="run-btn" data-run="' + idx + '">Run karanna</button>' : "") +
+        "</div>";
+      var html = '<div class="code-wrap">' + head + "<pre><code>" + esc(clean) + "</code></pre></div>";
       blocks.push(html);
       return "\u0001" + (blocks.length-1) + "\u0001";
+    });
+    /* Markdown tables (| a | b |) -> safe HTML table */
+    src = src.replace(/(?:^[^\n]*\|[^\n]*\n?){2,}/gm, function(tableText){
+      var rows = tableText.replace(/\n+$/,"").split("\n").map(function(r){
+        return r.trim().replace(/^\||\|$/g,"").split("|").map(function(c){ return c.trim(); });
+      });
+      if (rows.length < 2 || !rows[1].every(function(c){ return /^:?-{2,}:?$/.test(c); })) return tableText;
+      var head = rows[0], bodyRows = rows.slice(2);
+      var t = "<table><thead><tr>" + head.map(function(c){ return "<th>" + inline(esc(c)) + "</th>"; }).join("") + "</tr></thead>";
+      if (bodyRows.length) {
+        t += "<tbody>" + bodyRows.map(function(r){
+          var cells = [];
+          for (var ci=0; ci<head.length; ci++) cells.push("<td>" + inline(esc(r[ci] || "")) + "</td>");
+          return "<tr>" + cells.join("") + "</tr>";
+        }).join("") + "</tbody>";
+      }
+      blocks.push(t + "</table>");
+      return "\u0001" + (blocks.length-1) + "\u0001\n";
     });
     var lines = esc(src).split("\n");
     var html = "", listType = null, para = [];
@@ -716,6 +837,9 @@
   var ICON_COPY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
   var ICON_SPEAK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
   var ICON_DL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>';
+  var ICON_EDIT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/></svg>';
+  var ICON_REGEN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>';
+  var ICON_PENCIL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/></svg>';
   var ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>';
 
   function pickVoice(text){
@@ -811,6 +935,43 @@
     }
     wrap.appendChild(bubble);
 
+    var msgIndex = activeChat().messages.indexOf(msg);
+    if (msg.role === "user" && !isError && msg.content && !msg.img && msgIndex >= 0) {
+      var uActions = document.createElement("div");
+      uActions.className = "msg-actions";
+      var editBtn = document.createElement("button");
+      editBtn.type = "button"; editBtn.className = "mini";
+      editBtn.innerHTML = ICON_EDIT + "<span>Wenas karanna</span>";
+      editBtn.setAttribute("aria-label", "Me prashnaya wenas karala aye yawanna");
+      editBtn.addEventListener("click", function(){
+        if (busy) { setStatus("Uththara iwarawenakan inna, nathnam Nawaththanna obanna."); return; }
+        bubble.innerHTML = "";
+        var ta = document.createElement("textarea");
+        ta.className = "edit-area"; ta.value = msg.content; ta.maxLength = 4000;
+        ta.setAttribute("aria-label", "Prashnaya wenas karanna");
+        var row = document.createElement("div"); row.className = "edit-row";
+        var sendEdit = document.createElement("button");
+        sendEdit.type = "button"; sendEdit.className = "edit-send"; sendEdit.textContent = "Aye yawanna";
+        var cancelEdit = document.createElement("button");
+        cancelEdit.type = "button"; cancelEdit.textContent = "Cancel";
+        row.appendChild(sendEdit); row.appendChild(cancelEdit);
+        bubble.appendChild(ta); bubble.appendChild(row);
+        ta.focus();
+        cancelEdit.addEventListener("click", function(){ renderMessages(); });
+        sendEdit.addEventListener("click", function(){
+          var newText = ta.value.trim();
+          if (!newText || busy) return;
+          var chat = activeChat();
+          chat.messages = chat.messages.slice(0, msgIndex);
+          chat.updated = Date.now();
+          if (msgIndex === 0) chat.title = newText.slice(0, 42);
+          saveChats(); renderChatList(); renderMessages();
+          handleSend(newText);
+        });
+      });
+      uActions.appendChild(editBtn);
+      wrap.appendChild(uActions);
+    }
     if (msg.role !== "user" && !isError) {
       var actions = document.createElement("div");
       actions.className = "msg-actions";
@@ -843,6 +1004,29 @@
         dl.innerHTML = ICON_DL + "<span>Download</span>";
         actions.appendChild(dl);
       }
+      var isLast = msgIndex >= 0 && msgIndex === activeChat().messages.length - 1;
+      var prevUser = null;
+      if (isLast) {
+        for (var pi = msgIndex - 1; pi >= 0; pi--) {
+          if (activeChat().messages[pi].role === "user") { prevUser = activeChat().messages[pi]; break; }
+        }
+      }
+      if (isLast && prevUser && prevUser.content && !prevUser.img &&
+          (msg.kind === "chat" || !msg.kind)) {
+        var regenBtn = document.createElement("button");
+        regenBtn.type = "button"; regenBtn.className = "mini";
+        regenBtn.innerHTML = ICON_REGEN + "<span>Aye uththara denna</span>";
+        regenBtn.setAttribute("aria-label", "Me uththara aye hadanna");
+        regenBtn.addEventListener("click", function(){
+          if (busy) { setStatus("Uththara iwarawenakan inna, nathnam Nawaththanna obanna."); return; }
+          var chat = activeChat();
+          chat.messages = chat.messages.slice(0, msgIndex);
+          chat.updated = Date.now();
+          saveChats(); renderMessages();
+          generateChatReply(prevUser.content, {});
+        });
+        actions.appendChild(regenBtn);
+      }
       if (actions.children.length) wrap.appendChild(actions);
     }
     messagesEl.appendChild(wrap);
@@ -852,13 +1036,41 @@
 
   function welcomeText(){
     var p = personaById(activeChat().persona);
-    return "Ayubowan Madusara. Mama **JAVES** — obage AI eka. Dan inne **" + p.label + "** mode eke.\n\n" +
-      "- **Ada dawasa** chip eken daily briefing eka: weather, wada list, reminders, battery\n" +
-      "- **🌐 Internet search** dan ON — prashnayak ahuwaama mama internet eken hoyala sources ekkama uththara denawa\n" +
-      "- \"Kandy weather eka\", \"vinadi 10n mathak karanna beheth bonna\", \"wada list eka\" wage commands wada karanawa\n" +
-      "- File ekak (.txt/.md/.csv/.json) dala kiyawanna, camera photo balanna, image hadanna, JavaScript code run karanna puluwan\n" +
-      "- \"Mathaka thiyaganna mage ...\" kiwwoth mama eka mathaka thiyagannawa\n\n" +
+    return "Ayubowan Madusara. Mama **JAVES** — obage real AI eka, ChatGPT / Gemini wage. Dan inne **" + p.label + "** mode eke.\n\n" +
+      "- Uththara **live type wela** enawa — ona nam **Nawaththanna** obala nawaththanna puluwan\n" +
+      "- Yata **⚡ Fast / 🧠 Normal / 🚀 Smart / 🤔 Hithala uththara** mode thoranna puluwan\n" +
+      "- **🌐 Internet search** dan ON — internet eken hoyala sources ekkama uththara denawa\n" +
+      "- Tables, code (Copy + Run), lists wage rich uththara denawa\n" +
+      "- Uththara **aye ganna** (Regenerate), obage prashna **wenas karala aye yawanna** puluwan\n" +
+      "- Weather, file kiyawanna, camera photo, image hadanna, reminders, wada list — okkoma thiyenawa\n\n" +
       "Sinhala, Singlish ho English walin ahanna. API key ekak one na.";
+  }
+
+  function renderSuggestCards(){
+    var grid = document.createElement("div");
+    grid.className = "suggest-grid";
+    grid.setAttribute("aria-label", "Try karanna idea");
+    var cards = [
+      { ico:"💡", t:"Business idea ekak", s:"Sri Lanka walata hariyana podi business idea ekak",
+        run:function(){ if (!busy) handleSend("Mata Sri Lanka walata hariyana podi business idea ekak denna. Budget eka, patan ganna widiya saha labaya gana kiyanna."); } },
+      { ico:"💻", t:"Code ekak liyanna", s:"JavaScript / app code ekak hadanna help karanna",
+        run:function(){ input.value = "Mata JavaScript code ekak liyanna help karanna: "; charCountEl.textContent = String(input.value.length); autoGrow(); input.focus(); } },
+      { ico:"🎨", t:"Photo ekak hadanna", s:"Ona image eka describe karanna, mama hadannam",
+        run:function(){ setImageMode(true); setStatus("Hadanna ona image eka type karanna"); } },
+      { ico:"🌐", t:"Internet search", s:"Aluth puwath internet eken hoyala sources ekka",
+        run:function(){ setSearchOn(true); if (!busy) handleSend("Internet eken hoyanna: Sri Lanka aluth puwath monawada?"); } }
+    ];
+    cards.forEach(function(c){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "suggest-card";
+      var ico = document.createElement("span"); ico.className = "sc-ico"; ico.textContent = c.ico;
+      var t = document.createElement("span"); t.className = "sc-t"; t.textContent = c.t;
+      var sub = document.createElement("span"); sub.className = "sc-s"; sub.textContent = c.s;
+      b.appendChild(ico); b.appendChild(t); b.appendChild(sub);
+      b.addEventListener("click", c.run);
+      grid.appendChild(b);
+    });
+    messagesEl.appendChild(grid);
   }
 
   function renderMessages(){
@@ -866,6 +1078,7 @@
     var chat = activeChat();
     if (!chat.messages.length) {
       addMessageEl({ role:"assistant", content:welcomeText() });
+      renderSuggestCards();
     } else {
       chat.messages.forEach(function(m){ addMessageEl(m); });
     }
@@ -875,8 +1088,10 @@
 
   function renderChips(){
     chipsEl.innerHTML = "";
-    if (activeChat().messages.length) { chipsEl.style.display = "none"; return; }
-    chipsEl.style.display = "flex";
+    /* Suggestion cards thiyena nisa chips pennanne na (space ithuru karanna) */
+    chipsEl.style.display = "none";
+    if (activeChat().messages.length) { return; }
+    return;
     SUGGESTIONS.forEach(function(s){
       var b = document.createElement("button");
       b.type = "button"; b.className = "chip"; b.textContent = s;
@@ -915,23 +1130,85 @@
     modeToggle.textContent = "Mode: " + personaById(current).label + " — wenas karanna";
   }
 
+  function chatGroupLabel(ts){
+    var now = new Date(); var d = new Date(ts || 0);
+    var startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (ts >= startToday) return "Ada";
+    if (ts >= startToday - 86400000) return "Iye";
+    if (ts >= startToday - 7 * 86400000) return "Me sathiye";
+    return "Parana chats";
+  }
   function renderChatList(){
     chatListEl.innerHTML = "";
+    var q = chatSearchText.trim().toLowerCase();
     var sorted = chats.slice().sort(function(a,b){ return (b.updated||0) - (a.updated||0); });
+    if (q) {
+      sorted = sorted.filter(function(chat){
+        if ((chat.title || "").toLowerCase().indexOf(q) !== -1) return true;
+        return chat.messages.some(function(m){
+          return m.content && String(m.content).toLowerCase().indexOf(q) !== -1;
+        });
+      });
+    }
+    if (!sorted.length) {
+      var none = document.createElement("p");
+      none.className = "empty-note"; none.style.padding = "6px 10px";
+      none.textContent = q ? "E wachane thiyena chat ekak na." : "Chats na.";
+      chatListEl.appendChild(none);
+      return;
+    }
+    var lastGroup = null;
     sorted.forEach(function(chat){
+      var group = chatGroupLabel(chat.updated || 0);
+      if (group !== lastGroup) {
+        lastGroup = group;
+        var gl = document.createElement("div");
+        gl.className = "chat-group"; gl.textContent = group;
+        chatListEl.appendChild(gl);
+      }
       var item = document.createElement("div");
       item.className = "chat-item" + (chat.id === activeId ? " active" : "");
+      if (renamingId === chat.id) {
+        var rrow = document.createElement("div"); rrow.className = "rename-row";
+        var rin = document.createElement("input");
+        rin.type = "text"; rin.maxLength = 80; rin.value = chat.title || "";
+        rin.setAttribute("aria-label", "Chat eke nama");
+        var rsave = document.createElement("button");
+        rsave.type = "button"; rsave.textContent = "Save";
+        function doRename(){
+          var v = rin.value.trim();
+          if (v) chat.title = v.slice(0, 80);
+          renamingId = null;
+          saveChats(); renderChatList();
+        }
+        rsave.addEventListener("click", doRename);
+        rin.addEventListener("keydown", function(e){
+          if (e.key === "Enter") { e.preventDefault(); doRename(); }
+          if (e.key === "Escape") { renamingId = null; renderChatList(); }
+        });
+        rrow.appendChild(rin); rrow.appendChild(rsave);
+        item.appendChild(rrow);
+        chatListEl.appendChild(item);
+        setTimeout(function(){ rin.focus(); rin.select(); }, 30);
+        return;
+      }
       var open = document.createElement("button");
       open.type = "button"; open.className = "open";
       open.textContent = chat.title || "Chat ekak";
       open.title = chat.title || "";
       open.addEventListener("click", function(){
+        if (busy) { setStatus("Uththara iwarawenakan inna, nathnam Nawaththanna obanna."); return; }
         activeId = chat.id;
         saveChats();
         renderChatList(); renderPersonas(); renderMessages();
         closeSidebar();
         setStatus("Ready — prashnayak ahanna");
       });
+      var ren = document.createElement("button");
+      ren.type = "button"; ren.className = "rename";
+      ren.setAttribute("aria-label", "Chat eke nama wenas karanna");
+      ren.innerHTML = ICON_PENCIL;
+      ren.addEventListener("click", function(){ renamingId = chat.id; renderChatList(); });
       var del = document.createElement("button");
       del.type = "button"; del.className = "del";
       del.setAttribute("aria-label", "Me chat eka makanna");
@@ -944,6 +1221,7 @@
         renderChatList(); renderPersonas(); renderMessages();
       });
       item.appendChild(open);
+      item.appendChild(ren);
       item.appendChild(del);
       chatListEl.appendChild(item);
     });
@@ -1035,23 +1313,135 @@
     return parts.join("\n");
   }
 
-  function askChat(context, citeSources){
+  function buildChatPayload(context, citeSources, mode, stream){
     var chat = activeChat();
     var p = personaById(chat.persona);
-    var recent = chat.messages.filter(function(m){ return m.content; }).slice(-12).map(function(m){
+    var recent = chat.messages.filter(function(m){ return m.content; }).slice(-24).map(function(m){
       return { role:m.role, content:String(m.content).slice(0, 2500) };
     });
+    var modeNote = mode === "fast" ? " Answer briefly and directly."
+      : mode === "think" ? " Think carefully step by step before answering; show clear reasoning steps, then the final answer."
+      : mode === "smart" ? " Give a thorough, well-structured, detailed answer."
+      : " Be clear and practical; add detail when it helps.";
     var messages = [{
       role:"system",
-      content: p.instruction + " Always reply in the same language and script the user used: Singlish in, Singlish out; Sinhala script in, Sinhala out; English in, English out. Be concise and practical." + (citeSources ? " Answer using the reference material provided and cite sources like [1], [2]. If the material does not answer it, say so honestly." : "") + (voiceMode ? " Voice mode is on: keep the answer short and spoken-style, no markdown tables or long lists." : "")
+      content: p.instruction +
+        " You are a real, capable AI assistant like ChatGPT or Gemini. Always reply in the same language and script the user used: Singlish in, Singlish out; Sinhala script in, Sinhala out; English in, English out." +
+        " Use markdown when it helps: short headings, bold key points, bullet or numbered lists, tables when comparing things, and fenced code blocks with the language name for code." +
+        " For how-to or problem questions, give clear steps. Remember earlier messages in this chat and the user memory. If you are unsure, say so honestly instead of inventing facts. Ask a clarifying question only when truly needed." +
+        modeNote +
+        (citeSources ? " Answer using the reference material provided and cite sources like [1], [2]. If the material does not answer it, say so honestly." : "") +
+        (voiceMode ? " Voice mode is on: keep the answer short and spoken-style, no markdown tables or long lists." : "")
     }].concat(recent);
-    var payload = { messages:messages, memory:memoryPayload() };
+    var payload = { messages:messages, memory:memoryPayload(), mode:mode || aiMode };
     if (context) payload.context = String(context).slice(0, 8000);
-    return postJson("/chat", payload).then(function(data){
+    if (stream) payload.stream = true;
+    return payload;
+  }
+  function askChat(context, citeSources, modeOverride){
+    return postJson("/chat", buildChatPayload(context, citeSources, modeOverride || aiMode, false)).then(function(data){
       var reply = data && (data.reply || data.response || data.content || data.message);
       if (!reply || !String(reply).trim()) throw new Error("empty");
       return String(reply).trim();
     });
+  }
+  /* Streaming: tokens live pennanawa. onToken(fullText) call wenawa. */
+  function askChatStream(context, citeSources, mode, onToken){
+    var controller = ("AbortController" in window) ? new AbortController() : null;
+    currentAbort = controller;
+    var timer = controller ? setTimeout(function(){ controller.abort(); }, 150000) : null;
+    var full = "";
+    function cleanup(){ if (timer) clearTimeout(timer); if (currentAbort === controller) currentAbort = null; }
+    var opts = {
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify(buildChatPayload(context, citeSources, mode, true))
+    };
+    if (controller) opts.signal = controller.signal;
+    return fetch(workerBase() + "/chat", opts).then(function(res){
+      if (!res.ok) throw new Error("http-" + res.status);
+      var ctype = (res.headers.get("content-type") || "").toLowerCase();
+      if (ctype.indexOf("text/event-stream") === -1 || !res.body || !res.body.getReader) {
+        /* Server eka stream kale na — JSON uththara ganna */
+        return res.json().then(function(data){
+          var reply = data && (data.reply || data.response || data.content || data.message);
+          if (!reply || !String(reply).trim()) throw new Error("empty");
+          full = String(reply).trim();
+          onToken(full);
+          cleanup();
+          return full;
+        });
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var buffer = "";
+      function handleLine(line){
+        var t = line.trim();
+        if (t.indexOf("data:") !== 0) return;
+        var data = t.slice(5).trim();
+        if (!data || data === "[DONE]") return;
+        try {
+          var json = JSON.parse(data);
+          var piece = "";
+          if (typeof json.response === "string") piece = json.response;
+          else if (json.choices && json.choices[0] && json.choices[0].delta &&
+                   typeof json.choices[0].delta.content === "string") piece = json.choices[0].delta.content;
+          if (piece) { full += piece; onToken(full); }
+        } catch(e){}
+      }
+      function pump(){
+        return reader.read().then(function(result){
+          if (result.done) {
+            if (buffer) buffer.split("\n").forEach(handleLine);
+            cleanup();
+            if (!full.trim()) throw new Error("empty");
+            return full.trim();
+          }
+          buffer += decoder.decode(result.value, { stream:true });
+          var lines = buffer.split("\n");
+          buffer = lines.pop();
+          lines.forEach(handleLine);
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function(text){ cleanup(); return text; }, function(err){
+      cleanup();
+      err.partialText = full;
+      throw err;
+    });
+  }
+  /* Mode eka error unoth Normal walata auto-retry; stream bari unoth JSON */
+  function askChatSmart(context, citeSources, onToken){
+    var attempts = [{ mode:aiMode, stream:true }];
+    if (aiMode !== "normal") attempts.push({ mode:"normal", stream:true });
+    attempts.push({ mode:"normal", stream:false });
+    var modeLabel = aiMode;
+    function tryAttempt(i){
+      var a = attempts[i];
+      var got = "";
+      function tokenCb(text){ got = text; onToken(text); }
+      var run = a.stream
+        ? askChatStream(context, citeSources, a.mode, tokenCb)
+        : askChat(context, citeSources, a.mode).then(function(text){ tokenCb(text); return text; });
+      return run.then(function(text){
+        var note = (a.mode !== modeLabel)
+          ? "(" + modeLabel + " mode eka danata wada kale na, Normal mode eken uththara dunne.)\n\n" : "";
+        return { text:text, note:note, stopped:false };
+      }, function(err){
+        var partial = (err && err.partialText) || got || "";
+        if (userStopped) {
+          return { text: partial.trim() || "(Nawaththuwa.)", note:"", stopped:true };
+        }
+        if (partial.trim().length > 20) {
+          return { text:partial.trim(), note:"", stopped:false,
+                   suffix:"\n\n_(Connection eka kaduna nisa uththara methanin nawathuna.)_" };
+        }
+        if (i + 1 < attempts.length) { onToken(""); return tryAttempt(i + 1); }
+        throw err;
+      });
+    }
+    return tryAttempt(0);
   }
 
   function askVision(base64, prompt){
@@ -1648,6 +2038,125 @@
     if (opts && opts.voice) afterReply("Samawenna Madusara, uththara ganna bari una. Aye kiyanna.", opts);
   }
 
+  function setGenerating(on){
+    generating = on;
+    var stopBtn = $("stopBtn");
+    if (stopBtn) stopBtn.hidden = !on;
+    sendBtn.style.display = on ? "none" : "";
+  }
+  /* Live type wena uththara bubble eka (blinking cursor ekka) */
+  function createStreamBubble(){
+    var wrap = document.createElement("div");
+    wrap.className = "msg bot";
+    var who = document.createElement("div");
+    who.className = "who"; who.textContent = "JAVES";
+    var bubble = document.createElement("div");
+    bubble.className = "bubble";
+    var body = document.createElement("div");
+    bubble.appendChild(body);
+    wrap.appendChild(who); wrap.appendChild(bubble);
+    messagesEl.appendChild(wrap);
+    scrollToBottom();
+    var lastRender = 0, pendingText = null, pendingTimer = null;
+    function nearBottom(){
+      return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 160;
+    }
+    function renderNow(text){
+      var stick = nearBottom();
+      if (!text) {
+        body.innerHTML = '<div style="font-weight:700;color:var(--cyan);margin-bottom:4px">Hithanawa...</div>' +
+          '<span class="typing" aria-label="Uththara liyanawa"><span></span><span></span><span></span></span>';
+      } else {
+        body.innerHTML = renderMarkdown(text) + '<span class="stream-cursor" aria-hidden="true"></span>';
+      }
+      if (stick) scrollToBottom();
+    }
+    renderNow("");
+    return {
+      update: function(text){
+        var now = Date.now();
+        if (now - lastRender < 60) {
+          pendingText = text;
+          if (!pendingTimer) {
+            pendingTimer = setTimeout(function(){
+              pendingTimer = null;
+              if (pendingText != null) { lastRender = Date.now(); renderNow(pendingText); pendingText = null; }
+            }, 70);
+          }
+          return;
+        }
+        lastRender = now;
+        renderNow(text);
+      },
+      remove: function(){
+        if (pendingTimer) clearTimeout(pendingTimer);
+        wrap.remove();
+      }
+    };
+  }
+  /* Stream karala uththara ganna; iwara unama {text,note,stopped,suffix} */
+  function runStreamedChat(context, citeSources){
+    var bubble = createStreamBubble();
+    userStopped = false;
+    setGenerating(true);
+    setOrb("thinking");
+    return askChatSmart(context, citeSources, function(text){ bubble.update(text); })
+      .then(function(result){
+        bubble.remove();
+        setGenerating(false);
+        return result;
+      }, function(err){
+        bubble.remove();
+        setGenerating(false);
+        throw err;
+      });
+  }
+  function finishChatReply(result, sources, opts){
+    var content = (result.note || "") + result.text + (result.suffix || "") +
+      (result.stopped && result.text !== "(Nawaththuwa.)" ? "\n\n_(Nawaththuwa.)_" : "");
+    var botMsg = { role:"assistant", content:content, kind:"chat" };
+    if (sources) botMsg.sources = sources;
+    pushMessage(botMsg);
+    addMessageEl(botMsg);
+    setStatus(result.stopped ? "Nawaththuwa — aye ahanna puluwan" : "Ready — prashnayak ahanna");
+    if (!result.stopped) afterReply(result.text, opts);
+    else if (opts && opts.voice && voiceMode) setTimeout(listenVoice, 400);
+  }
+  /* User message eka danatamath dala thiyenawa; uththara hadanna (search + stream) */
+  function generateChatReply(text, opts){
+    opts = opts || {};
+    var wantSearch = wantsInternetSearch(text);
+    setBusy(true, wantSearch ? "🌐 Internet eke hoyanawa..." : "Hithanawa...");
+    if (wantSearch) addTyping("🌐 Internet eke hoyanawa...");
+    var searchPromise = wantSearch
+      ? askSearch(cleanSearchQuery(text)).then(function(r){ return r; }, function(){ return null; })
+      : Promise.resolve(null);
+    return searchPromise.then(function(results){
+      var context = null, sources = null, searchNote = "";
+      if (wantSearch && results && results.length) {
+        sources = results.map(function(r){
+          return { title:String(r.title || r.url).slice(0,120), url:String(r.url),
+                   source:String(r.source || "").slice(0,60) };
+        });
+        context = results.map(function(r, i){
+          return "[" + (i+1) + "] " + (r.title || "") + (r.source ? " (" + r.source + ")" : "") +
+                 "\n" + r.url + "\n" + (r.snippet || "");
+        }).join("\n\n");
+      } else if (wantSearch) {
+        searchNote = "(Internet results hambune na, mage danumen uththara dunne.)\n\n";
+      }
+      removeTyping();
+      if (wantSearch && sources) setStatus("Hithanawa... sources balala uththara denawa");
+      else setStatus("Hithanawa...");
+      return runStreamedChat(context, !!sources && !(opts && opts.voice)).then(function(result){
+        result.note = searchNote + (result.note || "");
+        finishChatReply(result, sources, opts);
+      });
+    }).catch(function(){
+      removeTyping(); failMessage(opts);
+    }).then(function(){ setBusy(false); if (!voiceMode) input.focus(); });
+  }
+
   function handleSend(text, opts){
     opts = opts || {};
     if (!attached && !attachedFile && !imageMode && text && tryLocalCommand(text, opts)) return;
@@ -1659,16 +2168,10 @@
       pushMessage(fUserMsg);
       addMessageEl(fUserMsg);
       setBusy(true, "Hithanawa... file eka kiyawanawa");
-      addTyping();
-      askChat("File name: " + file.name + "\n---\n" + file.text).then(function(reply){
-        removeTyping();
-        var botMsg = { role:"assistant", content:reply };
-        pushMessage(botMsg);
-        addMessageEl(botMsg);
-        setStatus("Ready — prashnayak ahanna");
-        afterReply(reply, opts);
+      runStreamedChat("File name: " + file.name + "\n---\n" + file.text, false).then(function(result){
+        finishChatReply(result, null, opts);
       }).catch(function(){
-        removeTyping(); failMessage(opts);
+        failMessage(opts);
       }).then(function(){ setBusy(false); if (!voiceMode) input.focus(); });
       return;
     }
@@ -1706,7 +2209,6 @@
           removeTyping();
           var botMsg = { role:"assistant", content:"Me oyage image eka. Download button eken save karaganna puluwan.", img:thumb, kind:"generated" };
           pushMessage(botMsg);
-          /* Pennanne loku image eka; save wenne podi copy eka */
           var displayMsg = { role:"assistant", content:botMsg.content, img:dataUrl, kind:"generated" };
           addMessageEl(displayMsg);
           setStatus("Image eka ready");
@@ -1722,40 +2224,7 @@
     var msg = { role:"user", content:text };
     pushMessage(msg);
     addMessageEl(msg);
-    var wantSearch = wantsInternetSearch(text);
-    setBusy(true, wantSearch ? "🌐 Internet eke hoyanawa..." : "Hithanawa...");
-    addTyping(wantSearch ? "🌐 Internet eke hoyanawa..." : "");
-    var searchPromise = wantSearch
-      ? askSearch(cleanSearchQuery(text)).then(function(r){ return r; }, function(){ return null; })
-      : Promise.resolve(null);
-    searchPromise.then(function(results){
-      var context = null, sources = null, note = "";
-      if (wantSearch && results && results.length) {
-        sources = results.map(function(r){
-          return { title:String(r.title || r.url).slice(0,120), url:String(r.url),
-                   source:String(r.source || "").slice(0,60) };
-        });
-        context = results.map(function(r, i){
-          return "[" + (i+1) + "] " + (r.title || "") + (r.source ? " (" + r.source + ")" : "") +
-                 "\n" + r.url + "\n" + (r.snippet || "");
-        }).join("\n\n");
-      } else if (wantSearch) {
-        note = "(Internet results hambune na, mage danumen uththara dunne.)\n\n";
-      }
-      if (wantSearch && sources) setStatus("Hithanawa... sources balala uththara denawa");
-      /* Voice mode eke [1] [2] kiyawanna epa — sources text widiyata pennanawa */
-      return askChat(context, !!sources && !(opts && opts.voice)).then(function(reply){
-        removeTyping();
-        var botMsg = { role:"assistant", content:note + reply };
-        if (sources) botMsg.sources = sources;
-        pushMessage(botMsg);
-        addMessageEl(botMsg);
-        setStatus("Ready — prashnayak ahanna");
-        afterReply(reply, opts);
-      });
-    }).catch(function(){
-      removeTyping(); failMessage(opts);
-    }).then(function(){ setBusy(false); if (!voiceMode) input.focus(); });
+    generateChatReply(text, opts);
   }
 
   form.addEventListener("submit", function(e){
@@ -1861,7 +2330,7 @@
   /* ---------- Image mode ---------- */
   function defaultPlaceholder(){
     return searchOn
-      ? "Prashnaya ahanna — internet eken hoyala uththara dennam..."
+      ? "Prashnaya ahanna..."
       : "Type karanna...";
   }
   function refreshModeHint(){
@@ -1909,6 +2378,38 @@
   }
   $("searchToggle").addEventListener("click", function(){ setSearchOn(!searchOn); });
   imageBtn.addEventListener("click", function(){ setImageMode(!imageMode); });
+
+  /* ---------- AI model picker + stop + chat search ---------- */
+  function renderModelRow(){
+    var row = $("modelRow");
+    if (!row) return;
+    row.innerHTML = "";
+    AI_MODES.forEach(function(m){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "model-btn" + (m.id === aiMode ? " active" : "");
+      b.setAttribute("aria-pressed", m.id === aiMode ? "true" : "false");
+      var label = document.createElement("span"); label.textContent = m.label;
+      var sub = document.createElement("small"); sub.textContent = m.sub;
+      b.appendChild(label); b.appendChild(sub);
+      b.addEventListener("click", function(){
+        aiMode = m.id;
+        store(AI_MODE_KEY, aiMode);
+        renderModelRow();
+        setStatus(m.label + " mode eka on una — prashnayak ahanna");
+      });
+      row.appendChild(b);
+    });
+  }
+  $("stopBtn").addEventListener("click", function(){
+    userStopped = true;
+    if (currentAbort) { try { currentAbort.abort(); } catch(e){} }
+    setStatus("Nawaththanawa...");
+  });
+  $("chatSearch").addEventListener("input", function(){
+    chatSearchText = $("chatSearch").value || "";
+    renderChatList();
+  });
 
   /* ---------- Voice input ---------- */
   var recognition = null, listening = false;
@@ -1974,7 +2475,13 @@
     var st = clone.querySelector("#chatStatus");
     if (st) st.textContent = "Ready — prashnayak ahanna";
     var sb = clone.querySelector("#sendBtn");
-    if (sb) sb.removeAttribute("disabled");
+    if (sb) { sb.removeAttribute("disabled"); sb.removeAttribute("style"); }
+    var stb = clone.querySelector("#stopBtn");
+    if (stb) stb.setAttribute("hidden", "");
+    var mr = clone.querySelector("#modelRow");
+    if (mr) mr.innerHTML = "";
+    var cs = clone.querySelector("#chatSearch");
+    if (cs) { cs.value = ""; cs.removeAttribute("value"); }
     var cc = clone.querySelector("#charCount");
     if (cc) cc.textContent = "0";
     var mh = clone.querySelector("#modeHint");
@@ -2166,11 +2673,22 @@
 
   /* ---------- Code runner (sandboxed iframe) ---------- */
   messagesEl.addEventListener("click", function(e){
+    var copyBtn = e.target.closest ? e.target.closest(".copy-code-btn") : null;
+    if (copyBtn) {
+      var codeText = codeRegistry[parseInt(copyBtn.getAttribute("data-copycode"), 10)];
+      if (codeText != null && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(codeText).then(function(){
+          copyBtn.textContent = "Copied";
+          setTimeout(function(){ copyBtn.textContent = "Copy"; }, 1600);
+        }, function(){});
+      }
+      return;
+    }
     var btn = e.target.closest ? e.target.closest(".run-btn") : null;
     if (!btn) return;
     var code = codeRegistry[parseInt(btn.getAttribute("data-run"), 10)];
     if (code == null) return;
-    var wrap = btn.parentElement;
+    var wrap = (btn.closest ? btn.closest(".code-wrap") : null) || btn.parentElement;
     var old = wrap.querySelector(".run-output");
     if (old) old.remove();
     var out = document.createElement("div");
@@ -2261,6 +2779,7 @@
 
   /* ---------- Init ---------- */
   saveChats();
+  renderModelRow();
   renderChatList();
   renderPersonas();
   renderMessages();
