@@ -1157,7 +1157,7 @@ t("lk9 subject teacher directory, teacher site first",()=>{
   assert.ok(curatedIntentResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
   assert.equal(lkTeacherResults("physics past papers sri lanka").length,0);
   assert.equal(lkTeacherResults("physics teacher india").length,0);
-  assert.equal(lkTeacherResults("biology teacher sri lanka").length,0); // no verified site yet
+  assert.ok(lkTeacherResults("biology teacher sri lanka")[0].url.includes("panthi.lk"));
   assert.equal(lkTeacherResults("rwphysics.com").length,0);
 });
 console.log("lk-run9 "+n+" passed");
@@ -1479,3 +1479,14 @@ t("wildcard loose fallback + filler fan-out",()=>{
   assert.ok(qvOps("sri lanka * team").length>=4);
 });
 console.log("wildcard2 "+n+" passed");
+
+// lk13: biology/english teacher directory (was n=0 / Wikipedia only live)
+t("lk13 biology+english teacher lk sites first, guards",()=>{
+  assert.ok(lkTeacherResults("biology teacher sri lanka")[0].url.includes("panthi.lk"));
+  assert.ok(lkTeacherResults("a/l biology classes sri lanka").some(x=>x.url.includes("esiphala.lk")));
+  assert.ok(lkTeacherResults("english teacher sri lanka")[0].url.includes("mackenzieenglish.lk"));
+  assert.ok(lkTeacherResults("english classes sri lanka").some(x=>x.url.includes("rainbowenglish.lk")));
+  assert.equal(lkTeacherResults("biology teacher india").length,0);
+  assert.equal(lkTeacherResults("english past papers sri lanka").length,0);
+});
+console.log("lk13 "+n+" passed");
