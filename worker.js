@@ -2806,12 +2806,14 @@ export default {
 
       if (type === "web") {
         const page = Math.min(10, Math.max(1, parseInt(new URL(request.url).searchParams.get("page") || "1", 10) || 1));
-        const web = await searchEntireWeb(query, env, ctx, page);
+        const exact = new URL(request.url).searchParams.get("exact") === "1";
+        const web = await searchEntireWeb(query, env, ctx, page, { exact });
+        const effQuery = web.correction?.corrected || query;
         let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", thumb: r.thumb || undefined, sitelinks: r.sitelinks || undefined }));
-        if (page === 1 && results.length < 5 && !entityOfQuery(query)) {
+        if (page === 1 && results.length < 5 && !entityOfQuery(effQuery)) {
           // Extra free sources must pass the same strict relevance gate —
           // unfiltered, this is where Microsoft/Crossref junk leaked in.
-          const extra = (await freeWeb(query, env)).filter((r) => isRelevant(r, query));
+          const extra = (await freeWeb(effQuery, env)).filter((r) => isRelevant(r, effQuery));
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
         }
@@ -2819,7 +2821,7 @@ export default {
           lastSearchEnqueue = Date.now();
           ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
-        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null, related: web.related || relatedFor(query) }), {
+        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null, correction: web.correction || null, related: web.related || relatedFor(effQuery) }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
       }
