@@ -3312,6 +3312,31 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     retried: extra.retried || 0, queued: extra.queued || 0,
     hostPauses: extra.hostPauses || 0 };
 }
+/* D1 free-tier circuit breaker (crawl run 14): live 2026-12-20 the daily
+   row-read limit was hit and every 6-min cron then threw inside
+   loadQueue (uncaught), so lastRun froze and each run re-burned D1
+   reads failing the same way until UTC midnight. Once the limit error
+   is seen, park crawl+stats D1 reads in KV until the daily reset;
+   search/Shorts (curated/web/KV) keep working, no paid upgrade. */
+export function isD1LimitError(e) {
+  return /row (read|write) limit|free tier daily/i.test(String(e?.message || e || ""));
+}
+export function d1LimitResetMs(now = Date.now()) {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+}
+async function d1LimitUntil(env) {
+  if (!env.DB || !env.POSTS_KV) return 0;
+  const v = await env.POSTS_KV.get("crawl:d1LimitUntil", "json").catch(() => null);
+  const until = Number(v?.until || v || 0);
+  return until > Date.now() ? until : 0;
+}
+async function markD1Limit(env) {
+  const until = d1LimitResetMs();
+  if (env.POSTS_KV) await env.POSTS_KV.put("crawl:d1LimitUntil",
+    JSON.stringify({ until })).catch(() => {});
+  return until;
+}
 let crawlStatsCache = { db: null, at: 0, value: null };
 export async function crawlStats(env) {
   if (env.DB && crawlStatsCache.db === env.DB && crawlStatsCache.value
@@ -3319,6 +3344,7 @@ export async function crawlStats(env) {
     return { ...crawlStatsCache.value, statsCachedAt: new Date(crawlStatsCache.at).toISOString() };
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  const limitUntil = await d1LimitUntil(env);
   if (kv && env.DB) {
     const cached = await kv.get("crawl:statsCache", "json").catch(() => null);
     if (cached?.data && Date.now() - (cached.at || 0) < (cached.ttl || 1800000)) {
@@ -3328,20 +3354,23 @@ export async function crawlStats(env) {
         pagesToday: stats.day === today ? (stats.pagesToday || 0) : (cached.data.pagesToday || 0),
         queuePruned: stats.queuePruned || cached.data.queuePruned || 0,
         lastRunStats: stats.lastRunStats || cached.data.lastRunStats,
+        d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : (cached.data.d1LimitUntil || null),
         statsCachedAt: new Date(cached.at).toISOString() };
     }
   }
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
   let filePages = null, imagePages = null, domains = null, stalePages = null;
   const statsErrors = [];
-  if (env.DB) {
+  if (limitUntil) statsErrors.push("d1-read-limit until " + new Date(limitUntil).toISOString());
+  if (env.DB && !limitUntil) {
     // Fault isolation (crawl run 13): live stats went all-null/queue=0
     // because ONE aggregate threw inside a single try and every field
     // assigned at the end was lost. Each count now lands immediately
     // and a failing query names itself in statsErrors instead.
     const one = async (name, sql, args = []) => {
       try { return await env.DB.prepare(sql).bind(...args).first(); }
-      catch (e) { statsErrors.push(name + ": " + String(e?.message || e).slice(0, 90)); return null; } };
+      catch (e) { statsErrors.push(name + ": " + String(e?.message || e).slice(0, 90));
+        if (isD1LimitError(e)) await markD1Limit(env); return null; } };
     try {
       await ensureD1(env);
       // D1 read budget (run 13b): free tier daily row-read limit was
@@ -3378,8 +3407,9 @@ export async function crawlStats(env) {
       var queueStale = (await env.DB.prepare(
         "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
         .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
-    } catch (e) { statsErrors.push("stats: " + String(e?.message || e).slice(0, 90)); }
-  } else queueSize = (await loadQueue(env)).length;
+    } catch (e) { statsErrors.push("stats: " + String(e?.message || e).slice(0, 90));
+      if (isD1LimitError(e)) await markD1Limit(env); }
+  } else if (!env.DB) queueSize = (await loadQueue(env)).length;
   const today = new Date().toISOString().slice(0, 10);
   let pausedHosts = [];
   if (kv) { const saved = (await kv.get("crawl:hostPause", "json").catch(() => null)) || {};
@@ -3405,8 +3435,9 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache"],
-    statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker"],
+    statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
+    lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
   if (env.DB && !statsErrors.length) crawlStatsCache = { db: env.DB, at: Date.now(), value: out };
   if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(
@@ -3461,10 +3492,22 @@ export async function runCrawl(env, opts = {}) {
   // KV write budget: cron fires every 6 min, KV mode crawls every ~2h.
   if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
+  if (env.DB && !opts.force) {
+    const limitUntil = await d1LimitUntil(env);
+    if (limitUntil) return { ...stats, skipped: "d1-read-limit",
+      d1LimitUntil: new Date(limitUntil).toISOString(), queueSize: null };
+  }
   let perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
   if (env.DB && !opts.pages)
     perRun = d1GuardPerRun(perRun, stats.day === new Date().toISOString().slice(0, 10) ? stats.pagesToday : 0);
-  let queue = await loadQueue(env);
+  let queue;
+  try { queue = await loadQueue(env); }
+  catch (e) {
+    if (!isD1LimitError(e)) throw e;
+    const until = await markD1Limit(env);
+    return { ...stats, skipped: "d1-read-limit",
+      d1LimitUntil: new Date(until).toISOString(), queueSize: null };
+  }
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
   if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 86400000) {
