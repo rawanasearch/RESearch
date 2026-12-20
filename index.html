@@ -2770,13 +2770,17 @@ async function webRes(w,q){
   document.dispatchEvent(new CustomEvent("rs:results",{detail:{q,box:qaBox}}));
   const webBox=document.createElement("div");webBox.className="web-results";w.appendChild(webBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
-    gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
+    gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
       if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
+      /* Google spelling banner: results are for the corrected query, with
+         a "Search instead for" escape back to the exact typed words. */
+      if(d.correction&&d.correction.corrected){const c=d.correction;
+        webBox.insertAdjacentHTML("afterbegin",`<div class="dym-bar rs-correction" style="margin:6px 0 14px"><div><span class="dym-label">Showing results for:</span> <a href="#" data-q="${esc(c.corrected)}" class="dym-link"><em>${esc(c.corrected)}</em></a></div><div style="font-size:14px;margin-top:2px">Search instead for: <a href="#" data-exact="${esc(c.original||q)}" class="dym-link"><em>${esc(c.original||q)}</em></a></div></div>`);}
 applySafety();
     }).catch(()=>{});
   }
-  w.onclick=e=>{const a=e.target.closest("a[data-q]");if(a){e.preventDefault();$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
+  w.onclick=e=>{const ex=e.target.closest("a[data-exact]");if(ex){e.preventDefault();window.RS_EXACT=ex.dataset.exact;$("#q2").value=ex.dataset.exact;doSearch(ex.dataset.exact);return;}const a=e.target.closest("a[data-q]");if(a){e.preventDefault();window.RS_EXACT="";$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
   const rs=await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(q):q;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}}));
   if(k!==Q)return;
@@ -8444,6 +8448,251 @@ td,th{overflow-wrap:anywhere}
       if(btn&&!btn.disabled)btn.click();
     }
   });
+})();
+
+/* ===== v172: Google-style SERP — summary box, pagination, richer video cards ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rc-sitewrap{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+  .rc-crumb{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78vw}
+  .rc-date{color:var(--mu)}
+  .rc-sitelinks{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin:8px 0 2px 14px}
+  .rc-sitelinks a{color:var(--ac);text-decoration:none;font-size:15px;padding:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rc-sitelinks a:hover{text-decoration:underline}
+  @media(max-width:560px){.rc-sitelinks{grid-template-columns:1fr;margin-left:6px}}
+  .rs-summary{border:1px solid var(--bd);border-radius:16px;padding:16px 18px;margin:10px 0 16px;background:var(--card)}
+  .rs-summary h3{margin:0 0 8px;font-size:17px}
+  .rs-summary p{margin:0;font-size:15px;line-height:1.6}
+  .rs-summary .rs-src{margin-top:10px;font-size:13px;color:var(--mu)}
+  .rs-summary img{float:right;width:96px;height:96px;object-fit:cover;border-radius:12px;margin:0 0 8px 12px}
+  .rs-pages{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:22px 0 8px}
+  .rs-pages button{min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--bd);background:transparent;color:var(--ac);font-size:15px;cursor:pointer;padding:6px 12px}
+  .rs-pages button.on{background:var(--ac);color:#fff;font-weight:700}
+  .rs-pages .rs-logo{font-size:20px;font-weight:700;letter-spacing:1px;margin-right:8px}
+  .vid-meta{display:block;font-size:12px;color:var(--mu);margin-top:2px}`;
+  document.head.appendChild(css);
+  let curPage=1;
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb)return;
+    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
+    /* Summary box (sourced, from worker: domain meta / Wikipedia extract) */
+    if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
+      const sm=window.WEB_SUMMARY;
+      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
+      const box=document.createElement("div");box.className="rs-summary";
+      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
+                          :`<p>${esc(sm.text||"")}</p>`)
+        +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
+      const stats=wb.querySelector(".stats");
+      if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
+    }
+    /* Pagination: numbered pages (10 results each) + Next, alongside infinite scroll */
+    const cards=[...wb.querySelectorAll(":scope > .rc")];
+    let bar=wb.querySelector(".rs-pages");
+    const pages=Math.max(1,Math.ceil(cards.length/10));
+    if(cards.length>=10){
+      if(!bar){bar=document.createElement("nav");bar.className="rs-pages";bar.setAttribute("aria-label","Result pages");wb.appendChild(bar);}
+      const sig=pages+"|"+curPage+"|"+((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?"1":"0");
+      if(bar.dataset.sig!==sig){
+        bar.dataset.sig=sig;
+        bar.innerHTML=`<span class="rs-logo">RESearch</span>`
+          +Array.from({length:pages},(_,i)=>`<button type="button" data-rspage="${i+1}" class="${i+1===curPage?"on":""}">${i+1}</button>`).join("")
+          +((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?`<button type="button" data-rsnext="1">Next ›</button>`:"");
+      }
+    }
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+  document.addEventListener("click",e=>{
+    const pg=e.target.closest("[data-rspage]");
+    if(pg){
+      curPage=+pg.dataset.rspage;
+      const wb=document.querySelector(".web-results");
+      const cards=wb?[...wb.querySelectorAll(":scope > .rc")]:[];
+      const target=cards[(curPage-1)*10];
+      if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+      const bar=wb&&wb.querySelector(".rs-pages");if(bar)bar.dataset.sig="";
+      return;
+    }
+    if(e.target.closest("[data-rsnext]")){
+      const btn=document.querySelector(".web-results .rsr-loadmore");
+      if(btn&&!btn.disabled)btn.click();
+    }
+  });
+})();
+
+/* ===== v172: Google-style SERP — summary box, pagination, richer video cards ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rc-sitewrap{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+  .rc-crumb{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78vw}
+  .rc-date{color:var(--mu)}
+  .rc-sitelinks{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin:8px 0 2px 14px}
+  .rc-sitelinks a{color:var(--ac);text-decoration:none;font-size:15px;padding:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rc-sitelinks a:hover{text-decoration:underline}
+  @media(max-width:560px){.rc-sitelinks{grid-template-columns:1fr;margin-left:6px}}
+  .rs-summary{border:1px solid var(--bd);border-radius:16px;padding:16px 18px;margin:10px 0 16px;background:var(--card)}
+  .rs-summary h3{margin:0 0 8px;font-size:17px}
+  .rs-summary p{margin:0;font-size:15px;line-height:1.6}
+  .rs-summary .rs-src{margin-top:10px;font-size:13px;color:var(--mu)}
+  .rs-summary img{float:right;width:96px;height:96px;object-fit:cover;border-radius:12px;margin:0 0 8px 12px}
+  .rs-pages{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:22px 0 8px}
+  .rs-pages button{min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--bd);background:transparent;color:var(--ac);font-size:15px;cursor:pointer;padding:6px 12px}
+  .rs-pages button.on{background:var(--ac);color:#fff;font-weight:700}
+  .rs-pages .rs-logo{font-size:20px;font-weight:700;letter-spacing:1px;margin-right:8px}
+  .vid-meta{display:block;font-size:12px;color:var(--mu);margin-top:2px}`;
+  document.head.appendChild(css);
+  let curPage=1;
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb)return;
+    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
+    /* Summary box (sourced, from worker: domain meta / Wikipedia extract) */
+    if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
+      const sm=window.WEB_SUMMARY;
+      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
+      const box=document.createElement("div");box.className="rs-summary";
+      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
+                          :`<p>${esc(sm.text||"")}</p>`)
+        +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
+      const stats=wb.querySelector(".stats");
+      if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
+    }
+    /* Pagination: numbered pages (10 results each) + Next, alongside infinite scroll */
+    const cards=[...wb.querySelectorAll(":scope > .rc")];
+    let bar=wb.querySelector(".rs-pages");
+    const pages=Math.max(1,Math.ceil(cards.length/10));
+    if(cards.length>=10){
+      if(!bar){bar=document.createElement("nav");bar.className="rs-pages";bar.setAttribute("aria-label","Result pages");wb.appendChild(bar);}
+      const sig=pages+"|"+curPage+"|"+((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?"1":"0");
+      if(bar.dataset.sig!==sig){
+        bar.dataset.sig=sig;
+        bar.innerHTML=`<span class="rs-logo">RESearch</span>`
+          +Array.from({length:pages},(_,i)=>`<button type="button" data-rspage="${i+1}" class="${i+1===curPage?"on":""}">${i+1}</button>`).join("")
+          +((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?`<button type="button" data-rsnext="1">Next ›</button>`:"");
+      }
+    }
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+  document.addEventListener("click",e=>{
+    const pg=e.target.closest("[data-rspage]");
+    if(pg){
+      curPage=+pg.dataset.rspage;
+      const wb=document.querySelector(".web-results");
+      const cards=wb?[...wb.querySelectorAll(":scope > .rc")]:[];
+      const target=cards[(curPage-1)*10];
+      if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+      const bar=wb&&wb.querySelector(".rs-pages");if(bar)bar.dataset.sig="";
+      return;
+    }
+    if(e.target.closest("[data-rsnext]")){
+      const btn=document.querySelector(".web-results .rsr-loadmore");
+      if(btn&&!btn.disabled)btn.click();
+    }
+  });
+})();
+
+/* ===== v167: Google-style "People also ask" (SERP feature) =====
+   Google shows an expandable related-questions group mid-SERP; expanding a
+   question shows an extracted answer passage with its source link, and more
+   questions appear as you use it. RESearch version: questions are built from
+   the query topic, each answer is the best-matching result snippet (quoted,
+   never invented) with its source, and only questions with a genuinely
+   on-topic snippet are shown — no snippet match, no block. Entity/site
+   SERPs already carry their own blocks, so this is for informational
+   queries. "Search this question" reuses the existing .paa-q handler. */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rs-paa{border:1px solid var(--bd);border-radius:16px;padding:6px 18px 12px;margin:14px 0;background:var(--card)}
+  .rs-paa h3{margin:12px 0 6px;font-size:18px}
+  .rs-paa details{border-top:1px solid var(--bd);padding:4px 0}
+  .rs-paa summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 2px;font-size:16px;min-height:44px}
+  .rs-paa summary::-webkit-details-marker{display:none}
+  .rs-paa summary::after{content:"⌄";color:var(--mu);font-size:20px;line-height:1}
+  .rs-paa details[open] summary::after{content:"⌃"}
+  .rs-paa .rs-paa-a{margin:2px 2px 12px;font-size:15px;line-height:1.6}
+  .rs-paa .rs-paa-src{font-size:13px;color:var(--mu);margin:8px 0}
+  .rs-paa .rs-paa-src a{color:var(--ac);text-decoration:none}
+  .rs-paa .paa-q{border:1px solid var(--bd);background:transparent;color:var(--ac);border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer;min-height:40px}
+  .rs-paa-more{width:100%;border:0;border-top:1px solid var(--bd);background:transparent;color:var(--ac);padding:13px;font-size:15px;cursor:pointer;min-height:44px}`;
+  document.head.appendChild(css);
+  /*RS_PAA_BUILD_START*/
+  function rsPaaBuild(q,results){
+    const raw=String(q||"").trim().replace(/\?+$/,"");
+    if(raw.length<3||!Array.isArray(results)||results.length<3)return [];
+    const topic=raw.replace(/^(what|how|why|when|where|who|which|can|could|is|are|do|does|explain|define|describe)\b\s*(is|are|was|were|do|does|did|to|the|a|an)?\s+/i,"").trim()||raw;
+    const stop=new Set(["what","how","why","when","where","which","with","from","that","this","about","sri","lanka","the","and","for","are","does","work","works","important","examples","example"]);
+    const terms=[...new Set(topic.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!stop.has(w)))];
+    if(!terms.length||topic.split(/\s+/).length>5)return [];
+    if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
+    const T=topic.charAt(0).toUpperCase()+topic.slice(1);
+    const templates=[
+      {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
+      {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
+      {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
+      {q:`What happens during ${topic}?`,kw:["during","converted","produces","produce","released","process"]},
+      {q:`How does ${topic} work?`,kw:["process","works","steps","through","during"]},
+      {q:`What are examples of ${topic}?`,kw:["example","examples","such as","including","types"]},
+      {q:`${T} in Sri Lanka`,kw:["sri lanka","lankan","colombo"]},
+      {q:`How to learn ${topic}?`,kw:["learn","guide","tutorial","lessons","classes","course","unit","study"]},
+      {q:`What are the types of ${topic}?`,kw:["types","kinds","categories","forms"]},
+      {q:`${T} past papers and answers`,kw:["past paper","past papers","marking scheme","answers","exam"]},
+    ];
+    const usedUrl=new Set();const usedAns=new Set();const out=[];
+    for(const t of templates){
+      if(t.q.toLowerCase()===raw.toLowerCase()+"?")continue;
+      if(t.q.endsWith("in Sri Lanka")&&/sri lanka/i.test(topic))continue;
+      let best=null,bestScore=0;
+      for(const r of results){
+        const snip=String(r.snippet||"").trim();
+        if(snip.length<60||!r.url||usedUrl.has(r.url))continue;
+        const hay=(String(r.title||"")+" "+snip).toLowerCase();
+        const termHits=terms.filter(w=>snip.toLowerCase().includes(w)).length;
+        if(!termHits||usedAns.has(snip.slice(0,80).toLowerCase()))continue;
+        const kwHits=t.kw.filter(w=>hay.includes(w)).length;
+        if(!kwHits)continue;
+        const score=termHits*3+kwHits*2+(snip.length<=320?1:0);
+        if(score>bestScore){bestScore=score;best=r;}
+      }
+      /* Every question needs a topic match in the snippet plus a keyword
+         signal, so the quoted answer actually addresses the question. */
+      if(best&&bestScore>=5){
+        usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
+        out.push({question:t.q,answer:String(best.snippet).trim().slice(0,420),title:best.title||best.url,url:best.url});
+      }
+    }
+    return out.length>=2?out.slice(0,8):[];
+  }
+  /*RS_PAA_BUILD_END*/
+  if(typeof window!=="undefined")window.RS_PAA_BUILD=rsPaaBuild;
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb)return;
+    const q=(typeof Q==="string"&&Q)||"";
+    const old=wb.querySelector(".rs-paa");
+    if(old&&old.dataset.q!==q)old.remove();
+    if(wb.querySelector(".rs-paa")||window.WEB_ENTITY)return;
+    const cards=[...wb.querySelectorAll(":scope > .rc")];
+    if(cards.length<3||typeof WEB_RS==="undefined"||!WEB_RS.length)return;
+    const items=rsPaaBuild(q,WEB_RS);
+    if(!items.length)return;
+    const box=document.createElement("section");box.className="rs-paa";box.dataset.q=q;
+    box.setAttribute("aria-label","People also ask");
+    const itemHtml=(x,hidden)=>`<details${hidden?' class="rs-paa-extra" hidden':""}><summary>${esc(x.question)}</summary>`
+      +`<div class="rs-paa-a">${esc(x.answer)}`
+      +`<div class="rs-paa-src">Source: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></div>`
+      +`<button type="button" class="paa-q" data-sq="${esc(x.question)}">Search this question</button></div></details>`;
+    box.innerHTML=`<h3>People also ask</h3>`
+      +items.slice(0,4).map(x=>itemHtml(x,false)).join("")
+      +items.slice(4).map(x=>itemHtml(x,true)).join("")
+      +(items.length>4?`<button type="button" class="rs-paa-more">Show more questions ⌄</button>`:"");
+    const more=box.querySelector(".rs-paa-more");
+    if(more)more.addEventListener("click",()=>{
+      box.querySelectorAll(".rs-paa-extra").forEach(el=>el.hidden=false);
+      more.remove();
+    });
+    cards[2].insertAdjacentElement("afterend",box);
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
 })();
 
 </script>
