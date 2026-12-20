@@ -165,3 +165,26 @@ t("og:image parse",()=>{
   assert.equal(parseOgImage(`<meta property="og:image" content="/img/a.jpg">`,"https://example.lk/page"),"https://example.lk/img/a.jpg");
 });
 console.log("v156 "+n+" passed");
+
+// ranking: official authority + host diversity (Google-style)
+const { diversifyHosts, curatedIntentResults } = await import("./searchEntireWeb.js");
+t("cricket official site curated + ranks first",()=>{
+  const cur=curatedIntentResults("sri lanka cricket");
+  assert.equal(cur[0].url,"https://srilankacricket.lk/");
+  const r=rankResults([{title:"Sri Lanka Cricket - YouTube",url:"https://www.youtube.com/srilankacricket",snippet:"",source:"youtube"},...cur],"sri lanka cricket");
+  assert.equal(r[0].url,"https://srilankacricket.lk/");
+});
+t("host diversity caps wikipedia in top 10",()=>{
+  const items=[{title:"SLC",url:"https://srilankacricket.lk/"},
+    ...Array.from({length:8},(_,i)=>({title:"Wiki "+i,url:"https://en.wikipedia.org/wiki/X"+i})),
+    {title:"News",url:"https://adaderana.lk/cricket"},{title:"ESPN",url:"https://espncricinfo.com/x"},...Array.from({length:6},(_,i)=>({title:"Site "+i,url:"https://site"+i+".lk/cricket"}))];
+  const r=diversifyHosts(items,"sri lanka cricket");
+  assert.ok(r.slice(0,10).filter(x=>x.url.includes("wikipedia")).length<=2);
+  assert.equal(r.length,items.length);
+  assert.ok(r.slice(0,10).some(x=>x.url.includes("adaderana")));
+});
+t("entity query keeps official pages together",()=>{
+  const items=Array.from({length:6},(_,i)=>({title:"RW "+i,url:"https://rwphysics.com/p"+i}));
+  assert.equal(diversifyHosts(items,"rwphysics.com").length,6);
+});
+console.log("diversity "+n+" passed");
