@@ -2234,7 +2234,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2587,7 +2587,7 @@ export default {
       }
       const kbHits = kbSearch(query, 3);
       const sensitive = isSensitiveQuery(query);
-      const followups = relatedFor(query).slice(0, 4);
+      const followups = overviewFollowups(query);
       const disclaimer = sensitive
         ? "Health/money/legal topic ekak — sources check karala, professional advice ganna. AI overview eka weradi wenna puluwan."
         : "AI overview — sources check karanna, weradi thiyenna puluwan.";
@@ -2644,7 +2644,7 @@ export default {
       if (answer) return reply(answer, "ai");
       const extractive = extractiveOverview(sources);
       if (extractive) return reply(extractive, "extractive");
-      if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text}`).join("\n"), "extractive");
+      if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text} (${d.source || "RESearch knowledge"})`).join("\n"), "extractive");
       return reply("Top web search results found below:", "none");
     } catch (err) {
       return new Response(JSON.stringify({ error: err.message }), {

@@ -508,7 +508,7 @@ export async function fetchWikipedia(query) {
   const out = [];
   await Promise.all(["en", "si"].map(async (lg) => {
     try {
-      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=10&format=json`;
+      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`;
       const res = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
       if (!res.ok) return;
       const d = await res.json();
@@ -1153,7 +1153,8 @@ async function runUpstream(query, env, page = 1) {
     items = sx.items;
   }
   let results = dedupeAndRank(items, query, brandTerms);
-  if (results.length < 5 && page === 1) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
+  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
@@ -1308,7 +1309,12 @@ export function cleanSnippet(snippet) {
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
+  const ent = query ? entityOfQuery(query) : null;
   const terms = query ? relevanceTerms(query) : [];
+  // Entity grounding must be strong: "Roshan" alone pulled Hrithik Roshan /
+  // Dota Roshan into the rwphysics.com overview. Require the domain, the
+  // brand, or the person's full name in the snippet or host.
+  const strong = ent ? [ent.dom, ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
     let host = "";
@@ -1319,7 +1325,10 @@ export function overviewSources(results, max = 6, query = "") {
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
     // The snippet itself must talk about the query (drops course-promo /
     // navigation snippets that ranked on title alone).
-    if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    if (strong) {
+      const hay = `${snippet} ${r.title || ""}`.toLowerCase();
+      if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
+    } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -1347,12 +1356,16 @@ export function isSensitiveQuery(query) {
   return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
 }
 export function extractiveOverview(sources, maxBullets = 4) {
-  const seen = new Set(), bullets = [];
+  const seen = new Set(), lines = [];
   for (const src of sources || []) {
-    const sentences = cleanSnippet(src.snippet).match(/[^.!?]+[.!?]+/g) || [cleanSnippet(src.snippet)];
+    // Protect domains/abbreviations ("rwphysics.com") from sentence splitting,
+    // and drop trailing "Read more" boilerplate from snippets.
+    const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
+      .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+      .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
-    for (const sent of sentences) {
-      const t = sent.trim();
+    for (const t of sentences) {
       if (t.length < 25) continue;
       if ((text + " " + t).length > 260) break;
       text = text ? `${text} ${t}` : t;
@@ -1362,10 +1375,33 @@ export function extractiveOverview(sources, maxBullets = 4) {
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
     seen.add(key);
-    bullets.push(`• ${text} [${src.n}]`);
-    if (bullets.length >= maxBullets) break;
+    // Google shape: direct answer first (lead, no bullet), then bullets.
+    lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
+    if (lines.length > maxBullets) break;
   }
-  return bullets.join("\n");
+  return lines.join("\n");
+}
+export function overviewFollowups(query) {
+  // AI Mode follow-ups are questions that continue the topic, not related
+  // searches ("what is photosynthesis youtube" helps nobody).
+  const q = normalizeQuery(query); if (!q) return [];
+  const ent = entityOfQuery(q);
+  if (ent) return relatedFor(q).slice(0, 4);
+  const topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
+  const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
+  if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
+    return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
+  if (/^how\b/.test(q))
+    return [`What do I need to ${topic}?`, `How long does it take to ${topic}?`, `What mistakes should I avoid when I ${topic}?`, `${cap} step by step`];
+  if (/^why\b/.test(q))
+    return [`What are the main reasons for ${topic}?`, `What happens because of ${topic}?`, `How can ${topic} be prevented?`, `${cap} explained simply`];
+  if (/\bvs\.?\b|versus|difference between/.test(q))
+    return [`${cap}: pros and cons`, `Which is better value in Sri Lanka?`, `${cap} price in Sri Lanka`, `${cap} reviews`];
+  if (/^best\b|price|buy/.test(q))
+    return [`Which ${topic} is best value in Sri Lanka?`, `${cap} price in Sri Lanka`, `${cap} reviews`, `Where can I buy ${topic} in Sri Lanka?`];
+  if (/^what (is|are)\b/.test(q))
+    return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
+  return [`${cap} explained simply`, `Why is ${topic} important?`, `${cap} in Sri Lanka`, `Latest news about ${topic}`];
 }
 export function validCitations(answer, sourceCount) {
   const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
