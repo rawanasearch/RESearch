@@ -1337,26 +1337,59 @@ export function extractReadable(html, baseUrl) {
   }
   return { title: title || baseUrl, description, image, blocks, links, images };
 }
-async function readPage(rawUrl) {
-  let u = readerUrlAllowed(rawUrl);
-  if (!u) return { error: "This link cannot be opened in the reader.", status: 400 };
-  for (let hop = 0; hop <= 3; hop++) {
-    const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (compatible; RESearchReader/1.0)", "Accept": "text/html,application/xhtml+xml" } }, 8000);
-    if ([301, 302, 303, 307, 308].includes(r.status)) {
+async function fetchReadable(u, ua) {
+  for (let hop = 0; hop <= 4; hop++) {
+    const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8", "Cache-Control": "no-cache" } }, 9000);
+    if ([301,302,303,307,308].includes(r.status)) {
       const loc = r.headers.get("location"); if (!loc) break;
       u = readerUrlAllowed(new URL(loc, u).toString());
       if (!u) return { error: "Redirect blocked for safety.", status: 400 };
       continue;
     }
-    if (!r.ok) return { error: `Site returned HTTP ${r.status}.`, status: 502 };
+    if (!r.ok) return { error: `Site returned HTTP ${r.status}.`, status: 502, httpStatus: r.status };
     const ct = r.headers.get("content-type") || "";
+    if (/image\//i.test(ct)) return { title: u.hostname, description: "", image: u.toString(), blocks: [{ t: "img", src: u.toString() }], links: [], images: [{ src: u.toString(), alt: "" }], url: u.toString(), site: u.hostname.replace(/^www\./, "") };
     if (!/text\/html|application\/xhtml|text\/plain/i.test(ct)) return { error: "This link is not a readable web page.", status: 415 };
     const html = (await r.text()).slice(0, 1500000);
     const data = extractReadable(html, u.toString());
-    let site = ""; try { site = u.hostname.replace(/^www\./, ""); } catch {}
-    return { ...data, url: u.toString(), site };
+    if (!data.blocks.length && data.description) data.blocks = [{ t: "p", text: data.description }];
+    if (!data.blocks.length && data.image) data.blocks = [{ t: "img", src: data.image }];
+    if (!data.blocks.length) return { error: "Page has no readable text (JavaScript app).", status: 502, empty: true, title: data.title, description: data.description, image: data.image, links: data.links };
+    return { ...data, url: u.toString(), site: u.hostname.replace(/^www\./, "") };
   }
   return { error: "Too many redirects.", status: 502 };
+}
+async function indexedFallback(env, u) {
+  if (!env) return null;
+  try {
+    if (env.DB) {
+      const host = u.hostname.replace(/^www\./, "");
+      const row = await env.DB.prepare("SELECT url,title,desc,snippet,image FROM pages WHERE url=? OR host=? OR host=? ORDER BY (url=?) DESC, at DESC LIMIT 1").bind(u.toString(), host, "www." + host, u.toString()).first().catch(() => null);
+      if (row && (row.snippet || row.desc || row.title)) return { title: row.title || host, description: row.desc || "", image: row.image || "", blocks: [{ t: "p", text: row.snippet || row.desc || row.title }], links: [], url: u.toString(), site: host, fallback: "indexed", note: "Me page eka site eken kelinma ganna bari una. RESearch index eke save wela thiyana wisthara pennanawa." };
+    }
+  } catch {}
+  return null;
+}
+async function readPage(rawUrl, env) {
+  const start = readerUrlAllowed(rawUrl);
+  if (!start) return { error: "This link cannot be opened in the reader.", status: 400 };
+  const variants = [start];
+  const altHost = start.hostname.startsWith("www.") ? start.hostname.slice(4) : "www." + start.hostname;
+  variants.push(new URL(start.toString().replace(start.hostname, altHost)));
+  if (start.protocol === "https:") { const h = new URL(start); h.protocol = "http:"; variants.push(h); }
+  const uas = ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "Mozilla/5.0 (compatible; RESearchReader/1.0; +https://rawanasearch.github.io/RESearch/)"];
+  let last = null;
+  for (const v of variants) for (const ua of uas) {
+    try { const d = await fetchReadable(new URL(v), ua); if (!d.error) return d; last = d; if (d.status === 400) return d; } catch (e) { last = { error: "Site eka load karanna bari una.", status: 502 }; }
+  }
+  const idx = await indexedFallback(env, start);
+  if (idx) return idx;
+  // Parent/homepage fallback: never a dead end for a moved/blocked deep page.
+  const home = new URL("/", start);
+  if (home.toString() !== start.toString()) {
+    try { const d = await fetchReadable(home, uas[0]); if (!d.error) return { ...d, url: start.toString(), fallback: "home", note: "Illapu page eka site eken ganna bari una (block/move wela). Site eke home page eka pennanawa." }; } catch {}
+  }
+  return { ...(last || { error: "Site eka load karanna bari una.", status: 502 }), url: start.toString(), site: start.hostname.replace(/^www\./, ""), embed: start.toString() };
 }
 async function suggestFor(q) {
   const out = [], seen = new Set();
@@ -2288,7 +2321,7 @@ export default {
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
-      const data = await readPage(reqUrl.searchParams.get("url") || "");
+      const data = await readPage(reqUrl.searchParams.get("url") || "", env);
       if (!data.error && ctx?.waitUntil) ctx.waitUntil(opportunisticIndex(env, data));
       return new Response(JSON.stringify(data), { status: data.error ? (data.status || 502) : 200, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=600" } });
     }
