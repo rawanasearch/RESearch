@@ -681,3 +681,6 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
   assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
 });
 console.log("serp6 "+n+" passed");
+const { siteHtml } = await import("./worker.js");
+t("site html proxy",()=>{const h=siteHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="frame-ancestors none"><title>Echem</title></head><body><a href="/classes">Classes</a></body></html>`,"https://echem.lk/","https://research.example");assert.ok(h.includes('<base href="https://echem.lk/">'));assert.ok(!/frame-ancestors/.test(h));assert.ok(h.includes("/site?url="));assert.ok(h.includes("Echem"))});
+console.log("site ok");
