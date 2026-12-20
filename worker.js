@@ -697,8 +697,10 @@ async function handleMy(request, env, url) {
     if (body.byteLength > maxBytes) return pj(413, { error: "File is too large" });
     let caption = "";
     try { caption = decodeURIComponent(request.headers.get("x-caption") || "").trim().slice(0, 300); } catch { caption = ""; }
-    const key = `user/${uid}/${now.toString(36)}${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    await bucket.put(key, body, { httpMetadata: { contentType: ctype } });
+    const wantKey = `user/${uid}/${now.toString(36)}${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const stored = await shortsStoreUpload(kv, env, bucket, body, ctype, wantKey);
+    if (stored.full) return pj(507, { error: SHORTS_FULL_MSG, code: "storage_full" });
+    const key = stored.key;
     const item = {
       p: "up", id: key, key, src: `/shorts/media/${key}`, owner: uid,
       kind: ctype.startsWith("video/") ? "video" : "image", type: ctype, at: now, caption, title: caption,
@@ -706,7 +708,7 @@ async function handleMy(request, env, url) {
     const status = await shortsPublish(kv, env, item);
     const mine = (await kv.get(`uploads:${uid}`, "json")) || [];
     await kv.put(`uploads:${uid}`, JSON.stringify([{ key, kind: item.kind, at: now, status }, ...mine].slice(0, 200)));
-    return pj(201, { status, key });
+    return pj(201, { status, key, deduped: !!stored.deduped });
   }
 
   // This user's uploads and their status
@@ -1002,6 +1004,62 @@ const SHORTS_RATE = new Map();
 const SHORTS_UP_RATE = new Map();
 const SHORTS_MEDIA_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
+/* RS_FREE_STORAGE1 (Madusara 2026-12-21): Shorts videos save wenne Cloudflare R2
+   (research-shorts) eke. R2 free tier eka 10GB; bill ekak enne nathuwa inna
+   upload guard ekak danawa: usage eka 9GB (SHORTS_FREE_LIMIT_GB) langa weddi
+   aluth upload nawaththala clear message ekak pennanawa. Ekama file eka
+   deparak upload unoth SHA-256 dedupe karala ekama copy eka thiyagannawa,
+   storage aparade yanne na. Usage eka bucket list eken manala KV eke
+   winadi 10k cache karanawa. */
+const SHORTS_STORAGE_KEY = "shorts:storage-usage";
+function shortsFreeLimitBytes(env) {
+  const b = parseInt(env.SHORTS_FREE_LIMIT_BYTES || "0", 10);
+  if (b > 0) return b;
+  const gb = parseFloat(env.SHORTS_FREE_LIMIT_GB || "9");
+  return Math.floor((gb > 0 ? gb : 9) * 1024 * 1024 * 1024);
+}
+async function shortsStorageUsage(kv, bucket, force) {
+  if (!force) {
+    try {
+      const c = await kv.get(SHORTS_STORAGE_KEY, "json");
+      if (c && typeof c.bytes === "number" && Date.now() - (c.at || 0) < 600000) return c;
+    } catch {}
+  }
+  let bytes = 0, objects = 0, cursor;
+  do {
+    const page = await bucket.list({ limit: 1000, cursor });
+    for (const o of page.objects || []) { bytes += o.size || 0; objects++; }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  const u = { bytes, objects, at: Date.now() };
+  try { await kv.put(SHORTS_STORAGE_KEY, JSON.stringify(u)); } catch {}
+  return u;
+}
+// Store an upload under the free-tier guard. Returns {key, deduped} or
+// {full:true, usage, limit} when storing it would pass the free limit.
+async function shortsStoreUpload(kv, env, bucket, body, ctype, key) {
+  const digest = await crypto.subtle.digest("SHA-256", body);
+  const hash = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  try {
+    const seen = await kv.get(`shorts:hash:${hash}`, "json");
+    if (seen && seen.key) {
+      const head = await bucket.head(seen.key).catch(() => null);
+      if (head) return { key: seen.key, deduped: true };
+    }
+  } catch {}
+  const limit = shortsFreeLimitBytes(env);
+  const usage = await shortsStorageUsage(kv, bucket, false);
+  if (usage.bytes + body.byteLength > limit) return { full: true, usage, limit };
+  await bucket.put(key, body, { httpMetadata: { contentType: ctype } });
+  try { await kv.put(`shorts:hash:${hash}`, JSON.stringify({ key, size: body.byteLength, at: Date.now() })); } catch {}
+  try {
+    await kv.put(SHORTS_STORAGE_KEY, JSON.stringify({ bytes: usage.bytes + body.byteLength, objects: (usage.objects || 0) + 1, at: Date.now() }));
+  } catch {}
+  return { key, deduped: false };
+}
+const SHORTS_FULL_MSG = "Storage full: free space iwara yi, dan upload karanna ba. Admin ta kiyanna (bill ekak enne nathuwa nawaththala thiyenne).";
+
+
 function shortsParse(raw) {
   const u = String(raw || "").trim().slice(0, 300);
   let m = u.match(/(?:youtube\.com\/shorts\/|youtu\.be\/|youtube\.com\/watch\?(?:[^#]*&)?v=)([A-Za-z0-9_-]{6,20})/);
@@ -1202,14 +1260,26 @@ async function handleShorts(request, env, url) {
     let caption = "";
     try { caption = decodeURIComponent(request.headers.get("x-caption") || "").trim().slice(0, 300); } catch { caption = ""; }
     const rand = Math.random().toString(36).slice(2, 10);
-    const key = `up/${now.toString(36)}${rand}.${ext}`;
-    await bucket.put(key, body, { httpMetadata: { contentType: ctype } });
+    const wantKey = `up/${now.toString(36)}${rand}.${ext}`;
+    const stored = await shortsStoreUpload(kv, env, bucket, body, ctype, wantKey);
+    if (stored.full) return pj(507, { error: SHORTS_FULL_MSG, code: "storage_full" });
+    const key = stored.key;
     const item = {
       p: "up", id: key, key, src: `/shorts/media/${key}`,
       kind: ctype.startsWith("video/") ? "video" : "image", type: ctype, at: now, caption, title: caption,
     };
     const status = await shortsPublish(kv, env, item);
-    return pj(201, { status, key });
+    return pj(201, { status, key, deduped: !!stored.deduped });
+  }
+
+  // Public: free storage usage (R2 free tier guard, RS_FREE_STORAGE1)
+  if (request.method === "GET" && path === "/shorts/storage") {
+    const bucket = env.SHORTS_BUCKET;
+    if (!bucket) return pj(503, { error: "Uploads are not connected yet" });
+    const usage = await shortsStorageUsage(kv, bucket, false);
+    const limit = shortsFreeLimitBytes(env);
+    const gb = (n) => Math.round(n / 1073741824 * 100) / 100;
+    return pj(200, { usedBytes: usage.bytes, usedGB: gb(usage.bytes), limitGB: gb(limit), freeGB: gb(Math.max(0, limit - usage.bytes)), objects: usage.objects || 0, full: usage.bytes >= limit });
   }
 
   // Admin only
