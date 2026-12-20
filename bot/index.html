@@ -8858,14 +8858,14 @@ async function loadRobots(){
  }catch(e){st.textContent="Robots ganna bari una. Aye try karanna.";return null;}
 }
 function openRobots(){$("robotsOverlay").hidden=false;loadRobots();}
-$("robotsChip").addEventListener("click",openRobots);
+var _rc=$("robotsChip");if(_rc)_rc.addEventListener("click",openRobots);
 $("robotsClose").addEventListener("click",function(){$("robotsOverlay").hidden=true});
 $("robotsOverlay").addEventListener("click",function(e){if(e.target===this)this.hidden=true});
-$("shareChip").addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
-$("modelAutoBtn").addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
-$("atSourcesBtn").addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
+var _sc=$("shareChip");if(_sc)_sc.addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
+var _ma=$("modelAutoBtn");if(_ma)_ma.addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
+var _at=$("atSourcesBtn");if(_at)_at.addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
 window.javesClosePanel=function(){parent.postMessage({type:"javes-close"},location.origin);};
-window.addEventListener("message",function(e){if(!e.data||(e.data.type !== "javes-context"&&!e.data.javesContext))return;var d=e.data;pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");c.setAttribute("aria-pressed","true");c.textContent="✨ Sharing: RESearch ON";});
+window.addEventListener("message",function(e){if(!e.data||(e.data.type !== "javes-context"&&!e.data.javesContext))return;var d=e.data;pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");if(c)c.setAttribute("aria-pressed","true");if(c)c.textContent="✨ Sharing: RESearch ON";});
 $("robotsSiteBtn").addEventListener("click",async function(){var u=$("robotsSite").value.trim();if(!u)return;$("robotsStatus").textContent="Dananawa…";try{var r=await fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});var d=await r.json();$("robotsStatus").textContent=d.ok?"Site eka queue ekata damma ✅":"Site eka danna bari una.";loadRobots();}catch(e){$("robotsStatus").textContent="Site eka danna bari una.";}});
 async function sendCommand(robot,command){var r=await fetch(API+"/robots/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({robot:robot,command:command})});return r.json();}
 $("robotsCmdBtn").addEventListener("click",async function(){var c=$("robotsCmd").value.trim();if(!c)return;$("robotsStatus").textContent="Yawanawa…";try{var d=await sendCommand($("robotsSelect").value,c);$("robotsStatus").textContent=d.ok?"Command eka save una ✅ Robots la eka gannawa.":"Command eka hari na.";if(d.ok)$("robotsCmd").value="";loadRobots();}catch(e){$("robotsStatus").textContent="Command eka yawanna bari una.";}});
