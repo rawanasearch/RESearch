@@ -16,7 +16,7 @@ export function normalizeQuery(raw) {
   return String(raw || "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s\-:".]/gu, " ")  // keeps Sinhala/Tamil + operators site: "phrase"
+    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
@@ -161,8 +161,11 @@ export function entityOfQuery(query) {
 }
 export function queryIntent(query) {
   const q = normalizeQuery(query);
-  if (/\b(news|today|breaking|headlines)\b/.test(q)) return "news";
-  if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
+  // Google matches the searcher's language: Sinhala/Tamil-script queries
+  // carry the same intents as their English forms (live before: si A/L
+  // results n=1 Wikipedia only, ta O/L results n=0, no doenets.lk).
+  if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
+  if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
   if (/phone|price|buy|shop|laptop|\btv\b|daraz|ikman/.test(q)) return "shopping";
   if (/cricket|football|match|live score|schedule|fixtures/.test(q)) return "sport";
@@ -222,8 +225,15 @@ export function queryVariants(query, page = 1) {
         ? [q, `${core} price sri lanka`, `site:daraz.lk ${core}`, `site:ikman.lk ${core}`, `${core} singer abans softlogic`, `site:.lk ${core}`]
         : [`${core} buy online sri lanka`, `${core} reviews`, `${core} offer sri lanka`, `site:daraz.lk ${words.filter((w) => !/^\d+$/.test(w)).join(" ")}`, `${core} warranty sri lanka`, `${core} facebook`];
     } else if (intent === "exam") {
+      const siTa = /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
+      const lvl = /සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "o level" : "a level";
+      const subj = /භෞතික|பௌதிக/.test(q) ? "physics" : /රසායන|இரசாயன/.test(q) ? "chemistry"
+        : /ජීව|உயிரியல்/.test(q) ? "biology" : /ගණිත|கணித/.test(q) ? "maths" : "";
+      const en = /ප්‍රතිඵල|முடிவுகள்/.test(q) ? `${lvl} results sri lanka doenets`
+        : `${lvl} ${subj} past papers sri lanka`.replace(/\s+/g, " ");
       v = page === 1
-        ? [q, `${q} sri lanka a/l`, `${q} site:.lk`, `${q} pdf`, `${q} with answers`, `${q} marking scheme`]
+        ? (siTa ? [q, en, `${en} site:.lk`, `${q} site:.lk`, `${en} pdf`, `${en} with answers`]
+                : [q, `${q} sri lanka a/l`, `${q} site:.lk`, `${q} pdf`, `${q} with answers`, `${q} marking scheme`])
         : [`${q} 2024`, `${q} 2023`, `${q} english medium`, `${q} sinhala medium`, `${q} download`, `${q} tuition sri lanka`];
     } else if (intent === "news") {
       v = page === 1
@@ -250,25 +260,25 @@ export function queryVariants(query, page = 1) {
 export const LK_OFFICIAL = [
   { url: "https://www.doenets.lk/", title: "Department of Examinations Sri Lanka | Exam Results & Past Papers",
     snippet: "Official Department of Examinations Sri Lanka — GCE A/L, O/L and Grade 5 scholarship results, past papers and exam notices (doenets.lk).",
-    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results"] },
+    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
-    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk"] },
+    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
   { url: "https://www.ceb.lk/", title: "Ceylon Electricity Board | CEB Sri Lanka",
     snippet: "Official Ceylon Electricity Board website — electricity bills, payments, power cuts and services in Sri Lanka (ceb.lk).",
-    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill"] },
+    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill", "විදුලි බිල", "විදුලිය කැපීම"] },
   { url: "https://www.waterboard.lk/", title: "National Water Supply & Drainage Board Sri Lanka",
     snippet: "Official National Water Supply and Drainage Board — water bills, new connections and services in Sri Lanka (waterboard.lk).",
-    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply"] },
+    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka"] },
+    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -286,7 +296,7 @@ export const LK_OFFICIAL = [
     aliases: ["inland revenue sri lanka", "income tax sri lanka", "ird sri lanka", "tin number sri lanka"] },
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
-    aliases: ["sri lanka police", "police sri lanka", "police.lk"] },
+    aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -322,7 +332,9 @@ export function curatedIntentResults(query, page = 1) {
     ];
   }
   if (intent === "exam") {
-    const subject = q.split(" ").find((w) => ["physics","chemistry","biology","maths","math","english","science","ict","accounting","economics"].includes(w)) || "";
+    const subject = q.split(" ").find((w) => ["physics","chemistry","biology","maths","math","english","science","ict","accounting","economics"].includes(w))
+      || (/භෞතික|பௌதிக/.test(q) ? "physics" : /රසායන|இரசாயன/.test(q) ? "chemistry"
+        : /ජීව|உயிரியல்/.test(q) ? "biology" : /ගණිත|கணித/.test(q) ? "maths" : "");
     const out = [
       { title: `${cap(subject || "Exam")} past papers with answers | Past Paper LK`, url: "https://pastpaper.lk/", snippet: `Sri Lanka O/L and A/L ${subject} past papers, marking schemes and answers — Past Paper LK.`, source: "curated-lk", date: "" },
       { title: `${cap(subject || "Exam")} past papers | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka examinations department — ${subject} past papers, results and exam notices.`, source: "curated-lk", date: "" },
@@ -331,9 +343,11 @@ export function curatedIntentResults(query, page = 1) {
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     // Verified LK education sites: Google returns many relevant exam
     // sources; datacenter Bing returned only 2-4 here, so seed the set.
-    if (/\bresults?\b/.test(q)) {
+    if (/\bresults?\b|ප්‍රතිඵල|முடிவுகள்/.test(q)) {
       const yr = (q.match(/20\d\d/) || [""])[0];
-      out.unshift({ title: `${yr} A/L results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE A/L examination results — Department of Examinations.`, source: "curated-lk", date: "" });
+      const lvl = /o\/l|o level|ordinary|සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "O/L"
+        : /scholarship|ශිෂ්‍යත්ව|புலமைப்பரிசில்/.test(q) ? "Grade 5 Scholarship" : "A/L";
+      out.unshift({ title: `${yr} ${lvl} results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE ${lvl} examination results — Department of Examinations.`, source: "curated-lk", date: "" });
     }
     const subj = cap(subject || "A/L O/L");
     out.push(
@@ -654,6 +668,10 @@ export function isRelevant(item, query, brandTerms = []) {
     if (/(calendar|election|year in review|timeanddate|britannica)/i.test(`${titleUrl} ${host}`)) return false;
     const examCtx = /(past paper|exam|a\/l|o\/l|advanced level|ordinary level|marking|notes|tuition|classes|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc|sri lanka|\.lk)/i.test(`${hay} ${host}`);
     if (!examCtx) return false;
+    // Sinhala/Tamil query terms never appear in English LK titles, so the
+    // term gate below dropped every real result (n=0-1 live). An LK
+    // exam-context result IS the match for a si/ta exam query.
+    if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
   }
   const titleHits = terms.filter((t) => titleUrl.includes(t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
@@ -1305,7 +1323,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v5/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v6/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1328,7 +1346,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v12:lk:${query}`;
+  return `web_search:v13:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

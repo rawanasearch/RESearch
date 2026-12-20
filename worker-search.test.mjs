@@ -390,3 +390,21 @@ t("suggest language follows the script typed (si/ta/en)",()=>{
   assert.equal(r[0],"ක්‍රිකට් තොරතුරු"); // same-language prediction first
 });
 console.log("autocomplete-lang "+n+" passed");
+
+t("sinhala/tamil exam + official intent (LK language)",()=>{
+  assert.equal(queryIntent("අපොස උසස් පෙළ ප්‍රතිඵල"),"exam");
+  assert.equal(queryIntent("உயர்தர பௌதிகவியல் கடந்த வினாத்தாள்"),"exam");
+  assert.equal(queryIntent("ශ්‍රී ලංකා ප්‍රවෘත්ති"),"news");
+  const si=curatedIntentResults("අපොස උසස් පෙළ ප්‍රතිඵල");
+  assert.ok(si[0].url.includes("doenets.lk") && si[0].title.includes("A/L results"));
+  const ta=curatedIntentResults("சாதாரண தர பரீட்சை முடிவுகள்");
+  assert.ok(ta[0].url.includes("doenets.lk") && ta[0].title.includes("O/L results"));
+  const phys=curatedIntentResults("උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර");
+  assert.ok(phys.some(x=>x.url.includes("rwphysics.com")));
+  assert.ok(lkOfficialResults("දුම්රිය කාලසටහන")[0].url.includes("railway.gov.lk"));
+  assert.ok(lkOfficialResults("කාලගුණය")[0].url.includes("meteo.gov.lk"));
+  assert.ok(queryVariants("උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර").some(v=>v.includes("a level physics past papers")));
+  assert.ok(isRelevant({title:"A/L Physics past papers",url:"https://pastpaper.lk/physics",snippet:"Sri Lanka exam"}, "උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර"));
+  assert.ok(!isRelevant({title:"Physics past papers USA",url:"https://example.com/physics",snippet:"exam"}, "උසස් පෙළ භෞතික විද්‍යාව පසුගිය ප්‍රශ්න පත්‍ර"));
+});
+console.log("lk-si-ta "+n+" passed");
