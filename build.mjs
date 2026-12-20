@@ -5,7 +5,7 @@ const root = new URL(".", import.meta.url).pathname;
 const read = (f) => fs.readFileSync(root + f, "utf8").replace(/<\/script>/g, "<\\/script>");
 let html = fs.readFileSync(root + "index.html", "utf8");
 const app = read("app.js"), login = read("login.js");
-const s0 = html.indexOf("supabase-js");
+const s0 = html.indexOf('src="config.js"');
 const st = html.indexOf("<script>\n", s0) + "<script>\n".length;
 const en = html.indexOf("\n</script>", st);
 html = html.slice(0, st) + app + html.slice(en);

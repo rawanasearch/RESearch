@@ -112,6 +112,25 @@ function loginGis() {
   }, () => alert("Google login load වුණේ නැහැ. Internet / ad blocker එක බලලා නැවත උත්සාහ කරන්න."));
 }
 
+/* Speed: Supabase JS (~100KB+) used to load synchronously on every visit even
+   with placeholder config. Load it lazily, only when a real project is set. */
+let sbLoad = null;
+function supaConfigured() { return !!SUPA_URL && !SUPA_URL.includes("YOUR-PROJECT-REF") && !!SUPA_KEY && !SUPA_KEY.includes("YOUR-ANON"); }
+function loadSupabase() {
+  if (window.supabase || !supaConfigured()) return Promise.resolve(window.supabase || null);
+  if (sbLoad) return sbLoad;
+  sbLoad = new Promise(res => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
+    s.async = true;
+    s.onload = () => res(window.supabase || null);
+    s.onerror = () => res(null);
+    document.head.appendChild(s);
+  });
+  return sbLoad;
+}
+async function sbClientAsync() { await loadSupabase(); return sbClient(); }
+
 function sbClient() {
   if (sb) return sb;
   if (!window.supabase || SUPA_URL.includes("YOUR-PROJECT-REF")) return null;
@@ -123,7 +142,7 @@ function sbClient() {
 
 async function initAuth() {
   showAuthUrlError();
-  const c = sbClient();
+  const c = await sbClientAsync();
   if (!c) {
     me = loadLocalUser();
     refreshAccountUI();
@@ -143,7 +162,7 @@ async function initAuth() {
 }
 
 async function loginGoogle() {
-  const c = sbClient();
+  const c = await sbClientAsync();
   if (!c) return loginGis();
   try {
     const { error } = await c.auth.signInWithOAuth({
@@ -214,7 +233,7 @@ function scheduleSync(k) {
 
 /* Settings → Account section */
 function accountSection() {
-  const configured = !!sbClient() || gisConfigured();
+  const configured = supaConfigured() || gisConfigured();
   let body;
   if (!configured) body = `<p class="mu">Login config තවම දාලා නැහැ (login.js).</p>`;
   else if (me) body = `<div class="set-row"><span>${esc(me.email || "Signed in")}</span><button class="btn" id="aOut">Log out</button></div>
