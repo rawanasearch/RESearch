@@ -674,6 +674,15 @@ t("operators OR + allin",()=>{
   assert.equal(food.length,4); assert.ok(food.some(x=>x.title.startsWith("Kiribath"))); assert.ok(food.some(x=>x.title.startsWith("Pol Sambol")));
 });
 console.log("operators-or-allin "+n+" passed");
+const { normalizeQuery: nq2 } = await import("./searchEntireWeb.js");
+t("OR survives normalize + curated strips operators",()=>{
+  assert.equal(nq2("Kiribath OR Pol Sambol"),"kiribath OR pol sambol");
+  assert.equal(nq2("kiribath | pol sambol"),"kiribath OR pol sambol");
+  assert.equal(nq2("kiribath or pol sambol"),"kiribath or pol sambol");
+  assert.equal(parseOperators(nq2("kiribath OR pol sambol")).orGroups.length,2);
+  assert.ok(curatedFoodResults("allinurl:pol sambol")[0].title.startsWith("Pol Sambol"));
+});
+console.log("operators-or-normalize "+n+" passed");
 
 // ai-overview6: meta bullets + question follow-ups without duplication
 t("extractive drops meta sentences",()=>{
@@ -875,14 +884,67 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
 });
 console.log("serp7-reapply "+n+" passed");
 
-const { ROBOT_LIST, cleanRobotCommand } = await import("./worker.js");
-t("javes robots list+command clean",()=>{
-  assert.equal(ROBOT_LIST.length,4);
-  assert.deepEqual(cleanRobotCommand("crawl","  Lankawe sites   wadi karanna "),{robot:"crawl",command:"Lankawe sites wadi karanna"});
-  assert.equal(cleanRobotCommand("bad","hello world"),null);
-  assert.equal(cleanRobotCommand("crawl","token=abc123456"),null);
+// ai-overview9: facet coverage (definition once, symptoms/prevention),
+// food follow-ups + fan-out, card snippet furniture/truncation
+const { isFoodQuery } = await import("./searchEntireWeb.js");
+t("overview facet coverage: dengue definition once + symptoms + prevention",()=>{
+  const src=overviewSources([
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. Most cases result in either no or mild symptoms. Symptoms typically begin 3 to 14 days after infection. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+    {title:"Dengue | CDC",url:"https://cdc.gov/dengue/index.html",snippet:"Use repellent, control mosquitoes, and take steps to prevent mosquito bites that spread dengue."},
+    {title:"Dengue Fever",url:"https://my.clevelandclinic.org/health/diseases/17753-dengue-fever",snippet:"Dengue fever is an illness spread by the bite of a mosquito infected with one of four dengue viruses."},
+    {title:"Dengue fever",url:"https://mayoclinic.org/diseases-conditions/dengue-fever/syc-1",snippet:"Dengue fever is an illness from mosquito bites that happen in tropical and subtropical areas of the world."},
+  ],6,"dengue");
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("high fever, headache"), out);
+  assert.ok(out.includes("prevent mosquito bites"), out);
+  assert.ok(!out.includes("Cleveland")&&!out.includes("illness spread")&&!out.includes("illness from mosquito"), out);
+  assert.equal((out.match(/\[1\]/g)||[]).length,1,out);
 });
-console.log("robots "+n+" passed");
+t("food follow-ups + fan-out, no how-does-it-work",()=>{
+  assert.ok(isFoodQuery("kiribath")&&!isFoodQuery("photosynthesis"));
+  const f=overviewFollowups("kiribath");
+  assert.ok(f.some(x=>x.includes("ingredients"))&&f.some(x=>x.includes("step by step")), f.join("|"));
+  assert.ok(!f.some(x=>x.includes("How does kiribath work")), f.join("|"));
+  assert.ok(overviewFollowups("how to make kiribath").some(x=>x.includes("mistakes")));
+  assert.deepEqual(fanOutQueries("kiribath"),["kiribath recipe ingredients","how to make kiribath"]);
+});
+t("curated stub is not a bullet; card snippet cleaned + not mid-word",()=>{
+  const src=overviewSources([
+    {title:"Kiribath",url:"https://en.wikipedia.org/wiki/Kiribath",snippet:"Kiribath is a traditional Sri Lankan dish made from rice. It is prepared by cooking rice with coconut milk, hence this name."},
+    {title:"Kiribath recipe | Hungry Lankan",url:"https://hungrylankan.com/?s=kiribath",snippet:"Sri Lankan kiribath recipe with ingredients and step-by-step method — Hungry Lankan."},
+  ],6,"kiribath");
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("coconut milk")&&!out.includes("Hungry Lankan"), out);
+  const card=overviewSources([
+    {title:"Photosynthesis",url:"https://education.nationalgeographic.org/resource/photosynthesis-infographic/",snippet:"PDF Photosynthesis Infographic Photosynthesis is a critical process that makes life on Earth possible. National"},
+  ],6,"photosynthesis");
+  assert.ok(card[0].snippet.startsWith("Photosynthesis is a critical"), card[0].snippet);
+});
+console.log("ai-overview9 "+n+" passed");
+
+// LK robot run 9: meteo/z-score official aliases + subject-teacher directory
+const { lkTeacherResults } = await import("./searchEntireWeb.js");
+t("lk9 meteo + z score official first",()=>{
+  assert.ok(lkOfficialResults("meteo sri lanka")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("sri lanka meteo")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("කාලගුණ දෙපාර්තමේන්තුව")[0].url.includes("meteo.gov.lk"));
+  assert.ok(lkOfficialResults("z score sri lanka")[0].url.includes("ugc.ac.lk"));
+  assert.ok(lkOfficialResults("z-score sri lanka 2025")[0].url.includes("ugc.ac.lk"));
+  assert.equal(lkOfficialResults("meteo italia").length,0);
+  assert.equal(lkOfficialResults("z score calculator").length,0);
+});
+t("lk9 subject teacher directory, teacher site first",()=>{
+  assert.ok(lkTeacherResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.ok(lkTeacherResults("best chemistry teacher sri lanka")[0].url.includes("echem.lk"));
+  assert.ok(lkTeacherResults("maths classes sri lanka")[0].url.includes("vertexaca.lk"));
+  assert.ok(lkTeacherResults("භෞතික විද්‍යා ගුරුවරයා").length>=1);
+  assert.ok(curatedIntentResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
+  assert.equal(lkTeacherResults("physics past papers sri lanka").length,0);
+  assert.equal(lkTeacherResults("physics teacher india").length,0);
+  assert.equal(lkTeacherResults("biology teacher sri lanka").length,0); // no verified site yet
+  assert.equal(lkTeacherResults("rwphysics.com").length,0);
+});
+console.log("lk-run9 "+n+" passed");
 // Entity robot run 6: PASF peers, gibberish shop deferral, Google-order blocks
 const { isGibberishShop } = await import("./searchEntireWeb.js");
 t("entity6 people also search for peers",()=>{

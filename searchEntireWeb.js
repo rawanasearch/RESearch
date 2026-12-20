@@ -13,9 +13,14 @@ const inflight = new Map();     // normalized query -> Promise (singleflight, pe
 const breaker = { braveOpenUntil: 0 };
 
 export function normalizeQuery(raw) {
+  // Preserve the uppercase OR / | operator through lowercasing: searchCached
+  // normalizes before runUpstream, so "kiribath OR pol sambol" arrived as
+  // lowercase "or" and the OR groups never fired live (literal-OR titles).
   return String(raw || "")
     .normalize("NFKC")
+    .replace(/\s+(?:OR|\|)\s+/g, " \u0002 ")
     .toLowerCase()
+    .replace(/\u0002/g, "OR")
     .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
     .replace(/\s+/g, " ")
     .trim()
@@ -683,7 +688,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "cut off marks sri lanka", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -698,7 +703,7 @@ export const LK_OFFICIAL = [
     aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
+    aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -780,7 +785,7 @@ const LK_FOOD_WORDS = /\b(kiribath|sambol|curry|hoppers|pittu|kottu|biryani|mall
 export function curatedFoodResults(query) {
   const sides = String(query || "").split(/\s+(?:OR|\|)\s+/);
   if (sides.length > 1) return sides.flatMap((side) => curatedFoodResults(side));
-  const topic = coreTopic(query);
+  const topic = coreTopic(parseOperators(query).rest || query); // no "Allinurl:Pol Sambol" titles
   if (!LK_FOOD_WORDS.test(topic)) return [];
   const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
   return [
@@ -790,9 +795,50 @@ export function curatedFoodResults(query) {
       snippet: `Authentic Sri Lankan ${topic} recipe, ingredients and cooking tips — Island Smile.`, source: "curated-lk", date: "" },
   ];
 }
+/* Google LK teacher directory: "<subject> teacher/classes sri lanka" means a
+   known Sri Lankan teacher's own site first, not a random YouTube video
+   (live: physics/maths teacher queries returned n=2, YouTube junk 1st,
+   rwphysics.com absent). Only verified teacher sites already in the index
+   seeds/entities; subjects without one fall through to normal search. */
+export function lkTeacherResults(query) {
+  const q = normalizeQuery(query);
+  if (!q || domainOfQuery(q)) return [];
+  if (/past papers?|marking scheme|\bresults?\b|ප්‍රතිඵල/.test(q)) return []; // exam intent keeps its set
+  if (/\b(india|indian|pakistan|usa|america|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+      && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
+  const wantsTeacher = /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති|ஆசிரியர்|வகுப்பு/.test(q);
+  if (!wantsTeacher) return [];
+  const subject = /physics|භෞතික|பௌதிக/.test(q) ? "physics"
+    : /chemistry|රසායන|இரசாயன/.test(q) ? "chemistry"
+    : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
+    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
+  if (!subject) return [];
+  const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
+    || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
+  if (!lkSignal) return [];
+  const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
+    snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
+  const bySubject = {
+    physics: [
+      { title: "RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes", url: "https://rwphysics.com/",
+        snippet: "A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).", source: "curated-lk", date: "" },
+      vertex],
+    chemistry: [
+      { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
+        snippet: "A/L Chemistry classes by Amila Dasanayake (අමිල දසනායක), Sri Lanka — Echem.lk.", source: "curated-lk", date: "" },
+      vertex],
+    maths: [vertex],
+    science: [
+      { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
+        snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
+      vertex],
+  };
+  return bySubject[subject] || [];
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
+  if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -2187,7 +2233,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v23/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v25/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2210,7 +2256,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v32:lk:${query}`;
+  return `web_search:v34:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2317,7 +2363,13 @@ export function cleanSnippet(snippet) {
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
     .replace(/^\s*\d+\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago\s*[·—-]\s*/i, "")
-    .replace(/\s+/g, " ").replace(/…/g, "").trim();
+    .replace(/\s+/g, " ").replace(/…/g, "").trim()
+    // Page furniture glued to the claim ("Key points About 1 in 4...",
+    // "PDF Photosynthesis Infographic Photosynthesis is...") is not part
+    // of the source text — cards must not show what the answer cleaned.
+    .replace(/^key points?[:\s]+/i, "")
+    .replace(/^pdf\s+[^.!?]{0,60}?\binfographic\s+/i, "")
+    .replace(/^(pdf|infographic)[:\s]+/i, "");
 }
 export function overviewSources(results, max = 6, query = "") {
   const ent = query ? entityOfQuery(query) : null;
@@ -2367,16 +2419,28 @@ export function overviewSources(results, max = 6, query = "") {
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
     perHost.set(group, (perHost.get(group) || 0) + 1); seen.add(key);
+    let card = snippet;
+    if (card.length > 340) { // end on a sentence/word, never mid-word ("process that re")
+      const cut = card.slice(0, 340), dot = cut.lastIndexOf(". ");
+      card = dot > 180 ? cut.slice(0, dot + 1) : cut.slice(0, cut.lastIndexOf(" ")).trim();
+    }
     out.push({ n: out.length + 1, title: (r.title || host).trim(), url: r.url, host,
-      snippet: snippet.slice(0, 340), source: r.source || "web", date: r.date || "" });
+      snippet: card, source: r.source || "web", date: r.date || "" });
     if (out.length >= max) break;
   }
   return out;
+}
+export function isFoodQuery(query) {
+  return /\b(kiribath|kottu|hoppers?|appa|pol roti|string hoppers?|wattalappan|kokis|kavum|achcharu|sambol|curry|biryani|fried rice|recipe|ingredients?)\b/i.test(query || "");
 }
 export function fanOutQueries(query) {
   const q = normalizeQuery(query);
   const fanEnt = entityOfQuery(q);
   if (!q || (fanEnt && !fanEnt.panel)) return [];
+  if (isFoodQuery(q) && !/^how\b/.test(q)) {
+    const dish = q.replace(/\s+(recipe|ingredients?)$/, "");
+    return [`${dish} recipe ingredients`, `how to make ${dish}`];
+  }
   const vs = q.split(/\s+(?:vs\.?|versus)\s+/);
   if (vs.length === 2 && vs.every((x) => x.length > 1))
     return [`${vs[0]} pros and cons`, `${vs[1]} pros and cons`];
@@ -2390,52 +2454,72 @@ export function fanOutQueries(query) {
 export function isSensitiveQuery(query) {
   return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
 }
+function overviewFacet(t) {
+  const x = t.toLowerCase();
+  if (/symptom|warning sign|high fever|headache|vomiting|skin rash|joint pains?/.test(x)) return "symptoms";
+  if (/prevent|repellent|avoid|protect yourself|control mosquitoes/.test(x)) return "prevention";
+  if (/treated|treatment|medicine|see a doctor|hospital|recovery (generally|usually|takes)/.test(x)) return "treatment";
+  if (/important|critical|essential|makes life/.test(x)) return "importance";
+  if (/^\S+( \S+){0,3} (is|are|was|were) (a|an|the)\b/.test(x)) return "definition";
+  if (/ingredients?|made (from|with)|coconut milk|rice flour/.test(x)) return "ingredients";
+  if (/\bcook|boil|stir|simmer|serve[ds]? (with|for|hot)|step-by-step/.test(x)) return "method";
+  if (/caused by|spread by|transmitted|bite of|carried by/.test(x)) return "causes";
+  return "other";
+}
 export function extractiveOverview(sources, maxBullets = 4) {
-  const seen = new Set(), lines = [];
-  for (const src of sources || []) {
-    // Protect domains/abbreviations ("rwphysics.com") from sentence splitting,
-    // and drop trailing "Read more" boilerplate from snippets.
+  // Candidate claims: complete, cleaned sentences per source.
+  const cands = [];
+  (sources || []).forEach((src, si) => {
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    // Complete sentences only: a truncated snippet fragment ("into
-    // chemical") is not an overview bullet. Official-page labels
-    // ("NAME (domain) — Title") have no period and stay.
     const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/\([a-z0-9.\u0001-]+\)\s*—/.test(raw) ? [raw] : []))
-      .map((x) => x.replace(/\u0001/g, ".").trim()
-        // Page furniture glued to the claim: "Key points About 1 in 4...",
-        // "PDF Photosynthesis Infographic Photosynthesis is..." (live junk).
-        .replace(/^key points?[:\s]+/i, "")
-        .replace(/^pdf\s+[^.!?]{0,60}?\binfographic\s+/i, "")
-        .replace(/^(pdf|infographic)[:\s]+/i, ""))
-      // Meta/navigation sentences are not claims ("Learn about X with a
-      // definition...", "Dengue website overview including featured pages").
-      .filter((t) => !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
-        && !/website overview including|featured pages for/i.test(t));
-    let text = "";
-    for (const t of sentences) {
-      if (t.length < 25) continue;
-      if ((text + " " + t).length > 260) break;
-      text = text ? `${text} ${t}` : t;
-      if (text.length > 140) break;
-    }
-    if (!text) continue;
-    const key = text.toLowerCase().slice(0, 60);
-    if (seen.has(key)) continue;
-    // No repeated claims: near-identical sentences from two sources
-    // (word overlap > 60%) state the same fact once, like Google.
-    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
-    let dup = false;
-    for (const prev of seen) {
-      const pw = new Set(prev.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
-      const inter = [...words].filter((w) => pw.has(w)).length;
-      if (words.size && inter / Math.min(words.size, pw.size || 1) > 0.6) { dup = true; break; }
-    }
-    if (dup) continue;
-    seen.add(text.toLowerCase());
-    // Google shape: direct answer first (lead, no bullet), then bullets.
-    lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
-    if (lines.length > maxBullets) break;
+      .map((x) => x.replace(/\u0001/g, ".").trim())
+      // Meta/navigation and curated search-page stubs ("Sri Lankan
+      // kiribath recipe with ingredients and step-by-step method —
+      // Hungry Lankan.") describe a page, they are not claims.
+      .filter((t) => t.length >= 25
+        && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
+        && !/website overview including|featured pages for/i.test(t)
+        && !/\b(recipe|ingredients?|cooking tips)\b[^.!?]{0,50}—\s*\S/i.test(t));
+    sentences.forEach((t, ti) => cands.push({ t, n: src.n, si, ti, facet: overviewFacet(t),
+      words: new Set(t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2)) }));
+  });
+  if (!cands.length) return "";
+  const chosen = [], facets = new Set();
+  const overlaps = (c) => chosen.some((p) => {
+    const inter = [...c.words].filter((w) => p.words.has(w)).length;
+    return c.words.size && inter / Math.min(c.words.size, p.words.size || 1) > 0.5;
+  });
+  const info = (c) => (c.facet !== "other" ? 2 : 0) + (/\d/.test(c.t) ? 1 : 0)
+    + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200;
+  // Lead: first source's opening claim + its most informative
+  // different-facet sentence (dengue: definition + the symptom list,
+  // which the old first-sentences cut dropped).
+  const lead = cands[0];
+  chosen.push(lead); facets.add(lead.facet);
+  const leadExtra = cands.filter((c) => c.si === lead.si && c !== lead
+      && c.facet !== lead.facet && c.facet !== "definition" && !overlaps(c))
+    .sort((a, b) => info(b) - info(a))[0];
+  if (leadExtra && lead.t.length + leadExtra.t.length <= 340) {
+    chosen.push(leadExtra); facets.add(leadExtra.facet);
   }
+  // Bullets: greedy facet coverage. A second definition of the same
+  // thing (Cleveland/Mayo repeating Wikipedia) is never a bullet.
+  const bulletSrc = new Set();
+  while (chosen.length - (leadExtra && chosen.includes(leadExtra) ? 2 : 1) < maxBullets) {
+    const pool = cands.filter((c) => !chosen.includes(c) && c.facet !== "definition"
+      && !bulletSrc.has(c.si) && !(c.si === lead.si && chosen.some((p) => p.si === c.si && p !== lead))
+      && !overlaps(c));
+    if (!pool.length) break;
+    pool.sort((a, b) => ((facets.has(b.facet) ? 0 : 4) + info(b) - b.si * 0.3)
+      - ((facets.has(a.facet) ? 0 : 4) + info(a) - a.si * 0.3));
+    const pick = pool[0];
+    chosen.push(pick); facets.add(pick.facet); bulletSrc.add(pick.si);
+  }
+  const leadText = chosen.filter((c) => c === lead || c === leadExtra)
+    .map((c) => c.t).join(" ");
+  const lines = [`${leadText} [${lead.n}]`];
+  for (const c of chosen) if (c !== lead && c !== leadExtra) lines.push(`• ${c.t} [${c.n}]`);
   return lines.join("\n");
 }
 export function overviewFollowups(query) {
@@ -2459,6 +2543,11 @@ export function overviewFollowups(query) {
   const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
+  if (isFoodQuery(q) && !/^how\b/.test(q)) {
+    const dish = topic.replace(/\s+(recipe|ingredients?)$/, "");
+    return [`What ingredients do I need for ${dish}?`, `How do I make ${dish} step by step?`,
+      `What is ${dish} served with?`, `What are the variations of ${dish}?`];
+  }
   if (/^how\b/.test(q))
     return [`What do I need to ${topic}?`, `How long does it take to ${topic}?`, `What mistakes should I avoid when I ${topic}?`, `${cap} step by step`];
   if (/^why\b/.test(q))
