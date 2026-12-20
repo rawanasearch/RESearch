@@ -1714,6 +1714,24 @@ export function parseRobotsDirectives(html = "", header = "") {
   }
   return out;
 }
+/* Soft 404 (Google Search Central): a 2xx page whose content says the
+   page is missing/empty, or a deleted URL redirecting to the homepage.
+   Such pages are excluded from Search and waste crawl budget, so we do
+   not index them (and drop them if indexed) — but their links may still
+   be followed for discovery, like noindex. Conservative on purpose: a
+   long real article that merely mentions "not found" stays indexed. */
+export function isSoft404({ title = "", description = "", text = "", url = "", redirectedToHome = false } = {}) {
+  let path = "/"; try { path = new URL(url).pathname || "/"; } catch {}
+  if (redirectedToHome && !/^\/(index\.(html?|php|aspx?))?$/i.test(path)
+      && !/^\/(home|en|si|ta|login|signin)\/?$/i.test(path)) return true;
+  if (path === "/") return false; // a homepage is never a soft 404 here
+  const t = String(title || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const body = (String(description || "") + " " + String(text || "")).toLowerCase().replace(/\s+/g, " ").trim();
+  const strong = /\b(404|page not found|not found|page (does ?n[o']t|does not) exist|page (is )?no longer (available|exists)|content (is )?no longer available|this page (is )?(unavailable|missing)|product not found|item not found|post not found|article not found)\b/;
+  if (strong.test(t) && body.length < 2500) return true;
+  const phrase = /\b(page not found|error 404|404 error|page (you('re| are) looking for )?(does ?n[o']t|does not|could ?n[o']t|cannot) (exist|be found)|we (could ?n[o']t|cannot|can't) find (the|this|that) page|the page you requested (was not found|does not exist|is unavailable)|no longer available|no results found|no products? found|your search (returned|produced) no results|nothing (was )?found)\b/;
+  return phrase.test(body.slice(0, 1200)) && body.length < 1500;
+}
 /* Drop a URL from our index (404/410/noindex on recrawl): Google removes
    dead/noindexed pages from results instead of serving them forever. */
 export async function removeFromIndex(env, rawUrl) {
@@ -2144,6 +2162,7 @@ function metaDocsFor(data, pageUrl, pageTitle) {
 }
 export async function crawlOne(env, item, opts = {}) {
   let u = new URL(item.url);
+  const origUrl = item.url, origHost = u.hostname; let hops = 0;
   const robots = await getRobots(env, u.origin);
   if (robots.error) return { url: item.url, skipped: "robots-unavailable", retry: true, status: robots.status || 0, retryAfterMs: robots.retryAfterMs || 0 };
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
@@ -2180,7 +2199,7 @@ export async function crawlOne(env, item, opts = {}) {
       const next = crawlableUrl(new URL(loc, u).toString());
       if (!next) return { url: item.url, skipped: "redirect-blocked" };
       if (visited.has(next)) return { url: item.url, skipped: "redirect-loop" };
-      visited.add(next);
+      visited.add(next); hops++;
       u = new URL(next);
       // Google checks robots.txt for the redirect target too, not only
       // the original URL (a redirect must not smuggle us into /private/).
@@ -2221,6 +2240,19 @@ export async function crawlOne(env, item, opts = {}) {
           .slice(0, 15).map((l) => ({ url: l.url, anchor: l.text || "" }));
       if (!opts.deferIndex) await removeFromIndex(env, u.toString()).catch(() => {});
       return { url: item.url, skipped: "noindex", remove: true, links,
+        outlinks: directives.nofollow ? [] : followable.map((l) => l.url),
+        sitemapUrls: [], feedUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
+    }
+    const bodyText = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ");
+    if (isSoft404({ title: data.title, description: data.description, text: bodyText, url: origUrl,
+        redirectedToHome: hops > 0 && u.hostname === origHost && (u.pathname === "/" || u.pathname === "") })) {
+      const links = directives.nofollow || (item.depth || 0) >= 3 ? []
+        : followable.filter((l) => { try { const h = new URL(l.url).hostname;
+            return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } })
+          .slice(0, 15).map((l) => ({ url: l.url, anchor: l.text || "" }));
+      if (!opts.deferIndex) { await removeFromIndex(env, origUrl).catch(() => {});
+        if (u.toString() !== origUrl) await removeFromIndex(env, u.toString()).catch(() => {}); }
+      return { url: origUrl, skipped: "soft-404", remove: true, removeUrl: u.toString(), links,
         outlinks: directives.nofollow ? [] : followable.map((l) => l.url),
         sitemapUrls: [], feedUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
     }
@@ -2319,7 +2351,7 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2412,7 +2444,8 @@ export async function runCrawl(env, opts = {}) {
   // One batched index flush + one batched enqueue for the whole run.
   // Dead (404/410) and newly-noindexed pages leave the index, like Google.
   const removals = results.filter((r) => r.remove);
-  for (const r of removals) await removeFromIndex(env, r.url).catch(() => {});
+  for (const r of removals) { await removeFromIndex(env, r.url).catch(() => {});
+    if (r.removeUrl && r.removeUrl !== r.url) await removeFromIndex(env, r.removeUrl).catch(() => {}); }
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));

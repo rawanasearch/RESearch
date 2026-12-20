@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404 } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -412,5 +412,29 @@ await t("host pause: 429/503 pauses whole hostname, paused urls burn no try", as
   await runCrawl(env, { pages: 2 });
   assert.ok(!fetched.some((u) => u.includes("busy.lk")), "paused host not fetched next run: " + fetched);
   assert.ok(fetched.some((u) => u === "https://ok.lk/b"));
+});
+
+await t("soft 404: error page + redirect-home excluded, real article kept", async () => {
+  assert.equal(isSoft404({ title: "404 - Page Not Found", text: "Sorry, the page you are looking for does not exist. Go home.", url: "https://x.lk/old" }), true);
+  assert.equal(isSoft404({ title: "Shop", text: "No products found for your search. Try another keyword.", url: "https://x.lk/search?q=zzz" }), true);
+  assert.equal(isSoft404({ title: "Home", text: "welcome tuition classes ".repeat(30), url: "https://x.lk/deleted-page", redirectedToHome: true }), true);
+  assert.equal(isSoft404({ title: "Home", text: "welcome", url: "https://x.lk/", redirectedToHome: true }), false, "homepage itself");
+  const article = "How to fix a 404 page not found error on your website step by step with examples and checks. ".repeat(40);
+  assert.equal(isSoft404({ title: "Fixing 404 Errors Guide", text: article, url: "https://x.lk/fix-404" }), false, "long article about 404 stays");
+  assert.equal(isSoft404({ title: "Physics Classes", text: "physics tuition past papers colombo ".repeat(20), url: "https://x.lk/physics" }), false);
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/deleted")) return new Response(null, { status: 301, headers: { location: "/" } });
+    if (u === "https://s.lk/") return new Response(page("Home", "tuition classes physics chemistry maths "), { status: 200, headers: { "content-type": "text/html" } });
+    return new Response(`<html><head><title>Page Not Found</title></head><body><article><h1>404</h1><p>Sorry, this page does not exist.</p><a href="/physics">Physics classes</a></article></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const soft = await crawlOne(env, { url: "https://s.lk/missing", depth: 1 }, { deferIndex: true });
+  assert.equal(soft.skipped, "soft-404"); assert.equal(soft.remove, true); assert.ok(!soft.doc);
+  assert.ok(soft.links.some((l) => l.url.endsWith("/physics")), "error-page links still followed");
+  const redir = await crawlOne(env, { url: "https://s.lk/deleted", depth: 1 }, { deferIndex: true });
+  assert.equal(redir.skipped, "soft-404", "deleted URL redirecting home");
 });
 console.log(n + " passed");
