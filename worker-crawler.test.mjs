@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -652,5 +652,40 @@ await t("hostload: slow host spaced then paused, fast host untouched", () => {
   assert.equal(hostloadPauseMs(4500, 2), 1800000, "2nd slow page pauses host 30min");
   assert.equal(hostloadPauseMs(8000, 1), 1800000, "very slow page pauses host 30min");
   assert.equal(hostloadPauseMs(0, 0), 0);
+});
+
+await t("crawl stats report: responses/purpose/avg-time/slow hosts", () => {
+  const batch = [
+    { url: "https://a.lk/", src: "link" }, { url: "https://rwphysics.com/", src: "teacher" },
+    { url: "https://b.lk/old", src: "recrawl" }, { url: "https://c.lk/gone", src: "link" },
+    { url: "https://d.lk/busy", src: "link" }, { url: "https://e.lk/private", src: "link" },
+    { url: "https://f.lk/down", src: "link" }, { url: "https://g.lk/slow", src: "link" },
+    { url: "https://h.lk/paused", src: "link" },
+  ];
+  const results = [
+    { url: batch[0].url, indexed: true, isNew: true, fetchMs: 500 },
+    { url: batch[1].url, indexed: true, fetchMs: 1000 },
+    { url: batch[2].url, skipped: "not-modified", notModified: true, fetchMs: 200 },
+    { url: batch[3].url, skipped: "http 404", fetchMs: 300 },
+    { url: batch[4].url, skipped: "http 503", status: 503, fetchMs: 400 },
+    { url: batch[5].url, skipped: "robots", fetchMs: 100 },
+    { url: batch[6].url, skipped: "error TypeError", fetchMs: 600 },
+    { url: batch[7].url, indexed: true, fetchMs: 9000 },
+    { url: batch[8].url, skipped: "host-paused", hostPaused: true },
+  ];
+  const r = summarizeCrawlRun(batch, results, { indexed: 3, newPages: 1, removed: 1, hostPauses: 2 });
+  assert.equal(r.batch, 9); assert.equal(r.fetched, 8, "paused host not fetched");
+  assert.equal(r.byResponse.ok, 3); assert.equal(r.byResponse.notModified, 1);
+  assert.equal(r.byResponse.notFound, 1); assert.equal(r.byResponse.serverError, 1);
+  assert.equal(r.byResponse.robotsBlocked, 1); assert.equal(r.byResponse.fetchError, 1);
+  assert.equal(r.byResponse.hostPaused, 1);
+  assert.equal(r.purpose.refresh, 1); assert.equal(r.purpose.discovery, 8);
+  assert.equal(r.avgFetchMs, Math.round((500+1000+200+300+400+100+600+9000)/8));
+  assert.equal(r.maxFetchMs, 9000);
+  assert.deepEqual(r.slowHosts, [{ host: "g.lk", ms: 9000 }]);
+  assert.equal(r.lkFetched, 7); assert.equal(r.teacherFetched, 1);
+  assert.equal(r.indexed, 3); assert.equal(r.hostPauses, 2);
+  const empty = summarizeCrawlRun([], []);
+  assert.equal(empty.fetched, 0); assert.equal(empty.avgFetchMs, 0);
 });
 console.log(n + " passed");

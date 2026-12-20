@@ -2913,6 +2913,58 @@ export async function crawlOne(env, item, opts = {}) {
   }
   return { url: item.url, skipped: "too many redirects" };
 }
+
+/* Google Crawl Stats report, RESearchBot edition: per-run requests,
+   average response time, responses grouped by type (200 / 304 / 404 /
+   4xx / 5xx+429 / robots-blocked / fetch error), crawl purpose
+   (discovery vs refresh) and slow hosts. Pure + stored inside the
+   crawl:stats KV blob already written each run: no extra KV/D1 writes,
+   so a broken/slow/robots-blocking host is visible in /crawl/stats
+   instead of silently eating the 6,000/day budget. */
+export function summarizeCrawlRun(batch, results, extra = {}) {
+  const byResponse = { ok: 0, notModified: 0, notFound: 0, clientError: 0,
+    serverError: 0, robotsBlocked: 0, robotsUnavailable: 0, fetchError: 0,
+    redirectError: 0, hostPaused: 0 };
+  const purpose = { discovery: 0, refresh: 0 };
+  const slow = new Map();
+  let fetched = 0, fetchMsTotal = 0, fetchMsMax = 0, lkFetched = 0, teacherFetched = 0;
+  (results || []).forEach((r, i) => {
+    if (!r) return;
+    const item = (batch || [])[i] || {};
+    if (item.src === "recrawl" || r.notModified || r.reason === "unchanged") purpose.refresh++;
+    else purpose.discovery++;
+    if (r.hostPaused) { byResponse.hostPaused++; return; }
+    fetched++;
+    const ms = Math.max(0, r.fetchMs || 0);
+    fetchMsTotal += ms; fetchMsMax = Math.max(fetchMsMax, ms);
+    const host = hostKey(r.url || item.url || "");
+    if (isLkHost(host)) lkFetched++;
+    if (isTeacherHost(host)) teacherFetched++;
+    if (ms >= 4000 && host) slow.set(host, Math.max(slow.get(host) || 0, ms));
+    const skipped = String(r.skipped || "");
+    const http = /^http (\d+)$/.exec(skipped);
+    if (r.notModified) byResponse.notModified++;
+    else if (skipped === "robots" || skipped === "robots-redirect") byResponse.robotsBlocked++;
+    else if (skipped === "robots-unavailable") byResponse.robotsUnavailable++;
+    else if (skipped.startsWith("error")) byResponse.fetchError++;
+    else if (skipped.startsWith("redirect") || skipped === "too many redirects") byResponse.redirectError++;
+    else if (http) { const c = +http[1];
+      if (c === 404 || c === 410) byResponse.notFound++;
+      else if (c === 429 || c >= 500) byResponse.serverError++;
+      else byResponse.clientError++; }
+    else if (r.status === 429 || r.status >= 500) byResponse.serverError++;
+    else byResponse.ok++;
+  });
+  return { at: new Date().toISOString(), batch: (results || []).length, fetched,
+    avgFetchMs: fetched ? Math.round(fetchMsTotal / fetched) : 0, maxFetchMs: fetchMsMax,
+    byResponse, purpose, lkFetched, teacherFetched,
+    slowHosts: [...slow.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([host, ms]) => ({ host, ms })),
+    indexed: extra.indexed || 0, newPages: extra.newPages || 0,
+    metaIndexed: extra.metaIndexed || 0, removed: extra.removed || 0,
+    retried: extra.retried || 0, queued: extra.queued || 0,
+    hostPauses: extra.hostPauses || 0 };
+}
 export async function crawlStats(env) {
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
@@ -2971,6 +3023,11 @@ export async function crawlStats(env) {
     } catch {}
   } else queueSize = (await loadQueue(env)).length;
   const today = new Date().toISOString().slice(0, 10);
+  let pausedHosts = [];
+  if (kv) { const saved = (await kv.get("crawl:hostPause", "json").catch(() => null)) || {};
+    pausedHosts = Object.entries(saved).filter(([, u]) => u > Date.now())
+      .sort((a, b) => b[1] - a[1]).slice(0, 10)
+      .map(([host, until]) => ({ host, until: new Date(until).toISOString() })); }
   return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
@@ -2990,7 +3047,8 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report"],
+    lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 /* ---------- JAVES Robots command center ---------- */
@@ -3211,6 +3269,11 @@ export async function runCrawl(env, opts = {}) {
   stats.pagesToday = (stats.pagesToday || 0) + ok.length;
   stats.runs += 1; stats.lastRun = new Date().toISOString();
   stats.lastResults = results.map((r) => r.url + (r.indexed ? " ✓" : " (" + (r.skipped || r.reason || "?") + ")")).slice(0, 10);
+  stats.lastRunStats = summarizeCrawlRun(batch, results, { indexed: ok.length,
+    newPages: ok.filter((r) => r.isNew).length + metaNew,
+    metaIndexed: metaIndexed.filter((r) => r.indexed).length,
+    removed: removals.length, retried: retryItems.length, queued,
+    hostPauses: hostPause.size });
   if (kv && newHostPauses) await kv.put("crawl:hostPause",
     JSON.stringify(Object.fromEntries([...hostPause].filter(([, u]) => u > Date.now())))).catch(() => {});
   if (kv) await kv.put("crawl:stats", JSON.stringify(stats));
