@@ -1165,18 +1165,21 @@ window.rsYield=window.rsYield||function(){try{if(window.scheduler&&scheduler.yie
    a focused text field = keyboard open; pinch-zoom alone does not trigger it. */
 (function(){try{
   var st=document.createElement("style");
-  st.textContent="@media(max-width:720px){body.kb-open .bnav{display:none!important}body.kb-open{padding-bottom:0}}";
+  st.textContent="/* rs-inp13: INP/CLS phone pass */#wx{min-width:112px;justify-content:center}#fx{min-width:100px;justify-content:center}.pill{font-variant-numeric:tabular-nums}@media(max-width:720px){body.kb-open .bnav{display:none!important}body.kb-open{padding-bottom:0}#wx{min-width:102px}.rh{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}}";
   (document.head||document.documentElement).appendChild(st);
-  var base=0;
+  var base=0,lastOpen=null,lastKbH=-1,kbRaf=0;
   function kb(){
+    kbRaf=0;
     var vv=window.visualViewport;if(!vv||!document.body)return;
     var h=vv.height;if(h>base)base=h;
     var ae=document.activeElement||{};
     var open=(base-h>140)&&/INPUT|TEXTAREA/.test(ae.tagName||"");
-    document.body.classList.toggle("kb-open",!!open);
-    document.documentElement.style.setProperty("--kb-h",open?Math.round(base-h)+"px":"0px");
+    var kbH=open?Math.round(base-h):0;
+    if(open!==lastOpen){lastOpen=open;document.body.classList.toggle("kb-open",!!open);}
+    if(Math.abs(kbH-lastKbH)>1){lastKbH=kbH;document.documentElement.style.setProperty("--kb-h",kbH+"px");}
   }
-  if(window.visualViewport){window.visualViewport.addEventListener("resize",kb);window.visualViewport.addEventListener("scroll",kb);}
+  function kbSoon(){if(!kbRaf)kbRaf=requestAnimationFrame(kb);}
+  if(window.visualViewport){window.visualViewport.addEventListener("resize",kbSoon,{passive:true});window.visualViewport.addEventListener("scroll",kbSoon,{passive:true});}
   document.addEventListener("focusout",function(){setTimeout(kb,80);});
   window.addEventListener("orientationchange",function(){base=0;setTimeout(kb,300);});
 }catch(e){}})();
@@ -3031,7 +3034,7 @@ async function intent(q){
   return"";
 }
 
-setInterval(()=>{document.querySelectorAll(".vid-item").forEach(el=>{const t2=el.dataset.time,d=el.querySelector(".vid-date");if(t2&&d)d.textContent=relTime(+t2,uiLang());});},6e4);
+setInterval(()=>{if(document.hidden)return;document.querySelectorAll(".vid-item").forEach(el=>{const t2=el.dataset.time,d=el.querySelector(".vid-date");if(t2&&d)d.textContent=relTime(+t2,uiLang());});},6e4);
 
 /* ---------- Feed ---------- */
 async function news(rss){try{const d=await gj("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(rss));if(!d.items?.length)return"";return d.items.slice(0,9).map(i=>`<div class="card"><h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(i.link)}">${esc(i.title)}</a></h3><div class="mu">${esc(new Date(i.pubDate).toLocaleDateString())}</div></div>`).join("")}catch(e){return""}}
@@ -7747,7 +7750,8 @@ td,th{overflow-wrap:anywhere}
     const panel=document.getElementById("shortsPanel");
     if(!panel||panel.style.display==="none")return;
     const h=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;
-    if(h>0)panel.style.height=Math.round(h)+"px";
+    const px=Math.round(h);
+    if(px>0&&Math.abs((parseFloat(panel.style.height)||0)-px)>1)panel.style.height=px+"px";
   }
   const _openV166=openShortsPanel;
   openShortsPanel=function(){
@@ -7755,9 +7759,10 @@ td,th{overflow-wrap:anywhere}
     fixPanelHeight();
     setTimeout(fixPanelHeight,350);
   };
-  window.addEventListener("resize",fixPanelHeight);
+  let fixRaf=0;const fixSoon=()=>{if(!fixRaf)fixRaf=requestAnimationFrame(()=>{fixRaf=0;fixPanelHeight();});};
+  window.addEventListener("resize",fixSoon,{passive:true});
   window.addEventListener("orientationchange",()=>setTimeout(fixPanelHeight,250));
-  if(window.visualViewport)window.visualViewport.addEventListener("resize",fixPanelHeight);
+  if(window.visualViewport)window.visualViewport.addEventListener("resize",fixSoon,{passive:true});
 
   // Deep link: ?shorts=1 or #shorts opens the panel on load (and when the
   // hash is set later), so the feed can be verified directly on any device.
