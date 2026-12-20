@@ -475,6 +475,7 @@ export function curatedIntentResults(query, page = 1) {
       const yr = (q.match(/20\d\d/) || [""])[0];
       const lvl = /o\/l|o level|ordinary|සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "O/L"
         : /scholarship|ශිෂ්‍යත්ව|புலமைப்பரிசில்/.test(q) ? "Grade 5 Scholarship" : "A/L";
+      for (let i = out.length - 1; i >= 0; i--) if (out[i].url.includes("doenets.lk")) out.splice(i, 1); // one official entry, pinned first
       out.unshift({ title: `${yr} ${lvl} results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE ${lvl} examination results — Department of Examinations.`, source: "curated-lk", date: "" });
     }
     const subj = cap(subject || "A/L O/L");
@@ -1159,6 +1160,7 @@ export function rankResults(items, query, brandTerms = []) {
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
+      if (/(^|\.)doenets\.lk$/i.test(h) && /\bresults?\b|ප්‍රතිඵල|முடிவுகள்|doenets|examinations department/i.test(query)) score += 90; // official results source first (Google navigational intent)
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
@@ -1488,7 +1490,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v8/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1511,7 +1513,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v18:lk:${query}`;
+  return `web_search:v19:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
