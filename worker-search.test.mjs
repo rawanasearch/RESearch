@@ -327,6 +327,20 @@ t("lk domain query drops same-brand foreign junk",()=>{
   assert.ok(isRelevant({title:"RW PHYSICS",url:"https://www.youtube.com/@rwphysics",snippet:""},"rwphysics.com"));
 });
 console.log("lk-official "+n+" passed");
+t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
+  assert.ok(lkOfficialResults("passport application sri lanka")[0].url.includes("immigration.gov.lk"));
+  assert.ok(lkOfficialResults("electricity bill check sri lanka")[0].url.includes("ceb.lk"));
+  assert.ok(lkOfficialResults("gold price sri lanka today")[0].url.includes("goldpricetoday.lk"));
+  assert.ok(lkOfficialResults("lottery results sri lanka")[0].url.includes("nlb.lk"));
+  assert.ok(lkOfficialResults("dollar rate sri lanka today")[0].url.includes("cbsl.gov.lk"));
+  assert.ok(lkOfficialResults("train ticket booking sri lanka").some(x=>x.url.includes("seatreservation.railway.gov.lk")));
+  assert.equal(queryIntent("gold price sri lanka today"),"");
+  assert.equal(queryIntent("lottery results today"),"");
+  assert.equal(queryIntent("sri lanka news today"),"news");
+  assert.equal(lkOfficialResults("gold price in india").length,0);
+  assert.equal(lkOfficialResults("us passport application").length,0);
+});
+console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
 const { rankSuggestions, parseTrendingRss, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");

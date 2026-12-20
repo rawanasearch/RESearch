@@ -346,6 +346,9 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  // "gold price today" / "lottery results" / "dollar rate today" are
+  // local utility lookups, not news (live: news homepages / doenets won).
+  if (/lottery|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -384,7 +387,10 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
+      // Strict teacher related: other teachers are "people also search
+      // for" panel material, not related searches for this teacher.
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase())
+        .filter((x) => [brand, person, subject].some((k) => k && x.includes(k.split(" ")[0]))),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -572,7 +578,7 @@ export const LK_OFFICIAL = [
     aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
     aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
@@ -594,6 +600,21 @@ export const LK_OFFICIAL = [
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
     aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
+  { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official National Lotteries Board Sri Lanka — today's lottery results and winning numbers (nlb.lk).",
+    aliases: ["lottery results sri lanka", "lottery results", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
+  { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official Development Lotteries Board Sri Lanka — lottery results and winning numbers (dlb.lk).",
+    aliases: ["dlb results", "development lotteries board"] },
+  { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
+    snippet: "Official Central Bank of Sri Lanka — USD/LKR exchange rates, monetary policy and statistics (cbsl.gov.lk).",
+    aliases: ["central bank sri lanka", "cbsl", "exchange rate sri lanka", "dollar rate sri lanka", "usd to lkr", "මහ බැංකුව", "ඩොලර් මිල"] },
+  { url: "https://www.goldpricetoday.lk/", title: "Gold Price Today in Sri Lanka | 22K & 24K Rate",
+    snippet: "Today's gold price in Sri Lanka — 22K and 24K rate per gram and per pawn (8g sovereign) in LKR, updated daily (goldpricetoday.lk).",
+    aliases: ["gold price sri lanka", "gold price today sri lanka", "gold rate sri lanka", "22k gold price sri lanka", "රත්තරන් මිල", "රන් මිල", "தங்க விலை"] },
+  { url: "https://seatreservation.railway.gov.lk/", title: "Sri Lanka Railways | Seat Reservation",
+    snippet: "Official Sri Lanka Railways seat reservation — book train tickets online (seatreservation.railway.gov.lk).",
+    aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -603,12 +624,39 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   const out = [];
   const mode = transportMode(q);
+  const qTokens = new Set(q.split(/[^\p{L}\p{N}.\/]+/u).filter(Boolean));
+  const aliasHit = (a) => {
+    if (q === a || q.includes(a)) return true;
+    // Order-free meaning match: "passport application sri lanka" must hit
+    // alias "passport sri lanka"; "electricity bill check sri lanka" must
+    // hit "electricity bill sri lanka" (live: US passport/EIA junk won).
+    const toks = a.split(/[^\p{L}\p{N}.\/]+/u).filter(Boolean);
+    return toks.length >= 2 && toks.every((t) => qTokens.has(t));
+  };
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a))
+    if (e.aliases.some(aliasHit)
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
   return out.slice(0, 3);
+}
+/* Intent words are not the topic (restored: stale whole-file push dropped
+   coreTopic/curatedFoodResults while tests kept them — kiribath collapsed).
+   Known LK dishes get verified LK recipe sites (both 200, dish present). */
+export function coreTopic(query) {
+  return normalizeQuery(query)
+    .replace(/\b(how|to|do|i|can|make|cook|prepare|recipe|recipes|steps|guide|easy|best|way|ways|at|home|sri|lanka|lankan|style)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+const LK_FOODS = ["kiribath","pol sambol","sambol","kottu","hoppers","pittu","watalappan","achcharu","parippu","mallum","kavum","kokis","biryani","roti"];
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  if (!LK_FOODS.some((f) => topic === f || topic.startsWith(f + " ") || topic.endsWith(" " + f))) return [];
+  const enc = encodeURIComponent(topic);
+  return [
+    { title: `${topic} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${enc}`, snippet: `Sri Lankan ${topic} recipe with ingredients and steps — Hungry Lankan.`, source: "curated-lk", date: "" },
+    { title: `${topic} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${enc}`, snippet: `Sri Lankan ${topic} recipe with ingredients and steps — Island Smile.`, source: "curated-lk", date: "" },
+  ];
 }
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
@@ -679,6 +727,8 @@ export function curatedIntentResults(query, page = 1) {
       snippet: "Official Sri Lanka Cricket website — national team news, fixtures, results and tickets.",
       source: "curated-lk", date: "" }];
   }
+  const food = curatedFoodResults(q);
+  if (food.length) return food;
   if (intent === "news") {
     return [
       ["Sri Lanka News Today | Ada Derana", "https://www.adaderana.lk/", "Latest Sri Lanka breaking news and headlines today — Ada Derana."],
@@ -2028,6 +2078,7 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/^\s*\d+\s+(?:minute|hour|day|week|month|year)s?\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -2043,7 +2094,14 @@ export function overviewSources(results, max = 6, query = "") {
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
     const key = r.url.replace(/\/$/, "");
     if (seen.has(key)) continue;
+    // Language-variant duplicates (Mayo /es/, example.es) are not diverse
+    // sources for an English query.
+    if (!/[^\x00-\x7F]/.test(query) && (/\/(es|fr|de|pt|it|nl|ja|ko|zh|ru|ar|hi)\//.test(r.url) || /\.(es|fr|de|it|nl|ru)$/.test(host))) continue;
     const snippet = cleanSnippet(r.snippet);
+    // LK local gate: "best phone in sri lanka" overview must not cite
+    // Verizon/Apple US pages — .lk host or Lanka-mentioning snippet only.
+    if (/sri lanka|\blk\b/.test(normalizeQuery(query)) && !/\.lk$/.test(host)
+        && !/sri lanka|lanka|lkr|rupees/i.test(snippet)) continue;
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
     // The snippet itself must talk about the query (drops course-promo /
     // navigation snippets that ranked on title alone).
@@ -2085,7 +2143,7 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (raw.length < 45 ? [raw] : [])) // complete sentences only; short title-like snippets ok, truncated bullets dropped
       .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
@@ -2097,7 +2155,16 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
-    seen.add(key);
+    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
+    let dup = false;
+    for (const prev of seen) {
+      if (!prev.includes(" ")) continue;
+      const pw = new Set(prev.split(" "));
+      const inter = [...words].filter((w) => pw.has(w)).length;
+      if (inter / Math.max(1, Math.min(words.size, pw.size)) > 0.7) { dup = true; break; }
+    }
+    if (dup) continue;
+    seen.add(key); seen.add([...words].join(" "));
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
     if (lines.length > maxBullets) break;
