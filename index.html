@@ -649,7 +649,6 @@ html.rs-hc a{color:#ffff00}
    <button class="nav-btn" id="navRel" title="Refresh" aria-label="Refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
   </div>
   <span class="pill" id="wx">⛅ Colombo …</span>
-  <span class="pill hm" id="fx">USD/LKR …</span>
   <span class="pill" id="svc" title="Setup status">Google ⚪ · Web/AI ⚪</span>
   <button class="pill pill-btn" id="shB" title="Safe Shield – Spam & Virus Guard"><span class="shield-dot" id="shD"></span><span id="shT">Safe Shield</span></button>
  </div>
@@ -660,7 +659,6 @@ html.rs-hc a{color:#ffff00}
   <button class="ib" id="thBtn" title="Theme Studio (BTS & Custom Themes)" aria-label="Theme Studio">🎨</button>
   <button class="ctl" id="inst" title="Create / Install App like Google App">📲 App</button>
   </div>
-  <button class="ib" id="setB" data-act="settings" aria-label="Settings" title="Settings">⚙️</button>
   <button class="pill pill-btn" id="authB" title="Login with Google" aria-label="Login">👤 Login</button>
   <button class="ib" id="ab" aria-label="Apps" title="Apps"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><g id="dots"></g></svg></button>
  </div>
@@ -1147,7 +1145,7 @@ $("#ov").onclick=e=>{if(e.target.id=="ov")closeM()};document.addEventListener("k
 /* ---------- Weather & FX (Auto-Updating) ---------- */
 let RATES={USD:1,EUR:.92,GBP:.79,AED:3.67,SAR:3.75,JPY:150,INR:83,LKR:300};
 async function loadWx(){try{const d=await gj("https://api.open-meteo.com/v1/forecast?latitude=6.93&longitude=79.85&current_weather=true");$("#wx").textContent=`⛅ Colombo ${Math.round(d.current_weather.temperature)}°C`}catch(e){$("#wx").textContent="⛅ Colombo"}}
-async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}$("#fx").textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;mkt()}
+async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}{const fxEl=$("#fx");if(fxEl)fxEl.textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;}mkt()}
 /* Speed/mobile (Google INP): home extras must not compete with search paint/taps on phones.
    Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
    (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
@@ -3201,18 +3199,8 @@ document.querySelector("footer").onclick=e=>{const b=e.target.closest("button");
 
   // Floating shortcut buttons for the new features
   const fab=document.createElement("div");fab.className="rs-fab";
-  fab.innerHTML='<button type="button" aria-label="Saved" title="Saved" onclick="openLater()">🔖 Saved</button><button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
+  fab.innerHTML='<button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
   document.body.appendChild(fab);
-
-  // Move the Read later (🔖) button into the top bar, next to Login
-  const laterBtn=fab.querySelector('button[aria-label="Saved"]');
-  const authBtn=document.getElementById("authB");
-  if(laterBtn&&authBtn&&authBtn.parentNode){
-    laterBtn.className="pill pill-btn";
-    laterBtn.removeAttribute("style");
-    laterBtn.textContent="🔖 Saved";
-    authBtn.parentNode.insertBefore(laterBtn,authBtn.nextSibling);
-  }
 
   // Offline notice
   const off=()=>toast(navigator.onLine?"ඉන්ටර්නෙට් ආපසු ලැබුණා":"Offline: cache කළ පිටු පමණක් පෙන්වයි");
