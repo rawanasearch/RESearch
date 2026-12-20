@@ -25,14 +25,12 @@
   // must be set on the Worker (Settings -> Triggers).
   "triggers": { "crons": ["*/30 * * * *"] },
 
-  // D1 index (RESearchBot scale-up). NOT created yet: create it, then uncomment
-  // with the real database_id and redeploy. Until then the crawler uses the
-  // KV shard fallback (~240 pages/day). Steps:
-  //   wrangler d1 create research-index
-  //   wrangler d1 execute research-index --remote --file=d1-schema.sql
-  // "d1_databases": [
-  //   { "binding": "DB", "database_name": "research-index", "database_id": "<id from create>" }
-  // ],
+  // D1 index (RESearchBot scale-up, ~1,200 pages/day). Created 2026-12-20;
+  // schema in d1-schema.sql. Keep this binding on every deploy — dropping it
+  // silently falls back to the KV shard mode (~240 pages/day).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "research-index", "database_id": "e4032b3d-fc2d-4a49-8b78-6a5626d4094a" }
+  ],
 
   // Key-value storage
   "kv_namespaces": [

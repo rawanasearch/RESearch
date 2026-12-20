@@ -2185,7 +2185,7 @@ export default {
           lastSearchEnqueue = Date.now();
           ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
-        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null }), {
+        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
       }
