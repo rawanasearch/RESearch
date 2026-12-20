@@ -1099,3 +1099,41 @@ t("overview11 how-to-cook leads with method, not definition",()=>{
   assert.ok(/cook it with water|stir in thick coconut milk/.test(out.split("\n")[0]), out);
 });
 console.log("ai-overview11 "+n+" passed");
+
+// media7 (robot 6 run 7): news thumb og:image backfill, video completeness rank
+const { backfillNewsThumbs, rankVideos: rankVideos7, parseOgImage: parseOg7 } = await import("./searchEntireWeb.js");
+const media7Items=await (async()=>{
+  const items=[
+    {title:"A",url:"https://adaderana.lk/news/1",thumb:""},
+    {title:"B",url:"https://www.bbc.com/sinhala/articles/x",thumb:""},
+    {title:"C",url:"https://news.google.com/rss/articles/CBMi",thumb:""},
+    {title:"D",url:"https://newswire.lk/y",thumb:"https://img.example/d.jpg"},
+    {title:"E",url:"https://adaderana.lk/news/2",thumb:""},
+  ];
+  const pages={"https://adaderana.lk/news/1":"https://media.adaderana.lk/a.jpg",
+    "https://www.bbc.com/sinhala/articles/x":"https://ichef.bbci.co.uk/b.jpg",
+    "https://adaderana.lk/news/2":"https://media.adaderana.lk/a.jpg"};
+  const out=await backfillNewsThumbs(items, async(u)=>pages[u]||"");
+  assert.equal(out[0].thumb,"https://media.adaderana.lk/a.jpg");
+  assert.equal(out[1].thumb,"https://ichef.bbci.co.uk/b.jpg");
+  assert.equal(out[2].thumb,""); // google redirector never fetched
+  assert.equal(out[3].thumb,"https://img.example/d.jpg");
+  assert.equal(out[4].thumb,""); // repeated publisher default not duplicated
+  return out;
+})();
+t("media7 news thumbs backfilled from article og:image, redirectors skipped",()=>{
+  assert.equal(media7Items[0].thumb,"https://media.adaderana.lk/a.jpg");
+  assert.equal(media7Items[2].thumb,"");
+});
+t("media7 og parser accepts twitter:image",()=>{
+  assert.equal(parseOg7('<meta name="twitter:image" content="https://x.lk/t.jpg">',"https://x.lk/a"),"https://x.lk/t.jpg");
+});
+t("media7 videos: complete rows above bare rows, trusted first",()=>{
+  const bare={title:"අලියා song",url:"https://www.youtube.com/watch?v=aaaaaaaaaaa",channel:"YouTube"};
+  const full={title:"අලියා documentary",url:"https://www.youtube.com/watch?v=bbbbbbbbbbb",channel:"Derana",duration:"12:30",date:"2026-12-19T00:00:00Z"};
+  const out=rankVideos7([bare,full],"අලියා");
+  assert.equal(out[0].url,full.url);
+  const trusted=new Set(["aaaaaaaaaaa"]);
+  assert.equal(rankVideos7([full,bare],"අලියා",trusted)[0].url,bare.url);
+});
+console.log("media7 "+n+" passed");
