@@ -3430,13 +3430,22 @@ export default {
       // the asked facet is missing from snippets (or coverage is
       // thin), read the top source pages (SSRF-guarded reader) and
       // ground on the passage that answers it, like Google does.
-      const facetMissing = /warning sign|severe|symptom/i.test(query)
-        ? !sources.some((x) => /warning signs?|severe|abdominal pain|bleeding|high fever, headache/i.test(x.snippet))
+      const facetMissing = /warning sign|severe/i.test(query)
+        ? !sources.some((x) => /warning signs?|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing/i.test(x.snippet))
+        : /symptom/i.test(query)
+        ? !sources.some((x) => /may include|high fever, headache/i.test(x.snippet)
+            || (x.snippet.toLowerCase().match(/high fever|headache|vomiting|skin rash|joint pains?/g) || []).length >= 2)
+        : /\bprevent(ion|ing)?\b|how to avoid\b/i.test(query)
+        ? !sources.some((x) => /prevent|repellent|mosquito bites|standing water/i.test(x.snippet))
+        : /\bingredients?\b/i.test(query)
+        ? !sources.some((x) => /ingredients?|cups? of|tablespoons?|you will need/i.test(x.snippet))
         : /^how\b.*\b(make|cook|prepare|bake)\b/i.test(query)
         ? !sources.some((x) => /\bcook|stir|simmer|boil/i.test(x.snippet) && !/prepared by cooking/i.test(x.snippet))
+        : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/i.test(query)
+        ? !sources.some((x) => /convert|light energy|chlorophyll|carbon dioxide/i.test(x.snippet))
         : false;
       if (sources.length && (facetMissing || sources.length < 3)) {
-        await Promise.all(sources.slice(0, 2).map(async (src) => {
+        await Promise.all(sources.slice(0, facetMissing ? 3 : 2).map(async (src) => {
           try {
             const page = await fetchReadable(new URL(src.url),
               "Mozilla/5.0 (compatible; RESearchReader/1.0; +https://rawanasearch.github.io/RESearch/)");
