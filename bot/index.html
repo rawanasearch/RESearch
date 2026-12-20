@@ -1473,6 +1473,10 @@
   var IS_STARK = /[?&]ai=stark\b/.test(location.search);
   var STARK_PERSONA = "You are STARK, a public AI assistant in RESearch for everyone. Help with chat, search, voice, photos, files, goals and reminders. Address the user by their own name only when it is provided to you; never assume the user is Madusara and never call everyone Madusara. For factual questions, ground your answer in the web sources provided: check the sites, cite claims like [1], [2], and say honestly when sources do not answer. You have NO access to anyone's GitHub or personal accounts — those belong to JAVES only.";
   var BOT_NAME = IS_STARK ? "STARK" : "JAVES";
+  /* RS_STARK_GUARD7: GitHub/personal account command ekak da? (danna prashna walata nemei) */
+  function starkAccountCommand(t){
+    return /(mage\s+(repos?|accounts?)|repos?\s+(pennanna|balanna|list)|\b(github|cloudflare|gmail|google\s+(calendar|drive))\b[^.]{0,40}\b(pennanna|balanna|open|test|connect|danna|hadanna|list|check|login)\b|accounts?\s+(serama\s+)?(pennanna|balanna|test|check|connect)|token\s+(connect|danna|pennanna)|workers?\s+(pennanna|balanna|list))/.test(t);
+  }
   /* STARK hamotama Madusara kiyanne na — login una user ge nama witharai, nathnam nama na */
   function starkUserName(){
     try{
@@ -2826,7 +2830,7 @@
     var t = " " + String(text || "").toLowerCase().trim() + " ";
     if (t.trim().length < 3) return true;
     /* greetings / small talk (kuda wachana witharak nam) */
-    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oya kawda|oba kawda|oyage nama mokakda|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
+    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oyaa? ka[uw]da|obaa? ka[uw]da|oyage nama( mokakda)?|nama mokakda|oya (stark|javes) da|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
     /* kalin uththara gana follow-up */
     if (/^\s*(thawa|aye|saralawa|pahadili karanna|explain( karanna)?|example ekak|udaharanayak|eeka|eka) (kiyanna|denna|karanna)?[\s!.?]*$/.test(t)) return true;
     /* memory / todo / reminder commands */
@@ -5046,7 +5050,7 @@
   function localAccountPlan(text){
     var t = " " + String(text || "").toLowerCase().trim() + " ";
     /* javesdev2: GitHub/personal accounts JAVES ta witharai — STARK nam tryLocalCommand refusal ekata yanawa */
-    if (IS_STARK && /(github|cloudflare|mage accounts|accounts|token)/.test(t)) return null;
+    if (IS_STARK && starkAccountCommand(t)) return null; /* RS_STARK_GUARD7: executor ekata kalin guard */
     /* javesdev1: robots/BANK/Shorts/serama-check commands tryLocalCommand eken specific report ekak denawa */
     if (/(robots?(?:la)?\s*(wadada|pennanna|balanna|status)|bank\s*(check|balanna|wadada|status)|shorts\s*(check|balanna|wadada|status)|pending commands|robot command\s*[:\-]|(serama|siyalla|siyalu|okkoma|full)(\s+wada)?\s*(check|balanna|report))/.test(t)) return null;
     if (/(summary|summarize|explain|wisthara karala|gana kiyanna|gana wisthara|saranshaya|canvas)/.test(t) &&
@@ -6735,14 +6739,16 @@
     var t = " " + text.toLowerCase().trim() + " ";
     var userMsg = { role:"user", content:text };
     function claim(){ pushMessage(userMsg); addMessageEl(userMsg); }
-    if (/(oya kawda|oba kawda|oyage nama|who are you)/i.test(t)) {
+    if (/(oyaa?\s+ka[uw]da|obaa?\s+ka[uw]da|oyage nama|nama mokakda|oya\s+(stark|javes)\s+da|who are you|ඔයා කවුද|ඔබ කවුද)/i.test(t)) {
       claim();
       localReply(text, IS_STARK
-        ? "Mama **⚡ STARK** — RESearch AI assistant. Chat, search, voice, photo, file, goals, reminders walata udaw karanawa. API key ekak one na."
+        ? (/javes\s+da/i.test(t)
+            ? "Na — mama **⚡ STARK**, RESearch AI assistant. JAVES kiyanne Madusara ge personal assistant; mama hamotama udaw karanawa. API key ekak one na."
+            : "Mama **⚡ STARK** — RESearch AI assistant. Chat, search, voice, photo, file, goals, reminders walata udaw karanawa. API key ekak one na.")
         : "Mama **JAVES**, Madusara — Tony ekka ekathu una oyage ekama AI assistant.", opts);
       return true;
     }
-    if (IS_STARK && /(github|mage repos|cloudflare|mage accounts|accounts pennanna|token)/i.test(t)) {
+    if (IS_STARK && starkAccountCommand(t)) { /* RS_STARK_GUARD7 */
       claim();
       localReply(text, "E wada **JAVES ta witharai** — mama STARK, mata GitHub/personal accounts na. Search, file, goals, reminders wage wada mata kiyanna.", opts);
       return true;
@@ -9677,11 +9683,23 @@
     { ico:"🌅", name:"Ada dawasa briefing", desc:"Weather, wada list, reminders, goals ekama thana",
       run:function(){ closeSidebar(); if (!busy) { pendingGeoBriefing = true; handleSend("Ada dawasa"); } } }
   ];
+  /* RS_STARK_GUARD7: STARK Mage Tools — accounts/GitHub/Cloudflare na (JAVES only) */
+  function visibleTools(){
+    if (!IS_STARK) return TOOLS;
+    return TOOLS.filter(function(tool){
+      return ["Mage Accounts","GitHub","Cloudflare / RESearch"].indexOf(tool.name) < 0;
+    }).map(function(tool){
+      if (tool.name === "JAVES Live voice") return { ico:tool.ico, name:"STARK Live voice", desc:tool.desc, run:tool.run };
+      if (tool.name.indexOf("Agent mode") === 0) return { ico:tool.ico, name:tool.name, desc:"“Sri Lanka news ada” — hoyala uththara denawa", run:function(){ closeSidebar(); if (!busy) handleSend("sri lanka news ada"); } };
+      return tool;
+    });
+  }
   function renderTools(){
     var box = $("toolsList");
     if (!box) return;
+    if (IS_STARK) { var hint = document.querySelector("#toolsPanel .hint"); if (hint) hint.textContent = "Obala try karanna. Serama API key ekak nathuwa wada karanawa."; }
     box.innerHTML = "";
-    TOOLS.forEach(function(tool){
+    visibleTools().forEach(function(tool){
       var row = ghEl("button", "tool-row");
       row.type = "button";
       row.appendChild(ghEl("span", "tr-ico", tool.ico));
@@ -9707,8 +9725,8 @@
     }, 60);
   }
   function toolsSummaryText(){
-    return "🧰 **Mage Tools, Madusara — mata puluwan dewal:**\n" +
-      TOOLS.map(function(t){ return "- " + t.ico + " **" + t.name + "** — " + t.desc; }).join("\n") +
+    return "🧰 **Mage Tools" + (IS_STARK ? "" : ", Madusara") + " — mata puluwan dewal:**\n" +
+      visibleTools().map(function(t){ return "- " + t.ico + " **" + t.name + "** — " + t.desc; }).join("\n") +
       "\n\nSidebar eke **🧰 Mage Tools** panel eka open kala — obala try karanna. " +
       "Serama ✅ API key ekak nathuwa wada karanawa.\n" +
       "🚫 Aththa limits: phone/computer control, call ganna, salli gewanna mata ba.";
