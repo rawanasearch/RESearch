@@ -667,3 +667,31 @@ console.log("ai-overview6 "+n+" passed");
 const { siteHtml } = await import("./worker.js");
 t("site html proxy",()=>{const h=siteHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="frame-ancestors none"><title>Echem</title></head><body><a href="/classes">Classes</a></body></html>`,"https://echem.lk/","https://research.example");assert.ok(h.includes('<base href="https://echem.lk/">'));assert.ok(!/frame-ancestors/.test(h));assert.ok(h.includes("/site?url="));assert.ok(h.includes("Echem"))});
 console.log("site ok");
+
+// Overall robot run 7: OR / allintitle / allinurl / allintext (Google operators)
+t("operators OR + allin",()=>{
+  const items=[
+    {title:"Kiribath recipe",url:"https://hungrylankan.com/kiribath",snippet:"milk rice"},
+    {title:"Pol sambol recipe",url:"https://islandsmile.org/pol-sambol",snippet:"coconut sambol"},
+    {title:"Chicken curry recipe",url:"https://example.com/curry",snippet:"spicy"},
+    {title:"Sri Lanka Cricket official",url:"https://srilankacricket.lk/",snippet:"team news"},
+    {title:"Cricket news",url:"https://news.lk/cricket",snippet:"sri lanka team"}];
+  assert.deepEqual(applyOperators(items,"kiribath OR pol sambol").map(x=>x.url),
+    ["https://hungrylankan.com/kiribath","https://islandsmile.org/pol-sambol"]);
+  assert.deepEqual(applyOperators(items,'"kiribath" OR "pol sambol"').length,2);
+  assert.deepEqual(applyOperators(items,"kiribath | pol sambol").length,2);
+  assert.equal(parseOperators("kiribath or pol sambol").orGroups.length,0); // lowercase or = word
+  assert.deepEqual(applyOperators(items,"allintitle:sri lanka cricket").map(x=>x.url),["https://srilankacricket.lk/"]);
+  assert.deepEqual(applyOperators(items,"allinurl:pol sambol").map(x=>x.url),["https://islandsmile.org/pol-sambol"]);
+  assert.deepEqual(applyOperators(items,"allintext:coconut sambol").map(x=>x.url),["https://islandsmile.org/pol-sambol"]);
+  assert.equal(parseOperators("allintitle:sri lanka cricket").rest,"sri lanka cricket");
+  assert.ok(qvOps("kiribath OR pol sambol recipe").some(x=>x.includes("kiribath")));
+  assert.ok(qvOps("kiribath OR pol sambol recipe").some(x=>x.includes("pol sambol")));
+  assert.ok(!qvOps("kiribath OR pol sambol recipe").some(x=>/\bOR\b/.test(x)));
+  assert.ok(isRelevant(items[0],"kiribath OR pol sambol recipe"));
+  assert.ok(isRelevant(items[1],"kiribath OR pol sambol recipe"));
+  assert.equal(isRelevant(items[2],"kiribath OR pol sambol recipe"),false);
+  const food=curatedFoodResults("kiribath OR pol sambol recipe");
+  assert.equal(food.length,4); assert.ok(food.some(x=>x.title.startsWith("Kiribath"))); assert.ok(food.some(x=>x.title.startsWith("Pol Sambol")));
+});
+console.log("operators-or-allin "+n+" passed");
