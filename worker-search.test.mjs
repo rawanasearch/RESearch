@@ -633,3 +633,36 @@ t("followups are questions without duplication",()=>{
   assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
 });
 console.log("ai-overview6 "+n+" passed");
+
+// Media run 6: Images host diversity + Videos channel name + News thumb/source
+const { diversifyImages, channelFromSnippet, parseNewsRss: parseNewsRss6 } = await import("./searchEntireWeb.js");
+t("images diversify: one host cannot fill first screen, entity exempt",()=>{
+  const mk=(h,i)=>({title:h+i,url:`https://${h}/p${i}`,thumb:`https://${h}/i${i}.jpg`});
+  const pool=[...Array(8)].map((_,i)=>mk("srilankacricket.lk",i))
+    .concat([...Array(4)].map((_,i)=>mk("cricbuzz.com",i)))
+    .concat([mk("en.wikipedia.org",1),mk("dailymirror.lk",1),mk("commons.wikimedia.org",1),mk("news.lk",1),mk("adaderana.lk",1),mk("hirunews.lk",1),mk("espncricinfo.com",1),mk("icc-cricket.com",1),mk("newswire.lk",1),mk("thepapare.com",1)]);
+  const out=diversifyImages(pool,"sri lanka cricket");
+  assert.equal(out.length,pool.length);
+  const top12=out.slice(0,12);
+  assert.ok(top12.filter(x=>x.url.includes("srilankacricket")).length<=2);
+  assert.ok(top12.some(x=>x.url.includes("dailymirror")));
+  const ent=[...Array(6)].map((_,i)=>mk("rwphysics.com",i));
+  assert.deepEqual(diversifyImages(ent,"rwphysics.com"),ent);
+});
+t("video channel recovered from snippet, junk rejected",()=>{
+  assert.equal(channelFromSnippet("Sri Lanka Cricket · YouTube · Streamed 4h ago","LIVE ODI"),"Sri Lanka Cricket");
+  assert.equal(channelFromSnippet("YouTube · Echem.lk · 2 days ago","Amila class"),"Echem.lk");
+  assert.equal(channelFromSnippet("Watch the full lesson by RW Physics · 1.2M views","Physics"),"RW Physics");
+  assert.equal(channelFromSnippet("YouTube","Some title"),"");
+  assert.equal(channelFromSnippet("3 days ago · YouTube","Some title"),"");
+});
+t("news rss: itunes/image thumbs + publisher source tag",()=>{
+  const xml=`<rss><channel>
+  <item><title>Story one</title><link>https://bbc.com/a</link><source url="https://www.bbc.com">BBC News</source><itunes:image href="https://img.example/a.jpg"/><pubDate>Sun, 20 Dec 2026 10:00:00 GMT</pubDate></item>
+  <item><title>Story two</title><link>https://news.lk/b</link><image><url>https://img.example/b.jpg</url></image><pubDate>Sun, 20 Dec 2026 09:00:00 GMT</pubDate></item>
+  </channel></rss>`;
+  const r=parseNewsRss6(xml,"Google News");
+  assert.equal(r[0].thumb,"https://img.example/a.jpg"); assert.equal(r[0].source,"BBC News");
+  assert.equal(r[1].thumb,"https://img.example/b.jpg");
+});
+console.log("media6 "+n+" passed");
