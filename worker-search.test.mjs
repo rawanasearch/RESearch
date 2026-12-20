@@ -1551,3 +1551,35 @@ t("lk14 ict+accounting+combined maths teacher lk sites first, guards",()=>{
   assert.equal(lkTeacherResults("accounting past papers sri lanka").length,0);
 });
 console.log("lk14 "+n+" passed");
+
+// ranking9 (robot 3 run 9): US by-state electricity, foreign gold spot,
+// state.gov visa and Wikipedia-film teacher junk dropped; LK kept.
+t("ranking9 by-state/gold-spot/state.gov/wiki-film dropped, LK kept",()=>{
+  const el=rankResults([
+    {title:"Electricity Rates by State: Average Price and Monthly Bill",url:"https://energyfactbook.com/electricity-rates/",snippet:"electricity bill check",source:"bing"},
+    {title:"Average Electricity Bills by State - SaveOnEnergy",url:"https://www.saveonenergy.com/resources/electricity-bills-by-state/",snippet:"electricity bill check",source:"bing"},
+    {title:"Ceylon Electricity Board | CEB Sri Lanka",url:"https://www.ceb.lk/",snippet:"electricity bill check sri lanka",source:"curated-lk"},
+  ],"electricity bill check");
+  assert.deepEqual(el.map(x=>x.url),["https://www.ceb.lk/"]);
+  const gd=rankResults([
+    {title:"Gold Price - Live Gold Price Chart | GOLD .co.uk",url:"https://www.gold.co.uk/gold-price/",snippet:"gold price today",source:"bing"},
+    {title:"Live Gold Price Chart USD | BullionVault",url:"https://www.bullionvault.com/gold-price-chart.do",snippet:"gold price today",source:"bing"},
+    {title:"Gold - Price - Chart - Historical Data | TRADING ECONOMICS",url:"https://tradingeconomics.com/commodity/gold",snippet:"gold price today",source:"bing"},
+    {title:"Gold Price Today in Sri Lanka | 22K & 24K Rate",url:"https://www.goldpricetoday.lk/",snippet:"gold price today sri lanka",source:"curated-lk"},
+  ],"gold price today");
+  assert.deepEqual(gd.map(x=>x.url),["https://www.goldpricetoday.lk/"]);
+  const vs=rankResults([
+    {title:"Visas - United States Department of State",url:"https://state.gov/visas/",snippet:"visa",source:"bing"},
+    {title:"Visa policy of Sri Lanka",url:"https://en.wikipedia.org/wiki/Visa_policy_of_Sri_Lanka",snippet:"visa sri lanka policy",source:"wikipedia"},
+    {title:"Sri Lanka ETA | Electronic Travel Authorization",url:"https://www.eta.gov.lk/",snippet:"visa sri lanka eta",source:"curated-lk"},
+  ],"visa sri lanka");
+  assert.ok(!vs.some(x=>x.url.includes("state.gov")), vs.map(x=>x.url).join("|"));
+  assert.equal(vs[0].url,"https://www.eta.gov.lk/");
+  assert.ok(vs.some(x=>x.url.includes("Visa_policy_of_Sri_Lanka"))); // LK wiki kept
+  const en=rankResults([
+    {title:"The English Teacher",url:"https://en.wikipedia.org/wiki/The_English_Teacher",snippet:"english teacher film",source:"wikipedia"},
+    {title:"Online English & Literature Classes | Mackenzie English",url:"https://mackenzieenglish.lk/",snippet:"english teacher sri lanka classes",source:"curated-lk"},
+  ],"english teacher sri lanka");
+  assert.deepEqual(en.map(x=>x.url),["https://mackenzieenglish.lk/"]);
+});
+console.log("ranking9 "+n+" passed");
