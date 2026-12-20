@@ -292,7 +292,7 @@ export function entityOfQuery(query) {
    official page first; do the same for login/register/contact/results/
    classes/admission on the entity's own domain (incl. subdomains). */
 const ENTITY_INTENTS = [
-  { key: "login", q: /\b(login|log in|sign in|signin)\b/, page: /(login|sign[-_ ]?in|student|portal|lms)/i },
+  { key: "login", q: /\b(login|log in|sign in|signin)\b/, page: /(login|sign[-_ ]?in)/i },
   { key: "register", q: /\b(register|registration|sign up|signup|enrol|enroll)\b/, page: /(register|registration|sign[-_ ]?up|enrol)/i },
   { key: "contact", q: /\b(contact|phone number|telephone|address)\b/, page: /(contact|about)/i },
   { key: "results", q: /\bresults?\b/, page: /(results?)/i },
@@ -2068,7 +2068,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v21/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2091,7 +2091,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v30:lk:${query}`;
+  return `web_search:v31:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
