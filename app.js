@@ -435,9 +435,18 @@ const aiOpt=()=>`<option value="auto">Auto-Detect Query Language</option>`+LANGS
 async function wiki(q,l){let hits=[];try{const s=await gj(`https://${l}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=6&format=json&origin=*`);hits=s.query.search;if(hits[0]){const d=await gj(`https://${l}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hits[0].title)}`);if(d.extract)return{text:d.extract,src:"Wikipedia",url:d.content_urls?.desktop?.page,hits,img:d.thumbnail?.source}}}catch(e){}
 try{const d=await gj(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`);if(d.AbstractText)return{text:d.AbstractText,src:"DuckDuckGo",url:d.AbstractURL,hits}}catch(e){}
 return{text:t("no"),src:"",hits}}
-async function ask(q,lang){const l=lang=="auto"?detect(q):lang;
-if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){try{const r=await fetch(AI_WORKER_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q,targetLang:l})});const d=await r.json();const x=d.answer||d.response||d.text||d.result;if(x||d.results?.length)return{text:x||"Top web results:",src:x?"AI":"",hits:[],results:d.results||[]}}catch(e){}}
+async function ask(q,lang,context){const l=lang=="auto"?detect(q):lang;
+if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){try{const r=await fetch(AI_WORKER_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:q,targetLang:l,context:context||""})});const d=await r.json();const x=d.answer||d.response||d.text||d.result;if(x||d.results?.length)return{text:x||"Top web results:",src:x?"AI":"",hits:[],results:d.results||[],sources:d.sources||d.results||[],followups:d.followups||[],disclaimer:d.disclaimer||"",grounded:!!d.grounded}}catch(e){}}
 return wiki(q,l)}
+/* AI Overview citations: [n] in the answer becomes a superscript link to
+   source n (Google-style inline attribution). Text is escaped first. */
+function citeHtml(text,sources){
+  const list=sources||[];
+  return esc(text||"").replace(/\[(\d+)\]/g,(m,n)=>{
+    const src=list[+n-1];if(!src||!src.url)return m;
+    return `<a class="cite" target="_blank" rel="noopener" href="${esc(src.url)}" title="${esc(src.host||src.title||"")}"><sup>[${n}]</sup></a>`;
+  }).replace(/\n/g,"<br>");
+}
 function speak(txt,lang){if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang=vl(lang);speechSynthesis.speak(u)}
 
 /* Chat app */
@@ -1953,23 +1962,29 @@ function rcard(title,url,snip,site,extra){
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
 function aiCard(q){
   const el=document.createElement("div");el.className="card aio";
-  el.innerHTML=`<div class="aih"><b>✨ AI Overview</b><span style="flex:1"></span><select class="ctl rl" aria-label="Response language">${aiOpt()}</select><button class="ib cp" title="Copy">📋</button><button class="ib sp" title="Read aloud">🔊</button></div><div class="thread"><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div></div><button class="more-btn" hidden>පෙන්වන්න / Show more ↓</button><div class="chips" aria-label="Sources"></div><div class="fu"><input placeholder="Ask a follow-up…" aria-label="Follow-up"><button class="btn pri">Ask</button></div>`;
+  el.innerHTML=`<style>.aio .cite{text-decoration:none;color:var(--ac);font-size:11px}.aio .src-cards{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px}.aio .src-card{flex:0 0 150px;border:1px solid var(--bd);border-radius:12px;padding:8px 10px;text-decoration:none;color:var(--fg);background:var(--bg)}.aio .src-card b{display:block;font-size:12px;line-height:1.35;max-height:32px;overflow:hidden}.aio .src-card span{font-size:11px;color:var(--mu)}.aio .src-card img{width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:4px}.aio .fu-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.aio .fu-chip{border:1px solid var(--bd);background:var(--bg);color:var(--fg);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}.aio .ai-note{font-size:11px;color:var(--mu);margin-top:6px}</style><div class="aih"><b>✨ AI Overview</b><span style="flex:1"></span><select class="ctl rl" aria-label="Response language">${aiOpt()}</select><button class="ib cp" title="Copy">📋</button><button class="ib sp" title="Read aloud">🔊</button></div><div class="thread"><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div></div><button class="more-btn" hidden>පෙන්වන්න / Show more ↓</button><div class="chips" aria-label="Sources"></div><div class="fu-chips" aria-label="Follow-up questions"></div><div class="ai-note"></div><div class="fu"><input placeholder="Ask a follow-up…" aria-label="Follow-up"><button class="btn pri">Ask</button></div>`;
   const th=el.querySelector(".thread"),rl=el.querySelector(".rl"),chips=el.querySelector(".chips"),more=el.querySelector(".more-btn");
   let last="",ll=UL==="auto"?"auto":UL;rl.value=ll;
   const fit=()=>{if(th.scrollHeight>260){th.classList.add("clip");more.hidden=false;more.textContent="පෙන්වන්න / Show more ↓"}else{th.classList.remove("clip");more.hidden=true}};
   more.onclick=()=>{const c=th.classList.toggle("clip");more.textContent=c?"පෙන්වන්න / Show more ↓":"අඩු කරන්න / Show less ↑"};
+  let history=[];
   const run=async(question,first)=>{
     const lang=rl.value;if(!first)th.insertAdjacentHTML("beforeend",`<p class="q">${esc(question)}</p>`);
     const p=document.createElement("p");p.innerHTML='<span class="sk" style="display:block"></span>';th.appendChild(p);
-    const r=await ask(question,lang);if(first){th.querySelectorAll(".sk").forEach(s=>s.remove());chips.innerHTML=""}
-    last=r.text;
-    p.innerHTML=(r.img?`<img src="${esc(r.img)}" alt="" style="float:right;max-width:120px;border-radius:10px;margin:0 0 6px 10px">`:"")+esc(r.text)+(r.src?` <span class="mu">— ${esc(r.src)}${r.url?` · <a target="_blank" rel="noopener" href="${esc(r.url)}">source</a>`:""}</span>`:"");
-    const list=(r.results||[]).slice(0,8);
-    if(list.length){
-      const seen=new Set(),src=list.filter(x=>{const h=hostOf(x.url||x.link);if(!h||seen.has(h))return false;seen.add(h);return true}).slice(0,4);
-      chips.innerHTML=src.map(x=>{const h=hostOf(x.url||x.link);return `<a class="chip" target="_blank" rel="noopener" href="${esc(x.url||x.link)}"><img loading="lazy" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=32">${esc(h)}</a>`}).join("");
-      th.insertAdjacentHTML("beforeend",`<div class="rlist">${list.map(x=>rcard(x.title||"",x.url||x.link,esc(x.snippet||""),null)).join("")}</div>`);
+    const ctx=history.length?`Previous question: ${history[history.length-1].q}\nPrevious answer: ${history[history.length-1].a.slice(0,500)}`:"";
+    const r=await ask(question,lang,first?"":ctx);if(first){th.querySelectorAll(".sk").forEach(s=>s.remove());chips.innerHTML="";history=[]}
+    last=r.text;history.push({q:question,a:r.text||""});
+    const sources=(r.sources||r.results||[]).filter(x=>x&&(x.url||x.link)).slice(0,6);
+    p.innerHTML=(r.img?`<img src="${esc(r.img)}" alt="" style="float:right;max-width:120px;border-radius:10px;margin:0 0 6px 10px">`:"")+citeHtml(r.text,sources)+(r.src&&r.src!=="AI"?` <span class="mu">— ${esc(r.src)}${r.url?` · <a target="_blank" rel="noopener" href="${esc(r.url)}">source</a>`:""}</span>`:"");
+    if(sources.length){
+      chips.innerHTML=`<div class="src-cards">${sources.map((x,i)=>{const h=x.host||hostOf(x.url||x.link);return `<a class="src-card" target="_blank" rel="noopener" href="${esc(x.url||x.link)}"><span><img loading="lazy" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=32">${esc(h)} · [${i+1}]</span><b>${esc(x.title||h)}</b></a>`}).join("")}</div>`;
     }
+    const fu=el.querySelector(".fu-chips");
+    if(fu&&(r.followups||[]).length){
+      fu.innerHTML=r.followups.slice(0,4).map(f=>`<button type="button" class="fu-chip">${esc(f)}</button>`).join("");
+      fu.querySelectorAll(".fu-chip").forEach(b=>b.onclick=()=>run(b.textContent,false));
+    }
+    const note=el.querySelector(".ai-note");if(note&&r.disclaimer)note.textContent=r.disclaimer;
     fit();
   };
   run(q,true);rl.onchange=()=>{th.innerHTML="";chips.innerHTML="";run(q,true)};
@@ -4221,7 +4236,7 @@ function aiRender(){
     document.getElementById("aiFollow").style.display="none";
     return;
   }
-  body.innerHTML=AI_CHAT.turns.map(t=>`<div class="ai-q">ප්‍රශ්නය: ${esc(t.q)}</div><div class="ai-turn">${esc(t.answer)}</div>${t.sources&&t.sources.length?`<div class="ai-src"><div class="mu" style="font-size:12px;margin-top:4px">මූලාශ්‍ර:</div>${t.sources.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title||x.url)}</a>`).join("")}</div>`:""}`).join("");
+  body.innerHTML=AI_CHAT.turns.map(t=>`<div class="ai-q">ප්‍රශ්නය: ${esc(t.q)}</div><div class="ai-turn">${citeHtml(t.answer,t.sources)}</div>${t.sources&&t.sources.length?`<div class="ai-src"><div class="mu" style="font-size:12px;margin-top:4px">මූලාශ්‍ර:</div>${t.sources.map((x,i)=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">[${i+1}] ${esc(x.title||x.url)}${x.host?` — ${esc(x.host)}`:""}</a>`).join("")}</div>`:""}${t.disclaimer?`<div class="mu" style="font-size:11px;margin-top:6px">${esc(t.disclaimer)}</div>`:""}`).join("");
   document.getElementById("aiFollow").style.display="block";
 }
 async function aiAsk(question,context){
@@ -4237,8 +4252,8 @@ async function aiAsk(question,context){
     document.getElementById("aiBusy")?.remove();
     if(!r.ok){AI_CHAT.turns.push({q:question,answer:d.error||"පිළිතුර ලබාගත නොහැකි වුණා.",sources:[]});}
     else{
-      const sources=(d.results||[]).filter(x=>/^https?:\/\//i.test(x.url||"")).slice(0,5).map(x=>({title:x.title,url:x.url}));
-      AI_CHAT.turns.push({q:question,answer:(d.answer||"").trim()||"දැනට පිළිතුරක් නැහැ. පහත මූලාශ්‍ර බලන්න.",sources});
+      const sources=(d.sources||d.results||[]).filter(x=>/^https?:\/\//i.test(x.url||"")).slice(0,6).map(x=>({title:x.title,url:x.url,host:x.host||""}));
+      AI_CHAT.turns.push({q:question,answer:(d.answer||"").trim()||"දැනට පිළිතුරක් නැහැ. පහත මූලාශ්‍ර බලන්න.",sources,disclaimer:d.disclaimer||""});
     }
   }catch(e){
     document.getElementById("aiBusy")?.remove();

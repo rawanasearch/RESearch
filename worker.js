@@ -2228,7 +2228,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2379,6 +2379,7 @@ export default {
 
     try {
       let query = "";
+      let aiContext = "";
       let targetLang = "auto";
       let type = "ai";
       let country = "all";
@@ -2387,6 +2388,7 @@ export default {
       if (request.method === "POST") {
         const body = await request.json().catch(() => ({}));
         query = body.query || "";
+        aiContext = String(body.context || "").slice(0, 900);
         targetLang = body.targetLang || "auto";
         type = body.type || "ai";
       } else {
@@ -2556,101 +2558,88 @@ export default {
         });
       }
 
-      // Step 1: Optional Web Grounding via Brave Search
-      let webResults = [];
-      let webContext = "";
-      if (env.BRAVE_API_KEY) {
-        try {
-          const braveRes = await fetchT(
-            `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=5`,
-            {
-              headers: {
-                "Accept": "application/json",
-                "X-Subscription-Token": env.BRAVE_API_KEY,
-              },
-            }
-          );
-          if (braveRes.ok) {
-            const data = await braveRes.json();
-            webResults = (data.web?.results || []).map((r) => ({
-              title: r.title,
-              url: r.url,
-              snippet: r.description,
-            }));
-            webContext = webResults.map((r, i) => `[${i + 1}] ${r.title}\n${r.snippet}\nLink: ${r.url}`).join("\n\n");
-          }
-        } catch (e) {
-          console.error("Brave search error:", e);
+      // AI Overview, Google-style: start from RESearch's own ranked
+      // results, fan out to related searches when coverage is thin,
+      // write only from those pages, cite [n] per claim, and show
+      // diverse source cards. No Brave/Gemini key is required: with no
+      // model the overview is extractive (sourced bullets), never
+      // invented. Sensitive topics need at least 2 sources.
+      const searchQ = aiContext ? `${aiContext.split("\n")[0].replace(/^Previous question:\s*/i, "")} ${query}`.slice(0, 300) : query;
+      let web = await searchEntireWeb(searchQ, env, ctx, 1).catch(() => ({ results: [] }));
+      let pool = [...(web.results || [])];
+      if (web.summary?.url && web.summary?.text)
+        pool.unshift({ title: web.summary.title, url: web.summary.url, snippet: web.summary.text, source: web.summary.source });
+      let sources = overviewSources(pool, 6, searchQ);
+      if (sources.length < 4) {
+        const fan = fanOutQueries(searchQ);
+        if (fan.length) {
+          const extra = await Promise.all(fan.map((fq) =>
+            searchEntireWeb(fq, env, ctx, 1).then((d) => d.results || []).catch(() => [])));
+          pool = [...pool, ...extra.flat()];
+          sources = overviewSources(pool, 6, searchQ);
         }
       }
-
-      // RAG: add the closest RESearch knowledge base entries (hotels, travel guide, emergency numbers) to the context
       const kbHits = kbSearch(query, 3);
-      if (kbHits.length) {
-        const kbBlock = "Local knowledge (RESearch data):\n" + kbHits.map((d, i) => `[K${i + 1}] ${d.title}\n${d.text}`).join("\n\n");
-        webContext = webContext ? `${kbBlock}\n\n${webContext}` : kbBlock;
-      }
+      const sensitive = isSensitiveQuery(query);
+      const followups = relatedFor(query).slice(0, 4);
+      const disclaimer = sensitive
+        ? "Health/money/legal topic ekak — sources check karala, professional advice ganna. AI overview eka weradi wenna puluwan."
+        : "AI overview — sources check karanna, weradi thiyenna puluwan.";
+      const reply = (answer, mode) => new Response(JSON.stringify({
+        answer, results: sources, sources, followups, disclaimer,
+        grounded: sources.length > 0, mode,
+      }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
 
-      // Step 2: Generate Answer via Google Gemini API
+      if (!sources.length && !kbHits.length)
+        return reply(targetLang === "si"
+          ? "Me gana wishwasa karanna puluwan sources hambune na. Wena wachana walin search karala balanna."
+          : "No reliable sources found for this yet. Try different search words.", "none");
+      if (sensitive && sources.length < 2 && !kbHits.length)
+        return reply(extractiveOverview(sources) ||
+          "Sources madi nisa AI overview ekak denne na. Pahatha source eka balanna.", "extractive");
+
+      const webContext = [
+        ...(kbHits.length ? ["Local knowledge (RESearch data):\n" + kbHits.map((d, i) => `[K${i + 1}] ${d.title}\n${d.text}`).join("\n\n")] : []),
+        ...sources.map((x) => `[${x.n}] ${x.title} (${x.host})\n${x.snippet}\nLink: ${x.url}`),
+      ].join("\n\n");
       let answer = "";
-      const langPrompt = targetLang === "si" 
-        ? "Respond in fluent, clear, natural Sinhala (සිංහල). Use bullet points and clear sections." 
-        : targetLang === "ta" 
-        ? "Respond in fluent Tamil." 
-        : targetLang === "en" 
-        ? "Respond in English." 
+      const langPrompt = targetLang === "si"
+        ? "Respond in fluent, clear, natural Sinhala (සිංහල)."
+        : targetLang === "ta" ? "Respond in fluent Tamil."
+        : targetLang === "en" ? "Respond in English."
         : "Respond in the same language as the user query.";
-
-      const systemPrompt = `You are RESearch Rawana AI, an ultra-fast, intelligent, comprehensive search engine assistant. Provide accurate, clear, well-structured answers with bullet points and key takeaways. ${langPrompt}`;
-
+      const systemPrompt = `You are RESearch AI Overview. Answer ONLY from the numbered sources below. Every bullet or claim must end with its source citation like [1]. Never invent numbers, dates, prices or names that are not in the sources. If sources disagree, say so. If the sources do not answer the question, say that plainly. Keep it short: a 1-2 sentence lead, then up to 4 bullets. ${langPrompt}`;
+      const userPrompt = `${aiContext ? aiContext + "\n\n" : ""}Sources:\n${webContext}\n\nQuestion: ${query}`;
       if (env.GEMINI_API_KEY) {
-        const model = env.GEMINI_MODEL || "gemini-2.0-flash";
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-        const promptText = webContext 
-          ? `${systemPrompt}\n\nWeb context:\n${webContext}\n\nUser Question: ${query}`
-          : `${systemPrompt}\n\nUser Question: ${query}`;
-
-        const gRes = await fetchT(geminiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 800,
-            },
-          }),
-        });
-
-        if (gRes.ok) {
-          const gData = await gRes.json();
-          answer = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-        }
+        try {
+          const model = env.GEMINI_MODEL || "gemini-2.0-flash";
+          const gRes = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+            body: JSON.stringify({ contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+              generationConfig: { temperature: 0.3, maxOutputTokens: 700 } }),
+          });
+          if (gRes.ok) {
+            const gData = await gRes.json();
+            answer = gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+          }
+        } catch (e) {}
       } else if (env.AI) {
-        // Cloudflare Workers AI free fallback
         try {
           const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: webContext ? `${webContext}\n\nQuestion: ${query}` : query },
-            ],
+            messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
           });
           answer = aiRes?.response?.trim() || "";
         } catch (e) {}
       }
-
-      return new Response(
-        JSON.stringify({
-          answer: answer || "Top web search results found below:",
-          results: webResults,
-        }),
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*",
-          },
-        }
-      );
+      // Grounding check (Google's corroboration step): an answer with no
+      // valid citation into the shown sources is not shown as AI text.
+      if (answer && sources.length && !validCitations(answer, sources.length).length) answer = "";
+      if (answer) return reply(answer, "ai");
+      const extractive = extractiveOverview(sources);
+      if (extractive) return reply(extractive, "extractive");
+      if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text}`).join("\n"), "extractive");
+      return reply("Top web search results found below:", "none");
     } catch (err) {
       return new Response(JSON.stringify({ error: err.message }), {
         status: 500,

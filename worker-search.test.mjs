@@ -194,3 +194,51 @@ t("entity query keeps official pages together",()=>{
   assert.equal(diversifyHosts(items,"rwphysics.com").length,6);
 });
 console.log("diversity "+n+" passed");
+
+// AI Overview grounding (Google-style: ranked sources, fan-out, citations)
+const { overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, cleanSnippet } = await import("./searchEntireWeb.js");
+t("overview sources diverse + snippet required",()=>{
+  const r=overviewSources([
+    {title:"A",url:"https://en.wikipedia.org/wiki/X",snippet:"Photosynthesis is how plants make food from sunlight and water."},
+    {title:"B",url:"https://si.wikipedia.org/wiki/X",snippet:"Photosynthesis gana wisthara methana thiyenawa godak durata."},
+    {title:"C",url:"https://khanacademy.org/x",snippet:"Jul 17, 2016 · Light energy becomes chemical energy in plants."},
+    {title:"D",url:"https://example.com/short",snippet:"tiny"},
+    {title:"E",url:"https://khanacademy.org/y",snippet:"Chlorophyll absorbs sunlight mainly in blue and red wavelengths."},
+    {title:"F",url:"https://khanacademy.org/z",snippet:"Oxygen is released when water molecules are split apart here."},
+  ]);
+  assert.equal(r.filter(x=>x.host.includes("wikipedia")).length,1);
+  assert.equal(r.filter(x=>x.host==="khanacademy.org").length,2);
+  assert.ok(!r.some(x=>x.url.includes("example.com")));
+  assert.deepEqual(r.map(x=>x.n),r.map((_,i)=>i+1));
+  assert.ok(!cleanSnippet("Jul 17, 2016 · Hello world").includes("2016"));
+});
+t("fan-out subqueries",()=>{
+  assert.deepEqual(fanOutQueries("iphone vs samsung"),["iphone pros and cons","samsung pros and cons"]);
+  assert.ok(fanOutQueries("how to make kiribath").some(x=>x.includes("steps")));
+  assert.ok(fanOutQueries("what is photosynthesis").some(x=>x.includes("examples")));
+  assert.deepEqual(fanOutQueries("rwphysics.com"),[]);
+});
+t("extractive overview cites every bullet",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.lk/x",snippet:"Plants need carbon dioxide, water and sunlight for photosynthesis. Oxygen comes out."},
+    {title:"B",url:"https://b.lk/y",snippet:"Chlorophyll in leaves captures light energy for the plant cells."},
+  ]);
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("[1]")&&out.includes("[2]"));
+  assert.deepEqual(validCitations("Claim [1] and [9] and [2]",2),[1,2]);
+  assert.equal(validCitations("No citations here",3).length,0);
+});
+t("sensitive query detection",()=>{
+  assert.ok(isSensitiveQuery("dengue symptoms treatment"));
+  assert.ok(isSensitiveQuery("best loan interest rate"));
+  assert.ok(!isSensitiveQuery("sri lanka cricket"));
+});
+console.log("ai-overview "+n+" passed");
+t("overview snippet must mention query",()=>{
+  const r=overviewSources([
+    {title:"Intro to photosynthesis",url:"https://khanacademy.org/a",snippet:"For our most up-to-date, mastery-enabled courses, check out Biology."},
+    {title:"Photosynthesis",url:"https://a.lk/b",snippet:"Photosynthesis turns sunlight, water and carbon dioxide into sugar."},
+  ],6,"what is photosynthesis");
+  assert.equal(r.length,1);assert.equal(r[0].host,"a.lk");
+});
+console.log("ai-overview2 "+n+" passed");
