@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 8, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 9, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -219,7 +219,25 @@ export default {
         return json({ title, url: target.toString(), text }, 200, origin);
       }
 
-      return json({ error: "Not found. Use POST /chat, /image, /vision, /search, /weather, /cf or /read" }, 404, origin);
+      if (url.pathname === "/agent") {
+        const command = String(body.command || "").trim().slice(0, 1000);
+        if (!command) return json({ error: "Command ekak danna." }, 400, origin);
+        const connected = body.connected && typeof body.connected === "object" ? body.connected : {};
+        const sys = "You plan tool steps for JAVES agent. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"github_repos\",\"params\":{}}],\"say\":\"short Singlish\"} Actions: github_repos, github_repo{repo}, github_commits{repo}, github_issues{repo}, github_search{query}, github_issue_create{repo,title,body}, github_file_create{repo,path,content_hint}, cloudflare_workers, research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. Max 4 steps. Plain question = chat. Default repo RESearch.";
+        const out = await env.AI.run(MODEL, { messages: [{ role: "system", content: sys }, { role: "user", content: command }], max_tokens: 500 });
+        const resp = out && (out.response ?? out.result?.response);
+        const raw = (typeof resp === "string" ? resp : JSON.stringify(resp || "")).trim();
+        const m = raw.match(/\{[\s\S]*\}/);
+        let plan = null;
+        try { plan = m ? JSON.parse(m[0]) : null; } catch { plan = null; }
+        if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) {
+          return json({ steps: [{ action: "chat", params: {} }], say: "" }, 200, origin);
+        }
+        plan.steps = plan.steps.slice(0, 4).filter(st => st && typeof st.action === "string");
+        return json(plan, 200, origin);
+      }
+
+      return json({ error: "Not found. Use POST /chat, /image, /vision, /search, /weather, /cf, /read or /agent" }, 404, origin);
     } catch (err) {
       return aiError(err, origin);
     }
