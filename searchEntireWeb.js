@@ -867,6 +867,8 @@ export function lkTeacherResults(query) {
   const subject = /physics|භෞතික|பௌதிக/.test(q) ? "physics"
     : /chemistry|රසායන|இரசாயன/.test(q) ? "chemistry"
     : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
+    : /biology|ජීව|உயிரியல்/.test(q) ? "biology"
+    : /english|ඉංග්‍රීසි|ஆங்கிலம்/.test(q) ? "english"
     : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
   if (!subject) return [];
   const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
@@ -888,6 +890,16 @@ export function lkTeacherResults(query) {
       { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
         snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
       vertex],
+    biology: [
+      { title: "A/L Biology Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Biology tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Biology Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Biology theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
+    english: [
+      { title: "Online English & Literature Classes | Mackenzie English", url: "https://mackenzieenglish.lk/",
+        snippet: "O/L and A/L English and English Literature classes in Sri Lanka — Mackenzie English.", source: "curated-lk", date: "" },
+      { title: "Learn English in Sri Lanka | RainbowEnglish.lk", url: "https://rainbowenglish.lk/",
+        snippet: "English classes for school students in Sri Lanka — RainbowEnglish.lk.", source: "curated-lk", date: "" }],
   };
   return bySubject[subject] || [];
 }
@@ -2056,7 +2068,7 @@ export function rankResults(items, query, brandTerms = []) {
           // Verified LK teacher site is the navigational answer for a
           // subject-teacher query, same tier as official (live: physics
           // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
-          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk)$/.test(hh)
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk)$/.test(hh)
               && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
@@ -2487,7 +2499,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v32/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v33/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2510,7 +2522,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v41:lk:${query}`;
+  return `web_search:v42:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
