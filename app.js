@@ -7713,6 +7713,77 @@ td,th{overflow-wrap:anywhere}
   });
 })();
 
+/* ===== v172: Google-style SERP — summary box, pagination, richer video cards ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rc-sitewrap{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+  .rc-crumb{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78vw}
+  .rc-date{color:var(--mu)}
+  .rc-sitelinks{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin:8px 0 2px 14px}
+  .rc-sitelinks a{color:var(--ac);text-decoration:none;font-size:15px;padding:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rc-sitelinks a:hover{text-decoration:underline}
+  @media(max-width:560px){.rc-sitelinks{grid-template-columns:1fr;margin-left:6px}}
+  .rs-summary{border:1px solid var(--bd);border-radius:16px;padding:16px 18px;margin:10px 0 16px;background:var(--card)}
+  .rs-summary h3{margin:0 0 8px;font-size:17px}
+  .rs-summary p{margin:0;font-size:15px;line-height:1.6}
+  .rs-summary .rs-src{margin-top:10px;font-size:13px;color:var(--mu)}
+  .rs-summary img{float:right;width:96px;height:96px;object-fit:cover;border-radius:12px;margin:0 0 8px 12px}
+  .rs-pages{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:22px 0 8px}
+  .rs-pages button{min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--bd);background:transparent;color:var(--ac);font-size:15px;cursor:pointer;padding:6px 12px}
+  .rs-pages button.on{background:var(--ac);color:#fff;font-weight:700}
+  .rs-pages .rs-logo{font-size:20px;font-weight:700;letter-spacing:1px;margin-right:8px}
+  .vid-meta{display:block;font-size:12px;color:var(--mu);margin-top:2px}`;
+  document.head.appendChild(css);
+  let curPage=1;
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb)return;
+    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
+    /* Summary box (sourced, from worker: domain meta / Wikipedia extract) */
+    if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
+      const sm=window.WEB_SUMMARY;
+      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
+      const box=document.createElement("div");box.className="rs-summary";
+      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" alt="" src="${esc(sm.image)}">`:""}`
+        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
+                          :`<p>${esc(sm.text||"")}</p>`)
+        +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
+      const stats=wb.querySelector(".stats");
+      if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
+    }
+    /* Pagination: numbered pages (10 results each) + Next, alongside infinite scroll */
+    const cards=[...wb.querySelectorAll(":scope > .rc")];
+    let bar=wb.querySelector(".rs-pages");
+    const pages=Math.max(1,Math.ceil(cards.length/10));
+    if(cards.length>=10){
+      if(!bar){bar=document.createElement("nav");bar.className="rs-pages";bar.setAttribute("aria-label","Result pages");wb.appendChild(bar);}
+      const sig=pages+"|"+curPage+"|"+((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?"1":"0");
+      if(bar.dataset.sig!==sig){
+        bar.dataset.sig=sig;
+        bar.innerHTML=`<span class="rs-logo">RESearch</span>`
+          +Array.from({length:pages},(_,i)=>`<button type="button" data-rspage="${i+1}" class="${i+1===curPage?"on":""}">${i+1}</button>`).join("")
+          +((typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE)?`<button type="button" data-rsnext="1">Next ›</button>`:"");
+      }
+    }
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+  document.addEventListener("click",e=>{
+    const pg=e.target.closest("[data-rspage]");
+    if(pg){
+      curPage=+pg.dataset.rspage;
+      const wb=document.querySelector(".web-results");
+      const cards=wb?[...wb.querySelectorAll(":scope > .rc")]:[];
+      const target=cards[(curPage-1)*10];
+      if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+      const bar=wb&&wb.querySelector(".rs-pages");if(bar)bar.dataset.sig="";
+      return;
+    }
+    if(e.target.closest("[data-rsnext]")){
+      const btn=document.querySelector(".web-results .rsr-loadmore");
+      if(btn&&!btn.disabled)btn.click();
+    }
+  });
+})();
+
 /* ===== v167: Google-style "People also ask" (SERP feature) =====
    Google shows an expandable related-questions group mid-SERP; expanding a
    question shows an extracted answer passage with its source link, and more
