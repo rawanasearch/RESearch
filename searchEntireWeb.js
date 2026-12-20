@@ -346,9 +346,6 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
-  // LK local intent beats generic words: "lottery results" is not an exam,
-  // "gold price today" is not news (live: doenets.lk / news homepages won).
-  if (/lottery|ලොතරැයි|லாட்டரி|gold price|exchange rate|dollar rate|usd to lkr/.test(q)) return "";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -387,6 +384,7 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -542,15 +540,6 @@ export const LK_OFFICIAL = [
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
     aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
-  { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
-    snippet: "Official National Lotteries Board (NLB) Sri Lanka — Mahajana Sampatha, Govisetha, Mega Power and all NLB lottery results (nlb.lk).",
-    aliases: ["national lotteries board", "nlb lottery", "nlb results", "lottery results sri lanka", "lottery results", "lottery sri lanka", "mahajana sampatha", "ලොතරැයි ප්‍රතිඵල", "ලොතරැයි"] },
-  { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
-    snippet: "Official Development Lotteries Board (DLB) Sri Lanka — Shanida, Lagna Wasi and all DLB lottery results (dlb.lk).",
-    aliases: ["development lotteries board", "dlb lottery", "dlb results"] },
-  { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
-    snippet: "Official Central Bank of Sri Lanka — daily exchange rates, USD to LKR and monetary policy (cbsl.gov.lk).",
-    aliases: ["central bank of sri lanka", "cbsl", "exchange rate sri lanka", "usd to lkr", "dollar rate sri lanka", "sri lanka rupee exchange rate"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -560,15 +549,8 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   const out = [];
   const mode = transportMode(q);
-  // Google matches meaning, not exact phrases: "electricity bill check
-  // sri lanka" must still find CEB (alias "electricity bill sri lanka") —
-  // live before, US EIA junk won. Multiword aliases match when every
-  // alias word is in the query, in any order, extra words allowed.
-  const qWords = new Set(q.split(/[^\p{L}\p{N}.]+/u).filter(Boolean));
-  const aliasHit = (a) => q === a || q.includes(a)
-    || (a.includes(" ") && a.split(" ").every((w) => qWords.has(w) || q.includes(w)));
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some(aliasHit)
+    if (e.aliases.some((a) => q === a || q.includes(a))
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
@@ -654,32 +636,6 @@ export function curatedIntentResults(query, page = 1) {
     ].map(([title, url, snippet]) => ({ title, url, snippet, source: "curated-lk", date: "" }));
   }
   return [];
-}
-/* Google meaning: the topic is what remains after intent words
-   ("how to make kiribath" -> "kiribath"). Datacenter Bing returns random
-   decoy junk for rare/long-tail topics (live: every kiribath variant ->
-   Make.com/Chrome/NFL, 0 relevant of 60), so a thin pool must fan out to
-   other keyless sources around the core topic, never pad with junk. */
-export function coreTopic(query) {
-  const q = normalizeQuery(parseOperators(query).rest);
-  return q.replace(/^how (to|do i|can i)\s+/, "")
-    .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
-    .replace(/\b(recipe|recipes|guide|tutorial|step by step|instructions)\b/g, " ")
-    .replace(/\s+/g, " ").trim() || q;
-}
-const LK_FOODS = /\b(kiribath|sambol|pol sambol|lunumiris|seeni sambol|hoppers|appa|pittu|string hoppers|kottu|watalappan|kavum|kokis|athirasa|mun kavum|aluwa|thala|aggala|parippu|mallum|achcharu|pol roti|godamba|isso|ambul thiyal|kukul mas|bath|rice and curry)\b/;
-export function curatedFoodResults(query) {
-  const topic = coreTopic(query);
-  if (!LK_FOODS.test(topic) && !LK_FOODS.test(normalizeQuery(query))) return [];
-  const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
-  // Verified live 2026-12-20: both WordPress search pages return 200 with
-  // the dish present (kiribath x43 / x41). Same pattern as exam/shopping.
-  return [
-    { title: `${cap} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${encodeURIComponent(topic)}`,
-      snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method — Hungry Lankan.`, source: "curated-lk", date: "" },
-    { title: `${cap} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${encodeURIComponent(topic)}`,
-      snippet: `Authentic Sri Lankan ${topic} recipe — Island Smile.`, source: "curated-lk", date: "" },
-  ];
 }
 export async function fetchBingWebBatch(query, page = 1) {
   const variants = queryVariants(query, page);
@@ -1329,6 +1285,45 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
   }
   return out;
 }
+/* Google Images shows each picture once, at a usable size, with its source
+   site — never the same file at 1280px and 330px, and never 40px flag/icon
+   thumbs scraped from a Wikipedia infobox (live: "sri lanka cricket" led
+   with duplicate insignia + England/Pakistan flag icons, "colombo"/"sigiriya"
+   repeated their hero image). Canonical identity strips thumb-size and
+   tracking params so size variants dedupe; tiny/icon files drop unless the
+   query actually asks for a flag/logo/map. */
+export function imageIdentity(thumb) {
+  let u = String(thumb || "").split("?")[0];
+  try { u = decodeURIComponent(u); } catch {}
+  u = u.toLowerCase()
+    .replace(/\/thumb(\/.*\/)[^/]+$/, "$1")          // wikimedia /thumb/.../500px-File.jpg
+    .replace(/[-_]\d{2,5}x\d{2,5}(?=\.[a-z]+$)/, "") // shopify/wordpress -1200x1200
+    .replace(/[-_](small|medium|large|thumb|thumbnail)(?=\.[a-z]+$)/, "");
+  return u;
+}
+export function isTinyOrIconImage(x, query = "") {
+  const thumb = String(x?.thumb || ""), q = String(query || "").toLowerCase();
+  const px = thumb.match(/\/(\d{2,4})px-/);
+  if (px && +px[1] < 200) return true; // infobox flags/icons, not photos
+  if (x?.w && x.w < 200) return true;
+  const file = thumb.split("?")[0].toLowerCase();
+  if (/(flag_of|insignia|coat_of_arms|location_map|adm-\d|_logo[._]|logo\.(png|svg|jpg))/.test(file)
+      && !/flag|logo|map|insignia|emblem/.test(q)) return true;
+  return false;
+}
+export function rankVideos(items, query = "", trusted = new Set()) {
+  // Google Videos ranks by how fully the title/channel match the query:
+  // "blue whale" led with the song "yung kai - blue" (one term) above real
+  // blue-whale documentaries. Official-channel rows stay first (trusted,
+  // Sinhala titles may not match); the rest sort by term coverage, stable.
+  const terms = relevanceTerms(query).filter((t) => t !== "lk");
+  if (terms.length < 2) return items;
+  return items.map((x, i) => {
+    const hay = `${x.title || ""} ${x.channel || ""}`.toLowerCase();
+    const hits = terms.filter((t) => termMatches(hay, t)).length;
+    return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
+  }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
+}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons, wiki] = await Promise.allSettled([
@@ -1363,7 +1358,7 @@ export async function fetchImages(query) {
     })(),
   ]);
   const out = [], seen = new Set();
-  const push = (x) => { const k = (x.thumb || "").split("?")[0]; if (!k || seen.has(k)) return; seen.add(k); out.push(x); };
+  const push = (x) => { const k = imageIdentity(x.thumb); if (!k || seen.has(k)) return; seen.add(k); out.push(x); };
   if (site.status === "fulfilled" && site.value?.images) site.value.images.forEach(push);
   // Bing Images goes LAST: from datacenter IPs its head is stock/abstract
   // junk ("blue whale sri lanka" -> orange wave backgrounds). Real page
@@ -1384,7 +1379,7 @@ export async function fetchImages(query) {
   if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
-    if (isJunkImageUrl(x.thumb)) return false;
+    if (isJunkImageUrl(x.thumb) || isTinyOrIconImage(x, query)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
         && !/(abstract|background|vector|stock|clipart)/i.test(query)) return false;
@@ -1395,7 +1390,12 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }).slice(0, 36);
+  }).slice(0, 36).map((x) => {
+    // Source caption = the site the image lives on (Google Images style),
+    // not our internal pipeline label ("page-image"/"commons").
+    let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch {}
+    return host ? { ...x, host, source: host } : x;
+  });
 }
 export async function fetchYouTubeVideos(query) {
   const ent = entityOfQuery(query);
@@ -1419,7 +1419,8 @@ export async function fetchYouTubeVideos(query) {
     }
     seen.add(k); byKey.set(k, v); out.push(v); };
   // Official channel videos are trusted (Sinhala titles may not match the query text).
-  if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
+  const trusted = new Set();
+  if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach((v) => { trusted.add(youtubeIdOf(v.url) || v.url); push(v); });
   const found = [];
   for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
     const id = youtubeIdOf(r.url); if (!id) continue;
@@ -1431,7 +1432,7 @@ export async function fetchYouTubeVideos(query) {
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
   if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
     .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
-  return out.slice(0, 20);
+  return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query, brandTerms = []) {
@@ -1767,20 +1768,6 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
-  if (page === 1 && results.length < 5 && !(dom && !ent.panel) && !parseOperators(query).has) {
-    // Thin-pool fan-out (Google query fan-out / synonyms): core-topic
-    // YouTube + Wikipedia + verified LK recipe sites. Each source is
-    // relevance-gated in dedupeAndRank, so this adds depth, not junk.
-    const topic = coreTopic(query);
-    const [yt, wikiCore] = await Promise.all([
-      fetchYouTubeSearch(topic).catch(() => []),
-      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
-    ]);
-    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
-      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
-    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
-    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
-  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1815,7 +1802,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v11/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1838,7 +1825,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v21:lk:${query}`;
+  return `web_search:v19:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1944,7 +1931,6 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
-    .replace(/^\s*\d+\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -1958,9 +1944,7 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    // Language variants of one page (/es/...) are the same source, not a
-    // diverse second one (Spanish Mayo duplicated English Mayo live).
-    const key = r.url.replace(/\/$/, "").replace(/\/(es|fr|de|pt|it|nl|ja|ko|zh|ar|hi|ta|si)(?=\/)/i, "");
+    const key = r.url.replace(/\/$/, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1970,13 +1954,6 @@ export function overviewSources(results, max = 6, query = "") {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
-    // Foreign-language snippet for an English query is not corroboration.
-    if (query && /^[\x00-\x7F]+$/.test(query) &&
-        (snippet.toLowerCase().match(/\b(el|la|los|las|una|uno|con|para|por|del|es|enfermedad|transmitida)\b/g) || []).length >= 3) continue;
-    // Local intent: "best phone in sri lanka" overview must not cite
-    // Verizon/Apple US pages — Google localises AI Overview sources too.
-    if (/\b(sri lanka|lanka|\.lk)\b/i.test(query || "") && !strong &&
-        !/sri lanka|lanka/i.test(`${snippet} ${r.title || ""}`) && !host.endsWith(".lk")) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -2005,16 +1982,13 @@ export function isSensitiveQuery(query) {
   return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
 }
 export function extractiveOverview(sources, maxBullets = 4) {
-  const seen = new Set(), seenWords = [], lines = [];
+  const seen = new Set(), lines = [];
   for (const src of sources || []) {
     // Protect domains/abbreviations ("rwphysics.com") from sentence splitting,
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    // Complete sentences only: a snippet cut mid-claim ("...create oxygen
-    // and energy in") is not a citable bullet. Official-page labels
-    // ("NAME (domain) — Title") have no full stop and are kept as labels.
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/ — /.test(raw) ? [raw] : []))
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
       .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
@@ -2026,17 +2000,6 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
-    // Corroboration, not repetition: skip a bullet that restates an
-    // earlier claim in near-identical words (three photosynthesis
-    // definitions live); Google shows diverse supporting points.
-    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(" ").filter((w) => w.length > 3));
-    let dup = false;
-    for (const prev of seenWords) {
-      const inter = [...words].filter((w) => prev.has(w)).length;
-      if (words.size && inter / Math.min(words.size, prev.size) > 0.55) { dup = true; break; }
-    }
-    if (dup) continue;
-    seenWords.push(words);
     seen.add(key);
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
