@@ -12,9 +12,15 @@
     "SEARCH_RATE_PER_MIN": "60",
     "SHORTS_MAX_MB": "50",
     "SHORTS_AUTO_APPROVE": "1",
+    "CRAWL_PAGES_PER_RUN": "6",
+    "CRAWL_TERMS_PER_PAGE": "20",
     "ALLOWED_ORIGINS": "https://rawanasearch.github.io,https://amindamadusara93.github.io",
     "GOOGLE_CLIENT_ID": "930980341937-5ec79oagqaq7a4anf1b7ujgotvu6h6aa.apps.googleusercontent.com"
   },
+
+  // RESearchBot crawl runs (every 6 hours). Deploying with wrangler applies this;
+  // via the dashboard/API the trigger must be set on the Worker (Settings -> Triggers).
+  "triggers": { "crons": ["0 */6 * * *"] },
 
   // Key-value storage
   "kv_namespaces": [

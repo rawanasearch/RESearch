@@ -8101,6 +8101,155 @@ td,th{overflow-wrap:anywhere}
   };
 })();
 
+/* ===== v170: Google-like search — in-app reader, load more, real suggestions, term highlight ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  #rsReader{position:fixed;inset:0;z-index:9500;background:var(--bg,#fff);color:var(--tx,#111);display:none;flex-direction:column}
+  #rsReader.on{display:flex}
+  .rsr-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(128,128,128,.25);position:sticky;top:0;background:inherit}
+  .rsr-bar button{border:0;background:rgba(128,128,128,.15);color:inherit;border-radius:999px;padding:8px 14px;font-size:15px;cursor:pointer;min-height:40px}
+  .rsr-site{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;opacity:.8}
+  .rsr-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 16px 60px}
+  .rsr-in{max-width:720px;margin:0 auto}
+  .rsr-in h1{font-size:26px;line-height:1.3;margin:6px 0 12px}
+  .rsr-in h2{font-size:20px;margin:22px 0 8px}
+  .rsr-in p{font-size:17px;line-height:1.65;margin:12px 0}
+  .rsr-in li{font-size:16px;line-height:1.6;margin:6px 0}
+  .rsr-in img{max-width:100%;height:auto;border-radius:12px;margin:12px 0}
+  .rsr-links a{display:block;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.2);color:#1a73e8;text-decoration:none;font-size:16px}
+  .rsr-loadmore{display:block;margin:18px auto;padding:12px 28px;border-radius:999px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;font-size:16px;cursor:pointer;min-height:48px}
+  .rc-s mark{background:rgba(255,213,79,.55);color:inherit;border-radius:2px;padding:0 1px}`;
+  document.head.appendChild(css);
+  const box=document.createElement("div");box.id="rsReader";box.setAttribute("role","dialog");box.setAttribute("aria-label","Reader");
+  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="orig">Original ↗</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
+  document.body.appendChild(box);
+  const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
+  let stack=[],current="";
+  const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
+  async function openReader(url,push=true){
+    if(!/^https?:\/\//i.test(url))return;
+    if(push&&current)stack.push(current);
+    current=url;box.classList.add("on");document.body.style.overflow="hidden";
+    siteEl.textContent=(()=>{try{return new URL(url).hostname.replace(/^www\./,"")}catch(e){return url}})();
+    inner.innerHTML=`<p>Loading…</p>`;body.scrollTop=0;
+    try{
+      const r=await fetch(`${workerBase()}/read?url=${encodeURIComponent(url)}`);
+      const d=await r.json().catch(()=>({}));
+      if(current!==url)return;
+      if(!r.ok||d.error||!(d.blocks||[]).length)throw new Error(d.error||"empty");
+      siteEl.textContent=d.site||siteEl.textContent;
+      inner.innerHTML=`<h1>${esc(d.title||"")}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
+        +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(b.text)}</h2>`:b.t==="li"?`<li>${esc(b.text)}</li>`:`<p>${esc(b.text)}</p>`).join("")
+        +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
+    }catch(e){
+      if(current!==url)return;
+      inner.innerHTML=`<h1>මෙම පිටුව ඇතුළතින් open කරන්න බැරි වුණා</h1><p>Site එක reader එකට ඉඩ දෙන්නේ නැහැ. Original site එකෙන් බලන්න පුළුවන්.</p><p><a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
+    }
+  }
+  function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
+  box.addEventListener("click",e=>{
+    const b=e.target.closest("[data-rsr]");
+    if(b){if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}else if(current)window.open(current,"_blank","noopener");return;}
+    const a=e.target.closest("a[data-rsr-link]");
+    if(a){e.preventDefault();openReader(a.href);}
+  });
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&box.classList.contains("on")){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}});
+  window.openReader=openReader;
+  /* Result clicks open inside RESearch (reader), not straight out to the external site.
+     Videos/maps/search-engine links keep their own behaviour. */
+  document.addEventListener("click",e=>{
+    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    const a=e.target.closest("#res a[href^='http']");if(!a)return;
+    if(a.closest(".vid-card,.vid-row,#tabs")||a.dataset.q)return;
+    let u;try{u=new URL(a.href)}catch(x){return}
+    if(/(youtube\.com|youtu\.be|tiktok\.com|dailymotion\.com|vimeo\.com|google\.[a-z.]+\/(search|maps)|maps\.google|openstreetmap\.org)/i.test(u.hostname+u.pathname))return;
+    if(/\.(pdf|zip|apk|exe|mp4|mp3)($|\?)/i.test(u.pathname))return;
+    e.preventDefault();openReader(a.href);
+  },true);
+  /* Load more web results (page 2,3… from the worker) */
+  let page=1,loading=false,forQ="";
+  const mo=new MutationObserver(()=>{
+    const wb=document.querySelector(".web-results");if(!wb||!wb.querySelector(".rc"))return;
+    if(forQ!==Q){forQ=Q;page=1;}
+    if(wb.querySelector(".rsr-loadmore"))return;
+    const btn=document.createElement("button");btn.type="button";btn.className="rsr-loadmore";btn.textContent="තවත් results / Load more";
+    btn.onclick=async()=>{
+      if(loading)return;loading=true;btn.textContent="Loading…";
+      try{
+        const d=await gj(`${workerBase()}?type=web&page=${page+1}&q=${encodeURIComponent(Q)}`);
+        const rs=(d&&d.results)||[];
+        const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>a.href.replace(/\/$/,"")));
+        const fresh=rs.filter(x=>x.url&&!have.has(x.url.replace(/\/$/,"")));
+        if(fresh.length){page++;btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join(""));highlight();}
+        btn.textContent=fresh.length?"තවත් results / Load more":"තවත් results නැහැ";
+        if(!fresh.length||d.hasMore===false)btn.disabled=true;
+      }catch(e){btn.textContent="ආයෙත් උත්සාහ කරන්න / Retry";}
+      loading=false;
+    };
+    wb.appendChild(btn);highlight();
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+  /* Bold the searched words inside snippets, Google-style */
+  function highlight(){
+    const terms=[...new Set(String(Q||"").toLowerCase().split(/\s+/).filter(t=>t.length>2))];
+    if(!terms.length)return;
+    document.querySelectorAll(".web-results .rc-s:not([data-hl])").forEach(el=>{
+      el.dataset.hl="1";
+      const walk=n=>{[...n.childNodes].forEach(c=>{
+        if(c.nodeType===3){let html=esc(c.textContent);terms.forEach(t=>{html=html.replace(new RegExp("("+t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","ig"),"<mark>$1</mark>")});
+          if(html!==esc(c.textContent)){const s=document.createElement("span");s.innerHTML=html;c.replaceWith(s);}}
+        else if(c.nodeType===1&&c.tagName!=="MARK")walk(c);});};
+      walk(el);
+    });
+  }
+  /* Real search suggestions (Google suggest via worker) + history */
+  try{
+    const origBuild=buildAC;
+    buildAC=function(val){
+      if(!val.trim()){origBuild(val);return;}
+      const hs=H.filter(h=>h.toLowerCase().includes(val.toLowerCase())).slice(0,3).map(h=>[h,1]);
+      showAC(hs,val);clearTimeout(ti);
+      ti=setTimeout(async()=>{
+        try{
+          const d=await gj(`${workerBase()}?type=suggest&q=${encodeURIComponent(val)}`);
+          const sug=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()===x.toLowerCase())).slice(0,7).map(x=>[x,0]);
+          if(sug.length)showAC([...hs,...sug],val);else origBuild(val);
+        }catch(e){origBuild(val);}
+      },180);
+    };
+  }catch(e){}
+})();
+
+/* ===== v171: RESearchBot index stats + submit-a-site (under web results) ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rsbot-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:14px auto 30px;font-size:13px;opacity:.85;text-align:center}
+  .rsbot-bar button{border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;min-height:36px}`;
+  document.head.appendChild(css);
+  const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
+  let statsCache=null;
+  const mo=new MutationObserver(async()=>{
+    const wb=document.querySelector(".web-results");if(!wb||wb.querySelector(".rsbot-bar"))return;
+    const bar=document.createElement("div");bar.className="rsbot-bar";
+    bar.innerHTML=`<span>🤖 RESearchBot index: <b data-rsbot-n>…</b> pages</span><button type="button">ඔබේ site එක index කරන්න / Submit site</button>`;
+    wb.appendChild(bar);
+    try{
+      if(!statsCache)statsCache=await gj(`${workerBase()}/crawl/stats`);
+      const n=bar.querySelector("[data-rsbot-n]");if(n)n.textContent=(statsCache&&statsCache.pages)||0;
+    }catch(e){}
+    bar.querySelector("button").onclick=async()=>{
+      const url=prompt("Index karanna ona website link eka danna (https://...)");
+      if(!url)return;
+      try{
+        const r=await fetch(`${workerBase()}/crawl/submit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+        const d=await r.json().catch(()=>({}));
+        alert(r.ok?"Hari! RESearchBot eka site eka balala index karanawa 🤖":(d.error||"Submit karanna bari una"));
+      }catch(e){alert("Submit karanna bari una");}
+    };
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+})();
+
 </script>
 <script>
 /* ===== RESearch accounts (Supabase + Google login) =====

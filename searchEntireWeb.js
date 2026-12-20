@@ -16,7 +16,7 @@ export function normalizeQuery(raw) {
   return String(raw || "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s-]/gu, " ")  // keeps Sinhala and Tamil letters and marks
+    .replace(/[^\p{L}\p{N}\p{M}\s\-:".]/gu, " ")  // keeps Sinhala/Tamil + operators site: "phrase"
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
@@ -34,7 +34,112 @@ function normalizeUrl(rawUrl) {
   }
 }
 
-function dedupeAndRank(items) {
+/* ---- Bing HTML (keyless full-web index; Brave/SearXNG still used when configured) ---- */
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+export function decodeEntities(t) {
+  return String(t || "")
+    .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+export function stripTags(t) { return decodeEntities(String(t || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); }
+export function decodeBingUrl(href) {
+  const h = decodeEntities(href || "");
+  try {
+    const u = new URL(h, "https://www.bing.com");
+    const enc = u.searchParams.get("u");
+    if (enc && enc.startsWith("a1")) {
+      const b64 = enc.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64 + "=".repeat((4 - b64.length % 4) % 4));
+      const real = decodeURIComponent(escape(bin));
+      if (/^https?:\/\//i.test(real)) return real;
+    }
+    return u.toString();
+  } catch { return h; }
+}
+export function parseBingHtml(html) {
+  const out = [];
+  const blocks = String(html || "").split(/<li class="b_algo"/).slice(1);
+  for (const b of blocks) {
+    const m = b.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!m) continue;
+    const url = decodeBingUrl(m[1]);
+    if (!/^https?:\/\//i.test(url) || /bing\.com\/(search|ck)/i.test(url)) continue;
+    const cap = b.match(/<div class="b_caption"[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/) || b.match(/<p class="b_lineclamp[^"]*"[^>]*>([\s\S]*?)<\/p>/);
+    const date = (b.match(/<span class="news_dt">([^<]+)<\/span>/) || [])[1] || "";
+    out.push({ title: stripTags(m[2]), url, snippet: cap ? stripTags(cap[1]) : "", source: "bing", date: stripTags(date) });
+  }
+  return out;
+}
+export function parseBingImages(html) {
+  const out = [], seen = new Set();
+  for (const m of String(html || "").matchAll(/&quot;purl&quot;:&quot;((?:(?!&quot;)[\s\S])+?)&quot;,&quot;murl&quot;:&quot;((?:(?!&quot;)[\s\S])+?)&quot;,&quot;turl&quot;:&quot;((?:(?!&quot;)[\s\S])+?)&quot;[\s\S]{0,300}?&quot;t&quot;:&quot;((?:(?!&quot;)[\s\S])*?)&quot;/g)) {
+    const url = decodeEntities(m[1]), thumb = decodeEntities(m[3]);
+    if (!thumb || seen.has(url)) continue; seen.add(url);
+    out.push({ title: decodeEntities(m[4]), url, thumb, source: "bing" });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+export function parseBingVideos(html) {
+  const out = [], seen = new Set();
+  for (const m of String(html || "").matchAll(/aria-label="([^"]+?)(?: · Duration:[^"]*)?"[^>]*class="mc_vtvc_link"[\s\S]{0,600}?ourl="([^"]+)"[\s\S]{0,400}?data-src-hq="([^"]+)"/g)) {
+    const url = decodeEntities(m[2]);
+    if (!/^https?:/i.test(url) || seen.has(url)) continue; seen.add(url);
+    out.push({ title: decodeEntities(m[1]), url, thumb: decodeEntities(m[3]), source: "bing" });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+async function fetchBing(path, query, page) {
+  const u = new URL(`https://www.bing.com${path}`);
+  u.searchParams.set("q", query); if (path === "/search") u.searchParams.set("mkt", "en-LK"); // mkt breaks images/videos layouts
+  u.searchParams.set("setlang", "en"); u.searchParams.set("count", "20");
+  if (page > 1) u.searchParams.set("first", String((page - 1) * 10 + 1));
+  const res = await fetch(u.toString(), { headers: { "User-Agent": BROWSER_UA, "Accept-Language": path === "/search" ? "en-LK,en;q=0.9,si;q=0.8" : "en-US,en;q=0.9" }, signal: timeoutSignal(6000) });
+  if (!res.ok) throw new Error(`bing HTTP ${res.status}`);
+  return res.text();
+}
+export async function fetchBingWeb(query, page = 1) {
+  try { return { items: parseBingHtml(await fetchBing("/search", query, page)), error: null }; }
+  catch (e) { return { items: [], error: `bing ${e?.message || e}` }; }
+}
+function relevantOnly(items, query) {
+  const terms = normalizeQuery(query).split(" ").filter((t) => t.length > 2);
+  if (!terms.length) return items;
+  const rel = items.filter((x) => terms.some((t) => (x.title || "").toLowerCase().includes(t)));
+  return rel.length >= 4 ? rel : [];
+}
+export async function fetchBingImages(query) {
+  try { return relevantOnly(parseBingImages(await fetchBing("/images/search", query, 1)), query); } catch { return []; }
+}
+export async function fetchBingVideos(query) {
+  try { return relevantOnly(parseBingVideos(await fetchBing("/videos/search", query, 1)), query); } catch { return []; }
+}
+/* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
+export function rankResults(items, query) {
+  const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1))];
+  const counts = new Map();
+  for (const it of items) { const k = normalizeUrl(it.url); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
+  const scored = items.map((it, i) => {
+    const title = (it.title || "").toLowerCase(), snip = (it.snippet || "").toLowerCase();
+    let score = Math.max(0, 30 - i); // upstream order still matters most
+    for (const t of terms) { if (title.includes(t)) score += 12; if (snip.includes(t)) score += 4; }
+    if (terms.length && terms.every((t) => title.includes(t))) score += 15;
+    try {
+      const h = new URL(it.url).hostname;
+      if (/\.lk$/i.test(h)) score += 8;
+      if (/\.gov(\.lk)?$|\.edu(\.lk)?$/i.test(h)) score += 6;
+      if (/wikipedia\.org$/i.test(h)) score += 3;
+    } catch {}
+    score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
+    if (it.source === "research-index") score += 12; // RESearch's own crawled index
+    return { it, i, score };
+  });
+  return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
+}
+function dedupeAndRank(items, query = "") {
   const seen = new Set();
   const clean = [];
   for (const item of items) {
@@ -46,9 +151,10 @@ function dedupeAndRank(items) {
       url: cleanUrl,
       snippet: (item.snippet || "").trim(),
       source: item.source || "web",
+      date: item.date || "",
     });
   }
-  return clean.map((item, idx) => ({ ...item, rank: idx + 1 }));
+  return rankResults(clean, query).map((item, idx) => ({ ...item, rank: idx + 1 }));
 }
 
 function timeoutSignal(ms) {
@@ -116,6 +222,53 @@ async function fetchSearxng(query, env) {
   return { items: [], error: errors.join(" | "), transient: true };
 }
 
+
+/* ---- RESearch's own crawled index (RESearchBot -> POSTS_KV page:/idx: keys) ---- */
+const STOP = new Set("the and for with that this from are was were has have had not but you your our their they them then than its it is in on of to a an at by or as be si lk www com http https html php aspx index page home welcome site web online sri lanka".split(" "));
+export function pageId(url) { // FNV-1a, stable across worker + tests
+  let h = 0x811c9dc5; const str = String(url || "");
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36) + str.length.toString(36);
+}
+export function tokenize(text) {
+  return String(text || "").normalize("NFKC").toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u)
+    .filter((t) => t.length > 2 && t.length < 40 && !STOP.has(t) && !/^\d+$/.test(t));
+}
+/* Weighted top terms for a page: title x5, description x3, body x1 (capped per term). */
+export function termWeights(title, description, text, limit = 20) {
+  const w = new Map();
+  const add = (txt, mult, cap) => { const c = new Map();
+    for (const t of tokenize(txt)) c.set(t, Math.min(cap, (c.get(t) || 0) + 1));
+    for (const [t, n] of c) w.set(t, (w.get(t) || 0) + n * mult); };
+  add(title, 5, 3); add(description, 3, 3); add(text, 1, 5);
+  return [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+}
+async function fetchOwnIndex(query, env) {
+  const kv = env.POSTS_KV || null;
+  if (!kv) return { items: [] };
+  try {
+    const siteM = query.match(/site:([a-z0-9.-]+)/i);
+    const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
+    if (!terms.length) return { items: [] };
+    const scores = new Map();
+    await Promise.all(terms.map(async (t) => {
+      const raw = await kv.get("idx:" + t).catch(() => null);
+      if (!raw) return;
+      for (const post of JSON.parse(raw)) scores.set(post.id, (scores.get(post.id) || 0) + (post.s || 1));
+    }));
+    const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const items = [];
+    for (const [id] of top) {
+      const raw = await kv.get("page:" + id).catch(() => null);
+      if (!raw) continue;
+      const pg = JSON.parse(raw);
+      if (siteM && !pg.host.endsWith(siteM[1].toLowerCase())) continue;
+      items.push({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "", source: "research-index", date: pg.at || "" });
+    }
+    return { items };
+  } catch { return { items: [] }; }
+}
+
 // Sri Lanka site index (search_bot.py serve). Optional: set SEARCH_INDEX_URL. Failures are ignored.
 async function fetchLocalIndex(query, env) {
   const base = (env.SEARCH_INDEX_URL || "").replace(/\/+$/, "");
@@ -136,21 +289,22 @@ async function fetchLocalIndex(query, env) {
   }
 }
 
-async function runUpstream(query, env) {
+async function runUpstream(query, env, page = 1) {
   const errors = [];
   let transient = true;
-  // Sri Lanka index and Brave run in parallel. Local Sri Lankan results go first.
-  const [local, brave] = await Promise.all([fetchLocalIndex(query, env), fetchBrave(query, env)]);
+  // Local index, Brave (if key) and Bing full-web run in parallel.
+  const [own, local, brave, bing] = await Promise.all([page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWeb(query, page)]);
   if (brave.error) errors.push(brave.error);
+  if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
-  let items = [...local.items, ...brave.items];
+  let items = [...own.items, ...local.items, ...brave.items, ...bing.items];
   if (items.length === 0) {
     const sx = await fetchSearxng(query, env);
     if (sx.error) errors.push(sx.error);
     transient = transient && sx.transient;
     items = sx.items;
   }
-  const results = dedupeAndRank(items);
+  const results = dedupeAndRank(items, query);
   return { results, errors, transient: results.length === 0 && transient };
 }
 
@@ -181,10 +335,10 @@ function kvKey(query) {
   return `web_search:v2:lk:${query}`;
 }
 
-async function fetchFresh(query, env, ctx) {
-  const up = await runUpstream(query, env);
+async function fetchFresh(query, env, ctx, page = 1) {
+  const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
   const payload = {
-    query,
+    query, page, hasMore: up.results.length >= 8,
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
@@ -216,14 +370,15 @@ function isTrending(query) {
   return n >= 2;
 }
 
-function startFresh(query, env, ctx) {
-  const job = fetchFresh(query, env, ctx).finally(() => inflight.delete(query));
+function startFresh(query, env, ctx, page = 1) {
+  const job = fetchFresh(query, env, ctx, page).finally(() => inflight.delete(query));
   inflight.set(query, job);
   return job;
 }
 
-export async function searchEntireWeb(rawQuery, env = {}, ctx = null) {
-  const query = normalizeQuery(rawQuery);
+export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1) {
+  page = Math.min(10, Math.max(1, parseInt(page, 10) || 1));
+  const query = normalizeQuery(rawQuery) + (page > 1 ? `\u0001p${page}` : "");
   if (!query) return { query: "", results: [], cached: false, error: "empty query" };
 
   // 1) Edge cache: no KV read cost, nearest data center.
@@ -232,7 +387,7 @@ export async function searchEntireWeb(rawQuery, env = {}, ctx = null) {
     const ageS = (Date.now() - edgeHit.storedAt) / 1000;
     if (ageS > STALE_AFTER_S && edgeHit.payload.results.length > 0 && !inflight.has(query)) {
       // Stale-while-revalidate: answer now, refresh in the background.
-      const refresh = startFresh(query, env, ctx);
+      const refresh = startFresh(query, env, ctx, page);
       if (ctx?.waitUntil) ctx.waitUntil(refresh);
       return { ...edgeHit.payload, cached: true, cacheTier: "edge", stale: true };
     }
@@ -259,5 +414,5 @@ export async function searchEntireWeb(rawQuery, env = {}, ctx = null) {
     const shared = await inflight.get(query);
     return { ...shared, cached: false, coalesced: true };
   }
-  return startFresh(query, env, ctx);
+  return startFresh(query, env, ctx, page);
 }
