@@ -8398,7 +8398,7 @@ td,th{overflow-wrap:anywhere}
   .rc-s mark{background:rgba(255,213,79,.55);color:inherit;border-radius:2px;padding:0 1px}`;
   document.head.appendChild(css);
   const box=document.createElement("div");box.id="rsReader";box.setAttribute("role","dialog");box.setAttribute("aria-label","Reader");
-  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
+  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="site">Site</button><button type="button" data-rsr="reader">Reader</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
   let stack=[],current="";
@@ -8418,6 +8418,7 @@ td,th{overflow-wrap:anywhere}
     siteEl.textContent=(()=>{try{return new URL(url).hostname.replace(/^www\./,"")}catch(e){return url}})();
     openSite(url);
   }
+  const decEnt=x=>{const t=document.createElement("textarea");t.innerHTML=String(x||"");return t.value};
   async function openReaderText(url){
     setMode("reader");clearTimeout(siteTimer);
     inner.innerHTML=`<p>Loading…</p>`;body.scrollTop=0;
@@ -8427,18 +8428,18 @@ td,th{overflow-wrap:anywhere}
       if(current!==url)return;
       if(!r.ok||d.error||!(d.blocks||[]).length)throw new Error(d.error||"empty");
       siteEl.textContent=d.site||siteEl.textContent;
-      inner.innerHTML=(d.note?`<p style="background:rgba(255,193,7,.18);padding:10px 12px;border-radius:10px">${esc(d.note)}</p>`:"")+`<h1>${esc(d.title||"")}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
-        +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" decoding="async" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(b.text)}</h2>`:b.t==="li"?`<li>${esc(b.text)}</li>`:`<p>${esc(b.text)}</p>`).join("")
+      inner.innerHTML=(d.note?`<p style="background:rgba(255,193,7,.18);padding:10px 12px;border-radius:10px">${esc(decEnt(d.note))}</p>`:"")+`<h1>${esc(decEnt(d.title||""))}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
+        +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" decoding="async" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(decEnt(b.text))}</h2>`:b.t==="li"?`<li>${esc(decEnt(b.text))}</li>`:`<p>${esc(decEnt(b.text))}</p>`).join("")
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una.</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p>`;
+      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una (site eken block karala wage).</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
     }
   }
   window.addEventListener("message",e=>{
     const d=e.data;if(!d||d.rsSite===undefined)return;
     if(d.rsSite==="loaded")clearTimeout(siteTimer);
-    if(d.rsSite==="error"&&current)inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una.</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p>`;
+    if(d.rsSite==="error"&&current&&mode==="site")openReaderText(current);
   });
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
   box.addEventListener("click",e=>{
