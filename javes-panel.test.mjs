@@ -26,4 +26,8 @@ ok(bot.includes("robotsla wada karanawa"),"robots reply wada");
 ok(bot.includes(".gh-panel:not(#menuPanel):not(.open-panel)"),"clean panels hidden");
 ok(bot.includes("showSidePanel(panel)"),"panel open helper");
 ok(bot.includes("Normal mode ekata auto maru wela"),"gemini fallback normal");
+ok(bot.includes("applyStarkMode")&&bot.includes('BOT_NAME = IS_STARK ? "STARK"'),"stark branding wired");
+ok(bot.includes("starkGeminiChip"),"stark gemini chip main screen");
+ok(bot.includes("E wada **JAVES ta witharai**"),"stark no github/accounts");
+ok(bot.includes('ai: IS_STARK ? "stark"'),"stark payload ai");
 console.log(`javes-panel ${n}/${n} pass`);
