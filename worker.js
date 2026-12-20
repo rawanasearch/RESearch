@@ -1725,13 +1725,33 @@ export function queueHostCap(hostOrUrl) {
   const h = hostKey(hostOrUrl);
   return isTeacherHost(h) ? 150 : isLkHost(h) ? 100 : 40;
 }
-const QUEUE_CAP_EXEMPT = new Set(["submit", "search", "seed", "teacher", "recrawl"]);
-export function pruneQueueItems(queue) {
+const QUEUE_CAP_EXEMPT = new Set(["submit", "seed", "teacher", "recrawl"]);
+/* Search demand is real demand only for the sites RESearch exists for:
+   every search enqueues its top results, so a blanket search exemption
+   let one foreign host (en.wikipedia.org, 100 queued vs its 40 cap)
+   refill the frontier forever through searches alone. LK/teacher
+   search results stay exempt; foreign ones obey the host cap (an
+   already-queued URL still gets its priority upgrade). */
+export function queueCapExempt(src, url) {
+  if (QUEUE_CAP_EXEMPT.has(src)) return true;
+  if (src !== "search") return false;
+  const h = hostKey(url);
+  return isLkHost(h) || isTeacherHost(h);
+}
+/* Frontier expiry (Google crawl demand: perceived inventory): a URL
+   that sat queued 30+ days at low priority is inventory junk, not
+   demand — it inflates the queue and, via host caps, blocks fresher
+   URLs from the same site. Explicit/high-priority demand never expires. */
+export const QUEUE_STALE_MS = 30 * 86400000;
+export function pruneQueueItems(queue, now = Date.now()) {
   const pri = (it) => it.pri ?? crawlPriority(it.url, it.depth || 0, it.src || "link");
   const drop = [], seenPath = new Map();
   let keep = [];
   for (const it of queue || []) {
     if (!crawlableUrl(it.url)) { drop.push(it.url); continue; } // queued before the rule
+    if (it.at > 0 && now - it.at > QUEUE_STALE_MS && pri(it) < 70 && !queueCapExempt(it.src, it.url)) {
+      drop.push(it.url); continue; // stale low-priority frontier entry
+    }
     let key = it.url;
     try { const u = new URL(it.url); key = hostKey(u.hostname) + u.pathname + u.search; } catch {}
     const prev = seenPath.get(key);
@@ -1746,7 +1766,7 @@ export function pruneQueueItems(queue) {
   keep = [...seenPath.values()];
   const byHost = new Map();
   for (const it of keep) {
-    if (QUEUE_CAP_EXEMPT.has(it.src)) continue;
+    if (queueCapExempt(it.src, it.url)) continue;
     const h = hostKey(it.url);
     if (!byHost.has(h)) byHost.set(h, []);
     byHost.get(h).push(it);
@@ -2170,7 +2190,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   if (!items.length) return 0;
   // Per-host queue cap: do not refill a host already at its budget
   // (already-queued URLs still pass for the priority-upgrade path).
-  if (!QUEUE_CAP_EXEMPT.has(src)) {
+  if (!QUEUE_CAP_EXEMPT.has(src)) { // search included: foreign hosts capped per item below
     const hosts = [...new Set(items.map((it) => hostKey(it.url)))];
     let queuedUrls = [];
     if (env.DB) {
@@ -2185,7 +2205,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
     const have = new Set(queuedUrls), counts = new Map();
     for (const u of queuedUrls) counts.set(hostKey(u), (counts.get(hostKey(u)) || 0) + 1);
     const room = items.filter((it) => {
-      if (have.has(it.url)) return true;
+      if (have.has(it.url) || queueCapExempt(src, it.url)) return true;
       const h = hostKey(it.url), n = counts.get(h) || 0;
       if (n >= queueHostCap(h)) return false;
       counts.set(h, n + 1); return true;
@@ -2608,6 +2628,9 @@ export async function crawlStats(env) {
         queueTopHosts = [...merged.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
           .map(([host, queued]) => ({ host, queued }));
       } catch {}
+      var queueStale = (await env.DB.prepare(
+        "SELECT COUNT(*) AS n, MIN(at) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
+        .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
       stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
         .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
       pages = p?.n || 0; queueSize = q?.n || 0;
@@ -2629,7 +2652,10 @@ export async function crawlStats(env) {
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
     queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [], queuePruned: stats.queuePruned || 0,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "cron-8min-4500-day"],
+    queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
+    queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
+      ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
