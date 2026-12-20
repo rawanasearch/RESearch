@@ -185,6 +185,7 @@ export const TEACHER_ENTITIES = [
   { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry", name: "Amila Dasanayake", type: "Chemistry teacher \u00b7 Sri Lanka" },
   { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics", name: "Roshan Wickramaarachchi", type: "Physics teacher \u00b7 Sri Lanka" },
   { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science", name: "Hirosh Mendis", type: "Science teacher \u00b7 Sri Lanka" },
+  { dom: "ap.lk", person: ["anuradha", "perera"], subject: "physics", name: "Anuradha Perera", type: "Physics teacher \u00b7 Sri Lanka" },
 ];
 /* Google knowledge panels trigger on the entity NAME (person, organisation,
    university, brand), not only its domain. These verified Sri Lankan
@@ -399,7 +400,7 @@ phone phones price prices buy shop shopping daraz ikman keells singer abans lapt
 youtube facebook instagram tiktok whatsapp chatgpt gemini google research video videos image images
 official website login contact online download pdf free guide tutorial recipe recipes food
 kiribath sambol hoppers kottu rice curry chicken fish vegetable vegetables fruit fruits
-amila dasanayake roshan wickramaarachchi echem rwphysics
+amila dasanayake roshan wickramaarachchi echem rwphysics anuradha perera
 what when where which who whom whose why how meaning definition define example examples
 best top under over near cheap quality review reviews offer offers sale discount
 government department examinations commission grants cut off marks zscore
@@ -1006,7 +1007,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
     const key = u.toString().replace(/\/$/, "");
     if (seen.has(key)) continue;
     if (host === dom || host.endsWith("." + dom)) {
-      if (u.pathname === "/" || (JUNK_PATH.test(u.pathname + u.search) && !(keepIntent && /(login|register)/i.test(u.pathname)))) continue;
+      if (u.pathname === "/" || (JUNK_PATH.test(u.pathname + u.search) && !(keepIntent && /(login|register|sign[-_]?in|sign[-_]?up)/i.test(u.pathname)))) continue;
       seen.add(key);
       pages.push({ url: u.toString(), text });
     } else if (/(^|\.)(youtube\.com|youtu\.be|facebook\.com|tiktok\.com|instagram\.com|x\.com|twitter\.com)$/.test(host)) {
@@ -1015,7 +1016,7 @@ export function extractSiteLinks(html, dom, keepIntent = false) {
       social.push({ url: u.toString(), host, text });
     }
   }
-  const pref = (x) => keepIntent && /(login|register)/i.test(x.url) ? -1 : /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
+  const pref = (x) => keepIntent && /(login|register|sign[-_]?in|sign[-_]?up)/i.test(x.url) ? -1 : /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
   pages.sort((a, b) => pref(a) - pref(b));
   return { pages, social };
 }
@@ -1991,7 +1992,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
@@ -2009,7 +2010,7 @@ export function rankResults(items, query, brandTerms = []) {
           // Verified LK teacher site is the navigational answer for a
           // subject-teacher query, same tier as official (live: physics
           // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
-          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk)$/.test(hh)
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk)$/.test(hh)
               && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).

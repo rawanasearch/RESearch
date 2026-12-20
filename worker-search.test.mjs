@@ -1300,3 +1300,14 @@ t("ranking6b saudi/lotterypost/durham junk sinks, LK youtube kept",()=>{
   assert.equal(lot[lot.length-1].url,"https://lotterypost.com/");
 });
 console.log("ranking6b "+n+" passed");
+console.log("ranking6b "+n+" passed");
+// Anuradha Perera physics login: ap.lk entity, sign-in intent page first
+const { entityOfQuery: eoqAp } = await import("./searchEntireWeb.js");
+t("anuradha perera physics login entity",()=>{
+  assert.equal(eoqAp("anuradha perera physics login")?.dom,"ap.lk");
+  assert.equal(entityIntent("anuradha perera physics login")?.key,"login");
+  assert.ok(isIntentPage({title:"Sign in",url:"https://ap.lk/sign-in"},"anuradha perera physics login"));
+  const links=esl2('<a href="https://ap.lk/sign-in">Sign in</a><a href="https://ap.lk/classes">Classes</a>',"ap.lk",true);
+  assert.equal(links.pages[0].url,"https://ap.lk/sign-in");
+});
+console.log(n+" passed total");
