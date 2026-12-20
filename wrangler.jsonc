@@ -12,15 +12,27 @@
     "SEARCH_RATE_PER_MIN": "60",
     "SHORTS_MAX_MB": "50",
     "SHORTS_AUTO_APPROVE": "1",
-    "CRAWL_PAGES_PER_RUN": "6",
-    "CRAWL_TERMS_PER_PAGE": "20",
+    "CRAWL_PAGES_PER_RUN": "25",
+    "CRAWL_CONCURRENCY": "8",
+    "CRAWL_TERMS_PER_PAGE": "30",
     "ALLOWED_ORIGINS": "https://rawanasearch.github.io,https://amindamadusara93.github.io",
     "GOOGLE_CLIENT_ID": "930980341937-5ec79oagqaq7a4anf1b7ujgotvu6h6aa.apps.googleusercontent.com"
   },
 
-  // RESearchBot crawl runs (every 6 hours). Deploying with wrangler applies this;
-  // via the dashboard/API the trigger must be set on the Worker (Settings -> Triggers).
-  "triggers": { "crons": ["0 */6 * * *"] },
+  // RESearchBot crawl runs (every 30 min; KV-only mode self-throttles to ~2h
+  // to protect the KV write budget, D1 mode uses every run = ~1,200 pages/day).
+  // Deploying with wrangler applies this; via the dashboard/API the trigger
+  // must be set on the Worker (Settings -> Triggers).
+  "triggers": { "crons": ["*/30 * * * *"] },
+
+  // D1 index (RESearchBot scale-up). NOT created yet: create it, then uncomment
+  // with the real database_id and redeploy. Until then the crawler uses the
+  // KV shard fallback (~240 pages/day). Steps:
+  //   wrangler d1 create research-index
+  //   wrangler d1 execute research-index --remote --file=d1-schema.sql
+  // "d1_databases": [
+  //   { "binding": "DB", "database_name": "research-index", "database_id": "<id from create>" }
+  // ],
 
   // Key-value storage
   "kv_namespaces": [
