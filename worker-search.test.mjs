@@ -586,3 +586,25 @@ t("overview LK gate + lang dedupe + complete sentences",()=>{
   assert.equal((out.match(/sugar and oxygen/g)||[]).length,1,out);
 });
 console.log("ai-overview5 "+n+" passed");
+
+// Overall robot: -site:/inurl:/after:/before: (Google Refine searches)
+t("operators date inurl exclude-site",()=>{
+  const items=[
+    {title:"Sri Lanka Cricket Wikipedia",url:"https://en.wikipedia.org/wiki/Sri_Lanka_cricket",snippet:"team",date:"2026-12-20T00:00:00Z"},
+    {title:"Sri Lanka Cricket official",url:"https://srilankacricket.lk/",snippet:"team",date:""},
+    {title:"Cricket score today",url:"https://news.lk/cricket/score-live",snippet:"score",date:"2026-12-19"},
+    {title:"Old cricket story",url:"https://news.lk/2019/05/01/cricket",snippet:"cricket",date:""},
+    {title:"Cricket 2020 report",url:"https://news.lk/cricket-report",snippet:"cricket",date:"Jun 3, 2020"}];
+  assert.ok(!applyOperators(items,"sri lanka cricket -site:wikipedia.org").some(x=>x.url.includes("wikipedia")));
+  assert.equal(parseOperators("sri lanka cricket -site:wikipedia.org").site,null);
+  assert.deepEqual(parseOperators("sri lanka cricket -site:wikipedia.org").excludeSites,["wikipedia.org"]);
+  assert.deepEqual(applyOperators(items,"cricket inurl:score").map(x=>x.url),["https://news.lk/cricket/score-live"]);
+  assert.deepEqual(applyOperators(items,"cricket after:2026-12-01").map(x=>x.url),
+    ["https://en.wikipedia.org/wiki/Sri_Lanka_cricket","https://news.lk/cricket/score-live"]);
+  assert.deepEqual(applyOperators(items,"cricket before:2020-01-01").map(x=>x.url),["https://news.lk/2019/05/01/cricket"]);
+  assert.deepEqual(applyOperators(items,"cricket after:2020 before:2021").map(x=>x.url),["https://news.lk/cricket-report"]);
+  assert.equal(parseOperators("cricket after:2026/12/01").rest,"cricket");
+  assert.ok(qvOps("cricket inurl:score").every(x=>!x.includes("inurl:")));
+  assert.ok(qvOps("sri lanka cricket -site:wikipedia.org").length>=3);
+});
+console.log("operators2 "+n+" passed");
