@@ -1126,7 +1126,7 @@ t("lk9 subject teacher directory, teacher site first",()=>{
   assert.ok(curatedIntentResults("physics teacher sri lanka")[0].url.includes("rwphysics.com"));
   assert.equal(lkTeacherResults("physics past papers sri lanka").length,0);
   assert.equal(lkTeacherResults("physics teacher india").length,0);
-  assert.equal(lkTeacherResults("biology teacher sri lanka").length,0); // no verified site yet
+  assert.ok(lkTeacherResults("biology teacher sri lanka")[0].url.includes("panthi.lk"));
   assert.equal(lkTeacherResults("rwphysics.com").length,0);
 });
 console.log("lk-run9 "+n+" passed");
@@ -1311,3 +1311,22 @@ t("anuradha perera physics login entity",()=>{
   assert.equal(links.pages[0].url,"https://ap.lk/sign-in");
 });
 console.log(n+" passed total");
+
+// lk12: biology/english teacher directory (was n=0 / Wikipedia only live)
+t("lk12 biology+english teacher lk sites first, si/ta, guards",()=>{
+  assert.ok(lkTeacherResults("biology teacher sri lanka")[0].url.includes("panthi.lk"));
+  assert.ok(lkTeacherResults("a/l biology classes sri lanka").some(x=>x.url.includes("esiphala.lk")));
+  assert.ok(lkTeacherResults("english teacher sri lanka")[0].url.includes("mackenzieenglish.lk"));
+  assert.ok(lkTeacherResults("english classes sri lanka").some(x=>x.url.includes("rainbowenglish.lk")));
+  assert.ok(lkTeacherResults("ජීව විද්‍යා ගුරුවරයා").length>=1);
+  assert.ok(lkTeacherResults("உயிரியல் ஆசிரியர்").length>=1);
+  assert.ok(lkTeacherResults("ඉංග්‍රීසි ගුරුවරයා").length>=1);
+  assert.equal(lkTeacherResults("biology teacher india").length,0);
+  assert.equal(lkTeacherResults("english past papers sri lanka").length,0);
+  const r=rankResults([
+    {title:"The English Teacher",url:"https://en.wikipedia.org/wiki/The_English_Teacher",snippet:"english teacher",source:"wikipedia"},
+    {title:"Online English & Literature Classes | Mackenzie English",url:"https://mackenzieenglish.lk/",snippet:"English classes Sri Lanka",source:"curated-lk"},
+  ],"english teacher sri lanka");
+  assert.ok(r[0].url.includes("mackenzieenglish.lk"), r.map(x=>x.url).join("|"));
+});
+console.log("lk12 "+n+" passed");
