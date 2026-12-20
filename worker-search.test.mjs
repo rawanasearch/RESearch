@@ -188,3 +188,12 @@ t("entity query keeps official pages together",()=>{
   assert.equal(diversifyHosts(items,"rwphysics.com").length,6);
 });
 console.log("diversity "+n+" passed");
+
+// ranking: wikipedia pool cap (site diversity at the source)
+const _fs = await import("node:fs");
+t("wikipedia fetch capped per language", () => {
+  const src = _fs.readFileSync(new URL("./searchEntireWeb.js", import.meta.url), "utf8");
+  assert.ok(src.includes("srlimit=4"));
+  assert.ok(src.includes("topHosts.size <= 3")); // dominated first page triggers expansion retry
+});
+console.log("wiki-cap " + n + " passed");

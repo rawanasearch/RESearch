@@ -473,12 +473,14 @@ export async function fetchDomainHome(query) {
   const site = await fetchDomainSite(query, 1).catch(() => null);
   return site ? site.home : null;
 }
-/* Wikipedia search (en + si) as an extra keyless source. */
+/* Wikipedia search (en + si) as an extra keyless source. Capped at 4 per
+   language: Google site-diversity means one encyclopedia must not flood
+   the pool (live bug: "sri lanka cricket" was 9 Wikipedia pages). */
 export async function fetchWikipedia(query) {
   const out = [];
   await Promise.all(["en", "si"].map(async (lg) => {
     try {
-      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=10&format=json`;
+      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`;
       const res = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
       if (!res.ok) return;
       const d = await res.json();
@@ -1052,7 +1054,11 @@ async function runUpstream(query, env, page = 1) {
     items = sx.items;
   }
   let results = dedupeAndRank(items, query, brandTerms);
-  if (results.length < 5 && page === 1) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  // Retry expansion not only when results are few, but also when one host
+  // dominates the first page (<=3 distinct hosts in top 10, non-entity):
+  // diversity cannot invent alternatives the pool never fetched.
+  const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
+  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
@@ -1079,7 +1085,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v3/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v4/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1102,7 +1108,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v9:lk:${query}`;
+  return `web_search:v10:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
