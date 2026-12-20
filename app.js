@@ -1,6 +1,5 @@
 /* ============ CONFIG ============ */
 const AI_WORKER_URL = ((window.RS_CONFIG||{}).workerUrl)||"PASTE_WORKER_URL_HERE"; // POST {query,targetLang} -> {answer} (Cloudflare Worker with Gemini/Claude)
-const GOOGLE_CX_ID = ((window.RS_CONFIG||{}).googleCxId)||"74cfd5fe20a2245ec";                       // Optional: Google Programmable Search ID (max 50 sites)
 const GOOGLE_SHEET_ID = "";                   // Google Sheet ID (from its URL). Share it: "Anyone with the link → Viewer". Tabs: Market, Gov, News, Notice
 const YOUTUBE_API_KEY = "";                   // Optional: Google Cloud YouTube Data API v3 key for in-page YouTube results
 const GA_MEASUREMENT_ID = "";                 // Optional: Google Analytics 4 ID (e.g. G-XXXXXXXXXX)
@@ -853,11 +852,10 @@ addEventListener("popstate",e=>{if(e.state&&typeof e.state.navIdx==="number")nav
 
 /* ===== Setup status pill: shows which services are connected ===== */
 (()=>{const el=document.getElementById("svc");if(!el)return;
-  const g=typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim().length>0;
   const w=typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim().length>0&&!AI_WORKER_URL.includes("PASTE_");
-  el.textContent=`Google ${g?"✅":"⚪"} · Web/AI ${w?"✅":"⚪"}`;
-  el.title=(g&&w)?"Google + Web/AI connected":"Setup guide: SETUP.md (edit the CONFIG section in index.html)";
-  el.onclick=()=>alert(`Google Search: ${g?"connected":"not set (add GOOGLE_CX_ID)"}\nWeb + AI Worker: ${w?"connected":"not set (add AI_WORKER_URL)"}\n\nSee SETUP.md for steps.`);
+  el.textContent=`Web/AI ${w?"✅":"⚪"}`;
+  el.title=w?"Web/AI connected":"Setup guide: SETUP.md (edit the CONFIG section in index.html)";
+  el.onclick=()=>alert(`Web + AI Worker: ${w?"connected":"not set (add AI_WORKER_URL)"}\n\nSee SETUP.md for steps.`);
 })();
 /* ===== Local features: recent searches, bookmarks, history, new tab, install banner ===== */
 const RS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if(typeof scheduleSync==="function")scheduleSync(k)}};
@@ -960,7 +958,7 @@ function openSettings(){
            <p class="mu">RESearch හි සියලු local දත්ත (settings, theme, bookmarks, history, blocklist) මකයි. Undo කළ නොහැක. Export කර ඇති බැකප් එක තියාගන්න.</p>
            <button class="btn" id="resetAll">Reset everything</button></div>`)}
        ${pane("setup",`
-         <div class="set-sec"><div class="set-row"><span>Google Search</span><span>${(typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim())?"✅ Connected":"⚪ Not set"}</span></div>
+         <div class="set-sec">
          <div class="set-row"><span>Web &amp; AI Worker</span><span>${(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?"✅ Connected":"⚪ Not set"}</span></div></div>`)}
      </div>
    </div>`,
@@ -1213,7 +1211,6 @@ function diagInfo(){
     time:new Date().toISOString(),
     online:navigator.onLine,
     worker:workerOn()?"connected ("+host+")":"not set",
-    googleSearch:(typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim())?"configured":"not set",
     serviceWorker:("serviceWorker" in navigator)?"supported":"not supported",
     localDataKeys:rsKeys.length,
     localDataKB:(bytes/1024).toFixed(1)
@@ -1244,14 +1241,11 @@ function lazyStart(el,fn){
   io.observe(el);
 }
 /* ---- Results: time filter, pagination, count line, thumbs feedback ---- */
-let FRESH="";let WEB_RS=[];let WEB_PAGE=1;
+let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
 function renderWebPage(box){
-  const per=Math.max(1,PF().cnt||10), total=WEB_RS.length, pages=Math.max(1,Math.ceil(total/per));
-  WEB_PAGE=Math.min(Math.max(1,WEB_PAGE),pages);
-  const slice=WEB_RS.slice((WEB_PAGE-1)*per,WEB_PAGE*per);
-  const pager=pages>1?`<nav class="pager" aria-label="Pages">${Array.from({length:pages},(_,i)=>`<button class="pg${i+1===WEB_PAGE?" on":""}" data-pg="${i+1}" type="button">${i+1}</button>`).join("")}${WEB_PAGE<pages?`<button class="pg" data-pg="${WEB_PAGE+1}" type="button">Next ›</button>`:""}</nav>`:"";
-  box.innerHTML=`<div class="stats">${esc(tx("about"))} ${total} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`
-    +slice.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null)).join("")+pager;
+  const total=WEB_RS.length;
+  box.innerHTML=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`
+    +WEB_RS.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null)).join("");
 }
 document.addEventListener("click",e=>{
   const paa=e.target.closest(".paa-q");if(paa){e.preventDefault();const v=paa.dataset.sq;const q1=document.getElementById("q");if(q1)q1.value=v;doSearch(v);return;}
@@ -1959,7 +1953,7 @@ async function webRes(w,q){
 
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,12);
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,36);
       if(rs.length)imgBox.innerHTML=`<div class="img-h">Images</div><div class="img-row">${rs.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div>`;
     }).catch(()=>{});
   }
@@ -1968,24 +1962,12 @@ async function webRes(w,q){
   const webBox=document.createElement("div");webBox.className="web-results";w.appendChild(webBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,50);
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;webBox.dataset.k=String(k);renderWebPage(webBox);}
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
+      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;webBox.dataset.k=String(k);renderWebPage(webBox);}
 applySafety();
     }).catch(()=>{});
   }
   w.onclick=e=>{const a=e.target.closest("a[data-q]");if(a){e.preventDefault();$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
-  if(GOOGLE_CX_ID){
-    // Each search gets its own results div, rendered explicitly with Google's CSE API (dynamic divs are not auto-rendered after cse.js loads).
-    window.__csen=(window.__csen||0)+1;
-    const gname="lsr"+window.__csen;
-    w.insertAdjacentHTML("beforeend",`<div class="gcse-searchresults-only" data-gname="${gname}"></div>`);
-    const div=w.querySelector(`[data-gname="${gname}"]`);
-    const go=()=>{try{const e=window.google&&window.google.search&&window.google.search.cse&&window.google.search.cse.element;if(!e||!div)return;e.render({div:div,tag:"searchresults-only",gname:gname});setTimeout(()=>{try{const el=e.getElement(gname);if(el)el.execute(q);}catch(x){}},50);}catch(x){}};
-    if(window.google&&window.google.search&&window.google.search.cse)go();
-    else if(window.__csePending)window.__csePending.push(go);
-    else{window.__csePending=[go];const sc=document.createElement("script");sc.src="https://cse.google.com/cse.js?cx="+GOOGLE_CX_ID;sc.async=true;sc.onload=()=>{setTimeout(()=>{const list=window.__csePending||[];window.__csePending=null;list.forEach(f=>f());},300);};document.head.appendChild(sc);}
-  }
-  if(GOOGLE_CX_ID)setTimeout(()=>{if(k===Q&&!w.querySelector(".gsc-control-cse, .gsc-result")){const n=document.createElement("div");n.className="card mu";n.textContent="Google results දැනට load වුණේ නැහැ. cx ID සහ 'Search the entire web' settings පරීක්ෂා කරන්න.";w.appendChild(n)}},5000);
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
   const rs=await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(q):q;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}}));
   if(k!==Q)return;
@@ -7487,13 +7469,18 @@ td,th{overflow-wrap:anywhere}
         const rs=(d&&d.results)||[];
         const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>a.href.replace(/\/$/,"")));
         const fresh=rs.filter(x=>x.url&&!have.has(x.url.replace(/\/$/,"")));
-        if(fresh.length){page++;btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join(""));highlight();}
+        if(fresh.length){page++;WEB_RS=WEB_RS.concat(fresh);btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join(""));highlight();
+          const st=wb.querySelector(".stats");if(st)st.textContent=`${tx("about")} ${WEB_RS.length}${d.hasMore?"+":""} ${tx("results")}`;}
+        WEB_HAS_MORE=!!d.hasMore&&fresh.length>0;
         btn.textContent=fresh.length?"තවත් results / Load more":"තවත් results නැහැ";
-        if(!fresh.length||d.hasMore===false)btn.disabled=true;
+        if(!fresh.length||d.hasMore===false){btn.disabled=true;io.disconnect();}
       }catch(e){btn.textContent="ආයෙත් උත්සාහ කරන්න / Retry";}
       loading=false;
     };
     wb.appendChild(btn);highlight();
+    /* Infinite scroll: auto-load next batch when the button nears the viewport. */
+    const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&!btn.disabled)btn.click();},{rootMargin:"600px 0px"});
+    io.observe(btn);
   });
   mo.observe(document.body,{childList:true,subtree:true});
   /* Bold the searched words inside snippets, Google-style */

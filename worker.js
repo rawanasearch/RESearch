@@ -64,16 +64,6 @@ async function wikiSearch(q, lang) {
 }
 
 
-/* Google Programmable Search JSON API (needs GOOGLE_API_KEY + GOOGLE_CX secrets) */
-async function googleCse(q, env) {
-  if (!env.GOOGLE_API_KEY || !env.GOOGLE_CX) return [];
-  try {
-    const r = await fetchT(`https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(env.GOOGLE_API_KEY)}&cx=${encodeURIComponent(env.GOOGLE_CX)}&q=${encodeURIComponent(q)}&num=10&gl=${encodeURIComponent(env.SEARCH_COUNTRY || "lk")}`, { headers: { "User-Agent": UA } });
-    if (!r.ok) return [];
-    const d = await r.json();
-    return (d.items || []).map((i) => ({ title: i.title || "", url: i.link || "", snippet: i.snippet || "", source: i.displayLink || "" })).filter((x) => x.url);
-  } catch (e) { return []; }
-}
 
 /* Self-hosted SearXNG (needs SEARXNG_URL secret, JSON format enabled) */
 async function searxng(q, env) {
@@ -246,10 +236,10 @@ async function safeBrowsing(urls, env) {
 /* Runs all free web sources in parallel, merges and removes duplicate URLs */
 async function freeWeb(q, env) {
   // SearXNG is queried once by searchEntireWeb(); it is not repeated here.
-  const settled = await Promise.allSettled([googleCse(q, env), Promise.resolve([]), wikiSearch(q, "en"), wikiSearch(q, "si"), ddgWeb(q)]);
-  const [gcse, sx, wEn, wSi, ddg] = settled.map((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
+  const settled = await Promise.allSettled([wikiSearch(q, "en"), wikiSearch(q, "si"), ddgWeb(q)]);
+  const [wEn, wSi, ddg] = settled.map((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
   const seen = new Set(), out = [];
-  for (const x of [...gcse, ...sx, ...wEn, ...ddg, ...wSi]) {
+  for (const x of [...wEn, ...ddg, ...wSi]) {
     const key = (x.url || "").replace(/\/$/, "");
     if (!key || seen.has(key)) continue;
     seen.add(key); out.push(x);
@@ -327,7 +317,7 @@ async function apiSearch(request, env, url, ctx) {
   }
 
   // 4) One web search per request: Brave, then SearXNG inside searchEntireWeb.
-  //    Free sources (Google CSE, Wikipedia, DuckDuckGo) only when that returns nothing.
+  //    Free sources (Wikipedia, DuckDuckGo) only when that returns nothing.
   const web = await searchEntireWeb(q, env, ctx);
   let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source }));
   if (!results.length) results = await freeWeb(q, env);

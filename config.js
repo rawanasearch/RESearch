@@ -3,7 +3,6 @@
    Never put API secrets (Brave, Google API key, Gemini, Safe Browsing) here: use Cloudflare Secrets. ===== */
 window.RS_CONFIG = {
   workerUrl:       "https://research.amindamadusara93.workers.dev", // https://xxxx.workers.dev
-  googleCxId:      "74cfd5fe20a2245ec",                            // Programmable Search cx
   wishlistCsvUrl: "",   // Google Sheet → File → Share → Publish to web → CSV link (leave empty to show setup help)
   googleClientId:  "930980341937-5ec79oagqaq7a4anf1b7ujgotvu6h6aa.apps.googleusercontent.com",    // Gmail login (Web application)
   supabaseUrl:     "https://YOUR-PROJECT-REF.supabase.co",         // optional: sync
