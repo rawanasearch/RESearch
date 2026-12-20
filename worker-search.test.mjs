@@ -373,6 +373,30 @@ t("kb gate: domain query gets no hotel junk, real topic still hits",()=>{
   assert.ok(kbSearch("hotels in trincomalee").length>0);
 });
 console.log("ai-overview3 "+n+" passed");
+// AI Overview topic gate (res-v177): intent words are not topic terms
+t("overview topic gate drops intent-only + foreign duplicates",()=>{
+  const r=overviewSources([
+    {title:"How to Make Your Own Beer",url:"https://popularmechanics.com/beer",snippet:"Learn how to make beer at home with simple steps and basic equipment today."},
+    {title:"Kiribath",url:"https://en.wikipedia.org/wiki/Kiribath",snippet:"Kiribath is a traditional Sri Lankan dish made from rice and coconut milk."},
+  ],6,"how to make kiribath");
+  assert.equal(r.length,1); assert.ok(r[0].url.includes("Kiribath"));
+  const d=overviewSources([
+    {title:"Dengue fever - Mayo Clinic",url:"https://mayoclinic.org/diseases-conditions/dengue-fever/syc-1",snippet:"Dengue fever is an illness from mosquito bites in tropical areas of the world."},
+    {title:"Dengue - Mayo Clinic",url:"https://mayoclinic.org/es/diseases-conditions/dengue-fever/syc-1",snippet:"El dengue es una enfermedad transmitida por picaduras de mosquitos que ocurre en areas tropicales."},
+    {title:"Dengue - Otro",url:"https://example.es/dengue",snippet:"El dengue es una enfermedad transmitida por picaduras de mosquitos en areas tropicales y subtropicales."},
+  ],6,"dengue symptoms");
+  assert.equal(d.length,1); assert.ok(!d[0].url.includes("/es/"));
+});
+t("extractive drops truncated + date-prefixed bullets",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.lk/x",snippet:"2 days ago \u00b7 Photosynthesis transforms light energy into chemical"},
+    {title:"B",url:"https://b.lk/y",snippet:"Photosynthesis turns sunlight, water and carbon dioxide into sugar and oxygen."},
+  ],6,"what is photosynthesis");
+  const out=extractiveOverview(src);
+  assert.ok(!out.includes("days ago")&&!out.includes("into chemical ["), out);
+  assert.ok(out.includes("sugar and oxygen"), out);
+});
+console.log("ai-overview4 "+n+" passed");
 
 // media2: Google News publisher diversity + thumbs, Images junk/dims, Videos gate
 const { rankNews, isJunkImageUrl, imageDims } = await import("./searchEntireWeb.js");
