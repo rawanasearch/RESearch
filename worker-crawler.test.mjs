@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404 } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -465,5 +465,47 @@ await t("soft 404: error page + redirect-home excluded, real article kept", asyn
   assert.ok(soft.links.some((l) => l.url.endsWith("/physics")), "error-page links still followed");
   const redir = await crawlOne(env, { url: "https://s.lk/deleted", depth: 1 }, { deferIndex: true });
   assert.equal(redir.skipped, "soft-404", "deleted URL redirecting home");
+});
+
+await t("host budget: www+apex one site, thin archives + thin pages skipped", async () => {
+  assert.equal(hostKey("https://www.Example.lk/a"), "example.lk");
+  assert.equal(hostKey("www.x.lk"), "x.lk"); assert.equal(hostKey("x.lk"), "x.lk");
+  // Batch cap 3/host counts www and apex together (was 3+3=6 of 25 slots).
+  const q = ["https://www.a.lk/1","https://a.lk/2","https://www.a.lk/3","https://a.lk/4",
+    "https://www.a.lk/5","https://b.lk/1","https://c.lk/1"].map((url) => ({ url }));
+  const batch = selectBatch(q, 5).map((b) => b.url);
+  assert.equal(batch.filter((u) => hostKey(u) === "a.lk").length, 3, "www+apex share cap: " + batch);
+  assert.ok(batch.includes("https://b.lk/1") && batch.includes("https://c.lk/1"));
+  // A pause recorded for www also pauses the apex twin (and vice versa).
+  const paused = selectBatch([{ url: "https://a.lk/x" }, { url: "https://ok.lk/x" }], 2, new Set(["www.a.lk"]));
+  assert.deepEqual(paused.map((b) => b.url), ["https://ok.lk/x"]);
+  // Thin archive shells are not queued; real dated articles are.
+  assert.equal(crawlableUrl("https://x.lk/tag/physics/"), null);
+  assert.equal(crawlableUrl("https://x.lk/author/admin/"), null);
+  assert.equal(crawlableUrl("https://x.lk/2026/12/"), null);
+  assert.equal(crawlableUrl("https://x.lk/2026/12/20/"), null);
+  assert.ok(crawlableUrl("https://x.lk/2026/12/20/cricket-win"), "dated article kept");
+  assert.equal(crawlableUrl("https://x.lk/news/page/3/"), null, "deep pagination");
+  assert.ok(crawlableUrl("https://x.lk/news/page/2/"), "page 2 kept for discovery");
+  assert.equal(crawlableUrl("https://x.lk/?paged=4"), null);
+  assert.ok(crawlableUrl("https://x.lk/classes?page=2&lang=si"), "content pagination kept");
+  assert.ok(crawlableUrl("https://x.lk/category/classes/"), "category listing kept (teacher classes)");
+  // Thin page: no index slot + stale copy removed, links still followed.
+  assert.equal(isThinPage({ url: "https://x.lk/stub", text: "coming soon" }), true);
+  assert.equal(isThinPage({ url: "https://x.lk/", text: "hi" }), false, "homepage exempt");
+  assert.equal(isThinPage({ url: "https://x.lk/stub", text: "hi", structured: true }), false);
+  assert.equal(isThinPage({ url: "https://x.lk/a", text: "word ".repeat(40) }), false);
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    return new Response(`<html><head><title>Stub</title></head><body><article><h1>Stub</h1>
+      <p>Coming soon.</p><a href="/physics">Physics classes</a></article></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const thin = await crawlOne(env, { url: "https://x.lk/stub", depth: 1 }, { deferIndex: true });
+  assert.equal(thin.skipped, "thin"); assert.equal(thin.remove, true); assert.ok(!thin.doc);
+  assert.ok(thin.links.some((l) => l.url.endsWith("/physics")), "thin-page links still followed");
 });
 console.log(n + " passed");
