@@ -8869,7 +8869,7 @@ function ttHotelSearchCard(){
     </div>
     <button type="button" class="btn pri" data-ht-go style="margin-top:8px">🔎 මිල බලන්න</button>
     <div id="ht-result" role="status" style="margin-top:8px"></div>
-  </div>`;
+  </div>`+ttFreshStripHtml();
 }
 function ttHotelGo(){
   const v=id=>((document.getElementById(id)||{}).value||"").trim();
@@ -8880,7 +8880,7 @@ function ttHotelGo(){
   if(co&&co<=ci){out.innerHTML='<p class="mu" style="font-size:13px">Check-out දිනය, check-in දිනයට පස්සේ වෙන්න ඕන.</p>';return;}
   const checkout=co||ttIsoAdd(ci,1);
   const nights=Math.max(1,Math.round((new Date(checkout)-new Date(ci))/86400000));
-  try{localStorage.setItem("rs_hotel_search",JSON.stringify({dest,checkin:ci,checkout,adults:+adults,rooms:+rooms,children:+children,sort,freeCancel:fc}));}catch(e){}
+  try{localStorage.setItem("rs_hotel_search",JSON.stringify({dest,checkin:ci,checkout,adults:+adults,rooms:+rooms,children:+children,sort,freeCancel:fc}));}catch(e){}ttStamp("hotel");
   document.querySelectorAll("[data-ht-price]").forEach(a=>{const[nm,ar]=a.dataset.htPrice.split("|");a.href=ttHotelCardUrl(nm,ar);});
   const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
   out.innerHTML=`<b>${esc(dest)}</b> <span class="mu" style="font-size:12px">${esc(ci)} → ${esc(checkout)} · රාත්‍රී ${nights} · වැඩිහිටියන් ${esc(adults)} · කාමර ${esc(rooms)}${+children?` · ළමයින් ${esc(children)}`:""}</span>`
@@ -8897,7 +8897,7 @@ function ttWxLabel(code){
 }
 function ttTransportTab(){
   let st={};try{st=JSON.parse(localStorage.getItem("rs_transport")||"{}");}catch(e){}
-  const from=st.from||"Colombo",to=st.to||"Kandy",date=st.date&&st.date>=ttIsoPlus(0)?st.date:ttIsoPlus(7),ret=st.ret||"",pax=st.pax||1;
+  const from=st.from||"Colombo",to=st.to||"Kandy",date=st.date&&st.date>=ttIsoPlus(0)?st.date:ttIsoPlus(7),ret=st.ret&&st.ret>=date?st.ret:"",pax=st.pax||1;
   const opts=TT_PLACES.map(p=>`<option value="${esc(p[0])}">`).join("");
   const chips=TT_ROUTES.map(r=>`<button type="button" class="pill pill-btn" data-tr-route="${esc(r[0])}|${esc(r[1])}|${r[2]}" style="margin:2px;font-size:12px">${r[2]==="flights"?"✈️":r[2]==="train"?"🚆":"🚌"} ${esc(r[0])} → ${esc(r[1])}</button>`).join("");
   return `<p class="mu" style="font-size:13px">ගුවන් ගමන්, දුම්රිය, බස්, හෝටල් මිල සහ දින 7 කාලගුණය එකම තැනින්. මිල සහ වේලා partner/official site එකෙන් confirm කරන්න.</p>
@@ -8924,7 +8924,7 @@ function ttTransportTab(){
       <button type="button" class="btn" data-tr="maps">🧭 Map දිශා</button>
     </div>
     <div id="tr-out" role="status" style="margin-top:10px"></div>
-  </div>`;
+  </div>`+ttFreshStripHtml();
 }
 function ttTransportGo(mode){
   const v=id=>((document.getElementById(id)||{}).value||"").trim();
@@ -8932,9 +8932,9 @@ function ttTransportGo(mode){
   const out=document.getElementById("tr-out");if(!out)return;
   if(!from||!to){out.innerHTML='<p class="mu" style="font-size:13px">කොහෙන්ද සහ කොහෙටද කියලා දෙකම ලියන්න.</p>';return;}
   if(ret&&ret<date){out.innerHTML='<p class="mu" style="font-size:13px">එන දිනය, යන දිනයට පස්සේ දිනයක් වෙන්න ඕන.</p>';return;}
-  try{localStorage.setItem("rs_transport",JSON.stringify({from,to,date,ret,pax}));}catch(e){}
+  try{localStorage.setItem("rs_transport",JSON.stringify({from,to,date,ret,pax}));}catch(e){}ttStamp(mode);window.__ttLastMode=mode;
   const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
-  const head=`<b>${esc(from)} → ${esc(to)}</b> <span class="mu" style="font-size:12px">${esc(date)}${ret?" → "+esc(ret):""} · මගීන් ${esc(pax)}</span>`;
+  const head=`<b>${esc(from)} → ${esc(to)}</b> <span class="mu" style="font-size:12px">${esc(date)}${ret?" → "+esc(ret):""} · මගීන් ${esc(pax)}</span>`+ttCheckedNote();
   if(mode==="flights"){
     out.innerHTML=head+card(ttFlightUrl(from,to,date,ret,pax,cabin),"✈️ Google Flights — මිල බලන්න","සියලු airlines, LKR මිල, දිනය අනුව")
       +card("https://www.srilankan.com","🇱🇰 SriLankan Airlines","Official site එකෙන් book කරන්න");
@@ -8957,17 +8957,7 @@ function ttTransportGo(mode){
   }else if(mode==="weather"){
     const c=ttPlaceCoord(to);
     if(!c){out.innerHTML=head+'<p class="mu" style="font-size:13px">මේ ස්ථානයට කාලගුණය නැහැ. ලැයිස්තුවේ නගරයක් තෝරන්න (උදා: Kandy, Ella, Dubai).</p>';return;}
-    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
-    gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000)
-      .then(d=>{
-        const dy=d&&d.daily;if(!dy||!dy.time){out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ.</p>';return;}
-        const rows=dy.time.map((t,i)=>{
-          const day=new Date(t+"T00:00:00").toLocaleDateString("si-LK",{weekday:"short",day:"numeric",month:"short"});
-          const rain=dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?` · 🌧️ ${dy.precipitation_probability_max[i]}%`:"";
-          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px"><span>${esc(day)}</span><span>${ttWxLabel(dy.weather_code[i])}</span><b>${Math.round(dy.temperature_2m_min[i])}°–${Math.round(dy.temperature_2m_max[i])}°C${rain}</b></div>`;
-        }).join("");
-        out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">Open-Meteo දත්ත. ගමනට කලින් නැවත බලන්න.</div></div>`;
-      }).catch(()=>{out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';});
+    ttWeather7(c,out,head,false);
   }
 }
 document.addEventListener("click",e=>{
@@ -8982,7 +8972,117 @@ document.addEventListener("click",e=>{
   if(e.target.closest("[data-ht-go]")){ttHotelGo();return;}
   const b=e.target.closest("[data-tr]");if(b)ttTransportGo(b.dataset.tr);
 });
-if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel};/*RS_HOTEL_SEARCH*/
+
+/*RS_TRAVEL_FRESH_START Travel data freshness: weather + exchange rates cached on device,
+   shown with an updated-at label, auto-refreshed at least hourly while Travel is open.
+   Flight/hotel/train/bus prices live on the partner/official site: links are rebuilt
+   fresh on every tap and stamped, so a stale price is never presented as current. */
+const TT_FRESH_MS=3600000; /* 1 hour */
+function ttAgeMin(at,now){return at?Math.max(0,Math.floor(((now||Date.now())-at)/60000)):null;}
+function ttIsStale(at,now,ms){return !at||((now||Date.now())-at)>(ms||TT_FRESH_MS);}
+function ttAgeLabel(at,now){
+  const m=ttAgeMin(at,now);if(m==null)return "තවම load කරලා නැහැ";
+  if(m<1)return "දැන්ම update වුණා";
+  if(m<60)return "විනාඩි "+m+"කට කලින් update වුණා";
+  const h=Math.floor(m/60);return "⚠️ පැය "+h+"කට කලින් update වුණේ — පරණයි, refresh කරන්න";
+}
+function ttClock(at){return at?new Date(at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";}
+function ttFreshGet(){try{return JSON.parse(localStorage.getItem("rs_travel_fresh")||"{}");}catch(e){return {};}}
+function ttStamp(k){try{const f=ttFreshGet();f[k]=Date.now();if(k!=="fx"&&k!=="weather")f.last=Date.now();localStorage.setItem("rs_travel_fresh",JSON.stringify(f));}catch(e){}ttUpdateFresh();}
+function ttCheckedNote(){const f=ttFreshGet();return f.last?` <span class="mu" style="font-size:11px">🕐 ${esc(ttClock(f.last))} ට check කළා · මිල partner site එකේ live, පැයකට වරක් නැවත බලන්න</span>`:"";}
+function ttFxCache(){try{return JSON.parse(localStorage.getItem("rs_travel_fx")||"null");}catch(e){return null;}}
+function ttFxRows(rates){
+  if(!rates||!rates.LKR)return "";
+  return ["USD","EUR","GBP","AED","SGD","INR"].filter(c=>rates[c]).map(c=>
+    `<span style="display:inline-block;margin:2px 8px 2px 0;font-size:13px"><b>${c}</b> Rs ${(rates.LKR/rates[c]).toFixed(2)}</span>`).join("");
+}
+function ttFreshStripHtml(){
+  const fx=ttFxCache(),f=ttFreshGet();
+  if((!fx||ttIsStale(fx.at))&&typeof setTimeout!=="undefined")setTimeout(()=>ttAutoFresh(),0);
+  const fxBody=fx&&fx.rates?ttFxRows(fx.rates):'<span class="mu" style="font-size:13px">මුදල් අනුපාත load වෙමින්…</span>';
+  return `<div class="card" data-tt-fresh style="margin-top:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <b>💱 මුදල් අනුපාත (LKR)</b>
+      <button type="button" class="btn" data-tt-refresh style="font-size:12px">↻ අලුත් කරන්න</button>
+    </div>
+    <div style="margin-top:4px">${fxBody}</div>
+    <div class="mu" style="font-size:11px;margin-top:4px">🕐 Exchange: ${esc(ttAgeLabel(fx&&fx.at))}${fx&&fx.at?" ("+esc(ttClock(fx.at))+")":""} · source open.er-api.com · පැයකට වරක් auto-refresh වෙනවා</div>
+    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))} · 🔎 අන්තිම මිල check එක: ${esc(ttAgeLabel(f.last))}</div>
+    <div class="mu" style="font-size:11px">✈️🏨🚆🚌 මිල සහ වේලා partner/official site එකේ live — link එක ඔබන හැම වතාවෙම අලුතින් හැදෙනවා. 🗺️ Map/ස්ථාන Google Maps live, 📷 photo ඔබපුවම load වෙනවා.</div>
+  </div>`;
+}
+function ttUpdateFresh(){
+  if(typeof document==="undefined")return;
+  document.querySelectorAll("[data-tt-fresh]").forEach(el=>{el.outerHTML=ttFreshStripHtml();});
+}
+let ttFxLoading=false,ttFxTriedAt=0;
+async function ttLoadFx(force){
+  const fx=ttFxCache();
+  if(!force&&fx&&!ttIsStale(fx.at)){ttUpdateFresh();return fx;}
+  if(ttFxLoading)return fx;
+  if(!force&&Date.now()-ttFxTriedAt<300000)return fx; /* failed recently: retry in 5 min, not in a loop */
+  ttFxLoading=true;
+  try{
+    const d=await gj("https://open.er-api.com/v6/latest/USD",9000);
+    if(d&&d.rates&&d.rates.LKR){
+      const rec={at:Date.now(),rates:d.rates};
+      try{localStorage.setItem("rs_travel_fx",JSON.stringify(rec));}catch(e){}
+      if(typeof RATES!=="undefined")RATES=d.rates;
+      ttStamp("fx");return rec;
+    }
+  }catch(e){ttFxTriedAt=Date.now();}
+  finally{ttFxLoading=false;ttUpdateFresh();}
+  return fx;
+}
+function ttWxCache(){try{return JSON.parse(localStorage.getItem("rs_travel_wx")||"null");}catch(e){return null;}}
+function ttRenderWx(c,dy,at,out,head){
+  const rows=dy.time.map((t,i)=>{
+    const day=new Date(t+"T00:00:00").toLocaleDateString("si-LK",{weekday:"short",day:"numeric",month:"short"});
+    const rain=dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?` · 🌧️ ${dy.precipitation_probability_max[i]}%`:"";
+    return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px"><span>${esc(day)}</span><span>${ttWxLabel(dy.weather_code[i])}</span><b>${Math.round(dy.temperature_2m_min[i])}°–${Math.round(dy.temperature_2m_max[i])}°C${rain}</b></div>`;
+  }).join("");
+  out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">🕐 ${esc(ttAgeLabel(at))} (${esc(ttClock(at))}) · Open-Meteo දත්ත · පැයකට වරක් auto-refresh වෙනවා</div></div>`;
+}
+async function ttWeather7(c,out,head,force){
+  const cache=ttWxCache();
+  if(!force&&cache&&cache.place===c.name&&cache.daily&&!ttIsStale(cache.at)){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
+  out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
+  try{
+    const d=await gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000);
+    const dy=d&&d.daily;if(!dy||!dy.time)throw new Error("no daily");
+    const rec={place:c.name,at:Date.now(),daily:dy};
+    try{localStorage.setItem("rs_travel_wx",JSON.stringify(rec));}catch(e){}
+    ttStamp("weather");ttRenderWx(c,dy,rec.at,out,head);
+  }catch(e){
+    if(cache&&cache.place===c.name&&cache.daily){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
+    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';
+  }
+}
+function ttAutoFresh(){
+  if(typeof document==="undefined"||document.hidden)return;
+  if(!document.querySelector("[data-tt-fresh]"))return;
+  const fx=ttFxCache();if(!fx||ttIsStale(fx.at))ttLoadFx(false);
+  const wx=ttWxCache();
+  if(window.__ttLastMode==="weather"&&wx&&ttIsStale(wx.at)){
+    const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
+    if(c&&out)ttWeather7(c,out,"",true);
+  }
+}
+if(typeof document!=="undefined"){
+  document.addEventListener("click",e=>{
+    if(!e.target.closest||!e.target.closest("[data-tt-refresh]"))return;
+    ttLoadFx(true);
+    const wx=ttWxCache();
+    if(window.__ttLastMode==="weather"&&wx){
+      const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
+      if(c&&out)ttWeather7(c,out,"",true);
+    }
+  });
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)ttAutoFresh();});
+  setInterval(ttAutoFresh,15000); /* checks every 15s; only fetches when data is over an hour old */
+}
+/*RS_TRAVEL_FRESH_END*/
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
 
 </script>
