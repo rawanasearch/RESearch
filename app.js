@@ -2462,7 +2462,7 @@ function ttCard(p){
   return `<div class="card" data-type="${esc(p.type)}" data-day="${p.day||0}" data-visited="${p.visited?1:0}"><div class="mu" style="font-size:12px">${esc(TT_TYPES[p.type]||p.type)}${p.visited?" · ✓ ගියා":""}${p.day?` · Day ${p.day}`:""}</div><b>${esc(p.name)}</b>${p.note?`<p class="mu" style="font-size:13px;white-space:pre-wrap">${esc(p.note)}</p>`:""}${photos}<div style="font-size:13px;margin-top:4px">${links}${links?" · ":""}${embed}${embed?" · ":""}<button type="button" class="lnk" data-plc-visit="${esc(p.id)}">${p.visited?"✓ ගියා":"○ ගියේ නැහැ"}</button> · <button type="button" class="lnk" data-plc-edit="${esc(p.id)}">✏️ Edit</button> · <button type="button" class="lnk" data-plc-del="${esc(p.id)}">🗑 Delete</button></div></div>`;
 }
 function ttTabBar(){
-  const tabs=[["hotels","🏨 හෝටල්"],["restaurants","🍽️ අවන්හල්"],["abroad","🌍 විදේශ"],["mine","📌 මගේ ස්ථාන"],["plan","🗓️ සැලැස්ම"],["lk","🇱🇰 ශ්‍රී ලංකා"]];
+  const tabs=[["hotels","🏨 හෝටල්"],["transport","✈️ ගමන්"],["restaurants","🍽️ අවන්හල්"],["abroad","🌍 විදේශ"],["mine","📌 මගේ ස්ථාන"],["plan","🗓️ සැලැස්ම"],["lk","🇱🇰 ශ්‍රී ලංකා"]];
   return `<div class="row" role="tablist" style="flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k,l])=>`<button type="button" class="pill pill-btn${TT_TAB===k?" on":""}" data-tt="${k}" aria-pressed="${TT_TAB===k}">${l}</button>`).join("")}</div>`;
 }
 function ttRender(){
@@ -2479,6 +2479,8 @@ function ttRender(){
       </div>
       <h4 style="margin:14px 0 6px;font-size:15px">ඔයා සුරැකූ ${isH?"hotels":"restaurants"}</h4>
       ${ttLkSection(type)}${mine.length?mine.map(ttCard).join(""):`<p class="mu" style="font-size:13px">තවම නැහැ. "My places" වලින් එක් කරන්න.</p>`}`;
+  }else if(TT_TAB==="transport"){
+    body=ttTransportTab();
   }else if(TT_TAB==="lk"){
     body=ttLankaTab();
   }else if(TT_TAB==="plan"){
@@ -3085,6 +3087,7 @@ const TT_LANG_HEAD=[
 ];
 const TT_LANG_TABS=[
   ["🏨 හෝටල්","🏨 Hotels","🏨 ஹோட்டல்கள்"],
+  ["✈️ ගමන්","✈️ Transport","✈️ போக்குவரத்து"],
   ["🍽️ අවන්හල්","🍽️ Restaurants","🍽️ உணவகங்கள்"],
   ["🌍 විදේශ","🌍 Abroad","🌍 வெளிநாடு"],
   ["📌 මගේ ස්ථාන","📌 My places","📌 என் இடங்கள்"],
@@ -8121,3 +8124,114 @@ td,th{overflow-wrap:anywhere}
   });
   mo.observe(document.body,{childList:true,subtree:true});
 })();
+
+/* ===== Travel transport: flights, trains, buses, hotel prices, 7-day weather (Google Travel style, key-free) ===== */
+/*RS_TRANSPORT_START*/
+const TT_PLACES=[["Colombo",6.9271,79.8612],["Negombo",7.2008,79.8737],["Kandy",7.2906,80.6337],["Galle",6.0329,80.2168],["Ella",6.8667,81.0466],["Mirissa",5.9483,80.4716],["Hikkaduwa",6.1395,80.1063],["Sigiriya",7.957,80.7603],["Dambulla",7.8742,80.6511],["Nuwara Eliya",6.9497,80.7891],["Jaffna",9.6615,80.0255],["Trincomalee",8.5874,81.2152],["Anuradhapura",8.3114,80.4037],["Polonnaruwa",7.9403,81.0188],["Batticaloa",7.731,81.6747],["Matara",5.9549,80.555],["Arugam Bay",6.8404,81.8368],["Hambantota",6.1241,81.1185],["Dubai",25.2048,55.2708],["Singapore",1.3521,103.8198],["Bangkok",13.7563,100.5018],["Kuala Lumpur",3.139,101.6869],["Chennai",13.0827,80.2707],["Malé",4.1755,73.5093],["London",51.5074,-0.1278],["Tokyo",35.6762,139.6503]];
+const TT_ROUTES=[["Colombo","Kandy","train"],["Colombo","Galle","train"],["Colombo","Ella","bus"],["Colombo","Jaffna","train"],["Colombo","Dubai","flights"],["Colombo","Singapore","flights"],["Kandy","Ella","bus"],["Colombo","Mirissa","bus"]];
+function ttIsoPlus(n){const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function ttPlaceCoord(name){const q=String(name||"").trim().toLowerCase();if(!q)return null;const p=TT_PLACES.find(x=>x[0].toLowerCase()===q)||TT_PLACES.find(x=>q.includes(x[0].toLowerCase()));return p?{name:p[0],lat:p[1],lng:p[2]}:null;}
+function ttFlightUrl(from,to,date,ret,pax,cabin){
+  let q=`Flights from ${from} to ${to} on ${date}`;
+  q+=ret?` returning ${ret}`:" one way";
+  if(cabin==="business")q+=" business class";
+  if(+pax>1)q+=` ${+pax} passengers`;
+  return "https://www.google.com/travel/flights?q="+encodeURIComponent(q)+"&gl=LK&curr=LKR";
+}
+function ttHotelUrl(to,date,ret,pax){
+  const out=ret&&ret>date?ret:(()=>{const d=new Date(date+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString().slice(0,10);})();
+  return "https://www.booking.com/searchresults.html?ss="+encodeURIComponent(to)+"&checkin="+date+"&checkout="+out+"&group_adults="+(+pax||1)+"&no_rooms=1&selected_currency=LKR";
+}
+function ttMapsUrl(from,to,mode){return "https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(from)+"&destination="+encodeURIComponent(to)+"&travelmode="+mode;}
+function ttWxLabel(code){
+  if(code===0)return "☀️ පැහැදිලි";if(code<=2)return "🌤️ අර්ධ වලාකුළු";if(code===3)return "☁️ වලාකුළු";
+  if(code===45||code===48)return "🌫️ මීදුම";if(code>=51&&code<=57)return "🌦️ පොද වැස්ස";
+  if(code>=61&&code<=67)return "🌧️ වැස්ස";if(code>=80&&code<=82)return "🌦️ වැසි වාර";
+  if(code>=95)return "⛈️ අකුණු වැස්ස";return "🌡️";
+}
+function ttTransportTab(){
+  let st={};try{st=JSON.parse(localStorage.getItem("rs_transport")||"{}");}catch(e){}
+  const from=st.from||"Colombo",to=st.to||"Kandy",date=st.date&&st.date>=ttIsoPlus(0)?st.date:ttIsoPlus(7),ret=st.ret||"",pax=st.pax||1;
+  const opts=TT_PLACES.map(p=>`<option value="${esc(p[0])}">`).join("");
+  const chips=TT_ROUTES.map(r=>`<button type="button" class="pill pill-btn" data-tr-route="${esc(r[0])}|${esc(r[1])}|${r[2]}" style="margin:2px;font-size:12px">${r[2]==="flights"?"✈️":r[2]==="train"?"🚆":"🚌"} ${esc(r[0])} → ${esc(r[1])}</button>`).join("");
+  return `<p class="mu" style="font-size:13px">ගුවන් ගමන්, දුම්රිය, බස්, හෝටල් මිල සහ දින 7 කාලගුණය එකම තැනින්. මිල සහ වේලා partner/official site එකෙන් confirm කරන්න.</p>
+  <div class="card">
+    <div class="row" style="flex-wrap:wrap;gap:6px">
+      <input id="tr-from" class="fi" list="tr-places" value="${esc(from)}" placeholder="කොහෙන්ද? (Colombo)" aria-label="From" style="flex:1;min-width:130px">
+      <button type="button" class="btn" data-tr-swap aria-label="Swap from and to">⇄</button>
+      <input id="tr-to" class="fi" list="tr-places" value="${esc(to)}" placeholder="කොහෙටද? (Kandy)" aria-label="To" style="flex:1;min-width:130px">
+      <datalist id="tr-places">${opts}</datalist>
+    </div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+      <label class="mu" style="font-size:12px">යන දිනය<input id="tr-date" type="date" class="fi" value="${date}" min="${ttIsoPlus(0)}" style="display:block"></label>
+      <label class="mu" style="font-size:12px">එන දිනය (අවශ්‍ය නම්)<input id="tr-return" type="date" class="fi" value="${esc(ret)}" min="${ttIsoPlus(0)}" style="display:block"></label>
+      <label class="mu" style="font-size:12px">මගීන්<select id="tr-pax" class="ctl" style="display:block">${[1,2,3,4,5,6].map(n=>`<option value="${n}"${+pax===n?" selected":""}>${n}</option>`).join("")}</select></label>
+      <label class="mu" style="font-size:12px">Class<select id="tr-cabin" class="ctl" style="display:block"><option value="economy">Economy</option><option value="business">Business</option></select></label>
+    </div>
+    <div style="margin-top:8px">${chips}</div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+      <button type="button" class="btn pri" data-tr="flights">✈️ Flights මිල</button>
+      <button type="button" class="btn pri" data-tr="train">🚆 දුම්රිය</button>
+      <button type="button" class="btn pri" data-tr="bus">🚌 බස්</button>
+      <button type="button" class="btn" data-tr="hotels">🏨 Hotel මිල</button>
+      <button type="button" class="btn" data-tr="weather">🌤️ දින 7 කාලගුණය</button>
+      <button type="button" class="btn" data-tr="maps">🧭 Map දිශා</button>
+    </div>
+    <div id="tr-out" role="status" style="margin-top:10px"></div>
+  </div>`;
+}
+function ttTransportGo(mode){
+  const v=id=>((document.getElementById(id)||{}).value||"").trim();
+  const from=v("tr-from"),to=v("tr-to"),date=v("tr-date")||ttIsoPlus(7),ret=v("tr-return"),pax=v("tr-pax")||1,cabin=v("tr-cabin");
+  const out=document.getElementById("tr-out");if(!out)return;
+  if(!from||!to){out.innerHTML='<p class="mu" style="font-size:13px">කොහෙන්ද සහ කොහෙටද කියලා දෙකම ලියන්න.</p>';return;}
+  if(ret&&ret<date){out.innerHTML='<p class="mu" style="font-size:13px">එන දිනය, යන දිනයට පස්සේ දිනයක් වෙන්න ඕන.</p>';return;}
+  try{localStorage.setItem("rs_transport",JSON.stringify({from,to,date,ret,pax}));}catch(e){}
+  const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
+  const head=`<b>${esc(from)} → ${esc(to)}</b> <span class="mu" style="font-size:12px">${esc(date)}${ret?" → "+esc(ret):""} · මගීන් ${esc(pax)}</span>`;
+  if(mode==="flights"){
+    out.innerHTML=head+card(ttFlightUrl(from,to,date,ret,pax,cabin),"✈️ Google Flights — මිල බලන්න","සියලු airlines, LKR මිල, දිනය අනුව")
+      +card("https://www.srilankan.com","🇱🇰 SriLankan Airlines","Official site එකෙන් book කරන්න");
+  }else if(mode==="train"){
+    out.innerHTML=head+card("https://seatreservation.railway.gov.lk","🚆 දුම්රිය ආසන වෙන් කරන්න (official)","Seat reservation — දින 30කට කලින් සිට, ගමනට පැය 2කට කලින් දක්වා")
+      +card("https://www.railway.gov.lk","🚉 Sri Lanka Railways","කාලසටහන සහ නිවේදන")
+      +card(ttMapsUrl(from,to,"transit"),"🗺️ Google Maps — දුම්රිය/බස් දිශා","වේලා සහ මාර්ගය")
+      +'<p class="mu" style="font-size:12px">දුම්රිය සේවා වෙනස් වෙන්න පුළුවන්. ගමනට කලින් official site එකෙන් confirm කරන්න.</p>';
+  }else if(mode==="bus"){
+    out.innerHTML=head+card(ttMapsUrl(from,to,"transit"),"🚌 Google Maps — බස් දිශා","බස් නැවතුම්, වේලා සහ මාර්ගය")
+      +card("https://www.sltb.gov.lk","🚌 SLTB (ශ්‍රී ලංකා ගමනාගමන මණ්ඩලය)","Official බස් තොරතුරු")
+      +`<button type="button" class="btn" style="display:block;width:100%;text-align:left;margin:6px 0" data-tr-search="${esc(from+" to "+to+" bus timetable Sri Lanka")}">🔎 RESearch එකේ බස් කාලසටහන සොයන්න</button>`;
+  }else if(mode==="hotels"){
+    out.innerHTML=head+card(ttHotelUrl(to,date,ret,pax),"🏨 Booking.com — "+esc(to)+" hotel මිල","දිනය සහ මගීන් ගණන අනුව LKR මිල")
+      +card("https://www.google.com/travel/hotels?q="+encodeURIComponent("hotels in "+to)+"&gl=LK&curr=LKR","🏨 Google Hotels — මිල compare කරන්න","සියලු booking sites එකම තැනින්");
+  }else if(mode==="maps"){
+    out.innerHTML=head+card(ttMapsUrl(from,to,"driving"),"🚗 වාහනයෙන් දිශා","Google Maps driving route")
+      +card(ttMapsUrl(from,to,"transit"),"🚌🚆 බස්/දුම්රිය දිශා","Google Maps transit route")
+      +card(ttMapsUrl(from,to,"walking"),"🚶 පයින් දිශා","Google Maps walking route");
+  }else if(mode==="weather"){
+    const c=ttPlaceCoord(to);
+    if(!c){out.innerHTML=head+'<p class="mu" style="font-size:13px">මේ ස්ථානයට කාලගුණය නැහැ. ලැයිස්තුවේ නගරයක් තෝරන්න (උදා: Kandy, Ella, Dubai).</p>';return;}
+    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
+    gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000)
+      .then(d=>{
+        const dy=d&&d.daily;if(!dy||!dy.time){out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ.</p>';return;}
+        const rows=dy.time.map((t,i)=>{
+          const day=new Date(t+"T00:00:00").toLocaleDateString("si-LK",{weekday:"short",day:"numeric",month:"short"});
+          const rain=dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?` · 🌧️ ${dy.precipitation_probability_max[i]}%`:"";
+          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px"><span>${esc(day)}</span><span>${ttWxLabel(dy.weather_code[i])}</span><b>${Math.round(dy.temperature_2m_min[i])}°–${Math.round(dy.temperature_2m_max[i])}°C${rain}</b></div>`;
+        }).join("");
+        out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">Open-Meteo දත්ත. ගමනට කලින් නැවත බලන්න.</div></div>`;
+      }).catch(()=>{out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';});
+  }
+}
+document.addEventListener("click",e=>{
+  const sw=e.target.closest("[data-tr-swap]");
+  if(sw){const a=document.getElementById("tr-from"),b=document.getElementById("tr-to");if(a&&b){const t=a.value;a.value=b.value;b.value=t;}return;}
+  const chip=e.target.closest("[data-tr-route]");
+  if(chip){const [f,t,m]=chip.dataset.trRoute.split("|");const a=document.getElementById("tr-from"),b=document.getElementById("tr-to");if(a)a.value=f;if(b)b.value=t;ttTransportGo(m);return;}
+  const sr=e.target.closest("[data-tr-search]");
+  if(sr){if(typeof doSearch==="function")doSearch(sr.dataset.trSearch);return;}
+  const b=e.target.closest("[data-tr]");if(b)ttTransportGo(b.dataset.tr);
+});
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttMapsUrl,ttPlaceCoord,ttWxLabel};
+/*RS_TRANSPORT_END*/
