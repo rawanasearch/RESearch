@@ -384,7 +384,6 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -636,6 +635,32 @@ export function curatedIntentResults(query, page = 1) {
     ].map(([title, url, snippet]) => ({ title, url, snippet, source: "curated-lk", date: "" }));
   }
   return [];
+}
+/* Google meaning: the topic is what remains after intent words
+   ("how to make kiribath" -> "kiribath"). Datacenter Bing returns random
+   decoy junk for rare/long-tail topics (live: every kiribath variant ->
+   Make.com/Chrome/NFL, 0 relevant of 60), so a thin pool must fan out to
+   other keyless sources around the core topic, never pad with junk. */
+export function coreTopic(query) {
+  const q = normalizeQuery(parseOperators(query).rest);
+  return q.replace(/^how (to|do i|can i)\s+/, "")
+    .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+    .replace(/\b(recipe|recipes|guide|tutorial|step by step|instructions)\b/g, " ")
+    .replace(/\s+/g, " ").trim() || q;
+}
+const LK_FOODS = /\b(kiribath|sambol|pol sambol|lunumiris|seeni sambol|hoppers|appa|pittu|string hoppers|kottu|watalappan|kavum|kokis|athirasa|mun kavum|aluwa|thala|aggala|parippu|mallum|achcharu|pol roti|godamba|isso|ambul thiyal|kukul mas|bath|rice and curry)\b/;
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  if (!LK_FOODS.test(topic) && !LK_FOODS.test(normalizeQuery(query))) return [];
+  const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Verified live 2026-12-20: both WordPress search pages return 200 with
+  // the dish present (kiribath x43 / x41). Same pattern as exam/shopping.
+  return [
+    { title: `${cap} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${encodeURIComponent(topic)}`,
+      snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method — Hungry Lankan.`, source: "curated-lk", date: "" },
+    { title: `${cap} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${encodeURIComponent(topic)}`,
+      snippet: `Authentic Sri Lankan ${topic} recipe — Island Smile.`, source: "curated-lk", date: "" },
+  ];
 }
 export async function fetchBingWebBatch(query, page = 1) {
   const variants = queryVariants(query, page);
@@ -1723,6 +1748,20 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  if (page === 1 && results.length < 5 && !(dom && !ent.panel) && !parseOperators(query).has) {
+    // Thin-pool fan-out (Google query fan-out / synonyms): core-topic
+    // YouTube + Wikipedia + verified LK recipe sites. Each source is
+    // relevance-gated in dedupeAndRank, so this adds depth, not junk.
+    const topic = coreTopic(query);
+    const [yt, wikiCore] = await Promise.all([
+      fetchYouTubeSearch(topic).catch(() => []),
+      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
+    ]);
+    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
+      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
+    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
+    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
+  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1757,7 +1796,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v10/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1780,7 +1819,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v19:lk:${query}`;
+  return `web_search:v20:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1886,6 +1925,7 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/^\s*\d+\s+(minute|min|hour|day|week|month|year)s?\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -1899,7 +1939,12 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    const key = r.url.replace(/\/$/, "");
+    // Language variants are the same source (Mayo /es/ duplicate of the
+    // English Mayo page ranked as a separate overview source live).
+    let key = r.url.replace(/\/$/, "");
+    try { const u = new URL(r.url);
+      key = host + u.pathname.replace(/^\/(es|fr|de|pt|it|nl|ja|zh|ko|ar|hi|si|ta)(\/|$)/, "/").replace(/\/$/, "");
+    } catch {}
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1909,6 +1954,10 @@ export function overviewSources(results, max = 6, query = "") {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    // Foreign-language snippet for an English query is not a usable source.
+    if (queryLang(query) === "en"
+        && (snippet.toLowerCase().match(/\b(el|la|los|las|una|unos|unas|enfermedad|transmitida|por|para|con|del|les|des|une|est|dans|der|die|das|und|ist|ein|eine)\b/g) || []).length >= 3)
+      continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -1943,8 +1992,14 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
-      .map((x) => x.replace(/\u0001/g, ".").trim());
+    // Complete sentences only: a truncated fragment ("...into chemical")
+    // is not an overview bullet. Official "NAME (domain) — Title" labels
+    // have no sentence punctuation and stay as-is.
+    const complete = (raw.match(/[^.!?]+[.!?]+/g) || [])
+      .map((x) => x.replace(/\u0001/g, ".").trim())
+      .filter((x) => x.length >= 25);
+    const sentences = complete.length ? complete
+      : (/\([a-z0-9.-]+[.\u0001][a-z]{2,}\)\s*[—-]/.test(raw) ? [raw.replace(/\u0001/g, ".")] : []);
     let text = "";
     for (const t of sentences) {
       if (t.length < 25) continue;
