@@ -3016,7 +3016,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, reconcileCitedSources, curatedFoodResults } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, reconcileCitedSources, curatedFoodResults, overviewPassage } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -3396,6 +3396,28 @@ export default {
           pool = [...pool, ...extra.flat()];
           sources = overviewSources(pool, 6, searchQ);
         }
+      }
+      // Passage grounding: snippet heads truncate before the actual
+      // warning-sign list / recipe method / process sentences. When
+      // the asked facet is missing from snippets (or coverage is
+      // thin), read the top source pages (SSRF-guarded reader) and
+      // ground on the passage that answers it, like Google does.
+      const facetMissing = /warning sign|severe|symptom/i.test(query)
+        ? !sources.some((x) => /warning signs?|severe|abdominal pain|bleeding|high fever, headache/i.test(x.snippet))
+        : /^how\b.*\b(make|cook|prepare|bake)\b/i.test(query)
+        ? !sources.some((x) => /\bcook|stir|simmer|boil/i.test(x.snippet) && !/prepared by cooking/i.test(x.snippet))
+        : false;
+      if (sources.length && (facetMissing || sources.length < 3)) {
+        await Promise.all(sources.slice(0, 2).map(async (src) => {
+          try {
+            const page = await fetchReadable(new URL(src.url),
+              "Mozilla/5.0 (compatible; RESearchReader/1.0; +https://rawanasearch.github.io/RESearch/)");
+            const text = (page.blocks || []).map((b) => b.text || "").join(" ");
+            const passage = overviewPassage(text, query);
+            if (passage && !src.snippet.includes(passage.slice(0, 60)))
+              src.snippet = `${passage} ${src.snippet}`.slice(0, 900);
+          } catch {}
+        }));
       }
       const kbHits = kbSearch(query, 3);
       const sensitive = isSensitiveQuery(query);

@@ -1099,3 +1099,26 @@ t("overview11 how-to-cook leads with method, not definition",()=>{
   assert.ok(/cook it with water|stir in thick coconut milk/.test(out.split("\n")[0]), out);
 });
 console.log("ai-overview11 "+n+" passed");
+
+// AI Overview run 11b: passage grounding + stat never a bullet.
+// Snippet heads truncate before the warning-sign list, so the worker
+// reads the source page; overviewPassage picks the answering sentences.
+const { overviewPassage } = await import("./searchEntireWeb.js");
+t("overview11b passage picks warning-sign sentences from page text",()=>{
+  const page="Dengue is spread by mosquitoes. About 1 in 4 people infected will get sick. Warning signs of severe dengue include abdominal pain, persistent vomiting, and bleeding from the nose or gums. Severe dengue is a medical emergency and needs hospital care. Read more about our cookie privacy policy here today.";
+  const out=overviewPassage(page,"dengue warning signs");
+  assert.ok(out.includes("abdominal pain"), out);
+  assert.ok(!out.includes("1 in 4")&&!/cookie/i.test(out), out);
+  const recipe=overviewPassage("Kiribath is a traditional dish. Wash the rice, add water and cook until soft, then stir in thick coconut milk and simmer. Serve hot with lunu miris.","how to make kiribath");
+  assert.ok(/stir in thick coconut milk/.test(recipe), recipe);
+});
+t("overview11b stat sentence is never a bullet",()=>{
+  const src=overviewSources([
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+    {title:"Symptoms of Dengue",url:"https://cdc.gov/dengue/signs-symptoms/index.html",snippet:"About 1 in 4 people infected with dengue will get sick. Use repellent and control mosquitoes to prevent dengue bites."},
+  ],6,"dengue");
+  const out=extractiveOverview(src,4,"dengue");
+  assert.ok(!out.includes("1 in 4"), out);
+  assert.ok(out.includes("prevent dengue bites"), out);
+});
+console.log("ai-overview11b "+n+" passed");
