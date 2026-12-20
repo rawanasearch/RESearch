@@ -7600,7 +7600,7 @@ td,th{overflow-wrap:anywhere}
           const s=Math.min(img.width,img.height);
           x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);
           const prof2=lsGet("rs_profile",{});prof2.avatar=c.toDataURL("image/jpeg",0.85);
-          lsSet("rs_profile",prof2);openOwnProfile();
+          lsSet("rs_profile",prof2);if(typeof refreshAccountUI==="function")refreshAccountUI();openOwnProfile();
         }catch(e){}
         URL.revokeObjectURL(img.src);
       };
