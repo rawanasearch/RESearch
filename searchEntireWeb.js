@@ -147,8 +147,10 @@ export function rankResults(items, query) {
     if (terms.length && terms.every((t) => title.includes(t))) score += 15;
     try {
       const h = new URL(it.url).hostname;
-      if (/\.lk$/i.test(h)) score += 8;
-      if (/\.gov(\.lk)?$|\.edu(\.lk)?$/i.test(h)) score += 6;
+      if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
+      if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
+      if (/(^|\.)(rwphysics\.com|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
+        score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
@@ -276,8 +278,10 @@ async function fetchOwnIndex(query, env) {
         `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, SUM(po.score) AS s
          FROM postings po JOIN pages p ON p.id = po.page_id
          WHERE po.term IN (${terms.map(() => "?").join(",")})
-         GROUP BY p.id ORDER BY s DESC LIMIT 10`).bind(...terms).all();
+         GROUP BY p.id ORDER BY s DESC LIMIT 30`).bind(...terms).all();
       return { items: (results || [])
+        .sort((a, b) => ((b.s || 0) + (/\.lk$/i.test(b.host || "") ? 15 : 0)) - ((a.s || 0) + (/\.lk$/i.test(a.host || "") ? 15 : 0)))
+        .slice(0, 20)
         .filter((pg) => !siteM || pg.host.endsWith(siteM[1].toLowerCase()))
         .map((pg) => ({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "",
           source: "research-index", date: pg.at ? new Date(pg.at).toISOString() : "" })) };
@@ -294,7 +298,7 @@ async function fetchOwnIndex(query, env) {
       if (shardRaw) add(JSON.parse(shardRaw)[t]);
       if (legacyRaw) add(JSON.parse(legacyRaw));
     }));
-    const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
     const items = [];
     for (const [id] of top) {
       const raw = await kv.get("page:" + id).catch(() => null);

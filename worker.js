@@ -1401,7 +1401,36 @@ const CRAWL_SEEDS = [
   "https://www.topjobs.lk/", "https://ikman.lk/", "https://www.daraz.lk/",
   "https://www.singer.lk/", "https://www.abans.com/", "https://www.softlogic.lk/",
   "https://www.keellssuper.com/", "https://www.srilankan.com/", "https://www.airport.lk/",
+  // Banks / telcos / utilities
+  "https://www.boc.lk/", "https://www.peoplesbank.lk/", "https://www.nsb.lk/",
+  "https://www.dialog.lk/", "https://www.mobitel.lk/", "https://www.slt.lk/",
+  "https://www.hutch.lk/", "https://www.airtel.lk/",
+  // More universities / education
+  "https://www.wayamba.ac.lk/", "https://www.sab.ac.lk/", "https://www.rjt.ac.lk/",
+  "https://www.esn.ac.lk/", "https://www.seu.ac.lk/", "https://www.nie.lk/",
+  "https://e-thaksalawa.moe.gov.lk/",
+  // Tourism / sport / classifieds
+  "https://www.sltda.gov.lk/", "https://www.olympic.lk/", "https://www.riyasewana.com/",
+  "https://www.patpat.lk/", "https://www.wow.lk/",
 ];
+/* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
+   so they are seeded + discovered explicitly, not only via *.lk. */
+export const LK_TEACHER_SEEDS = [
+  "https://rwphysics.com/", "https://www.mytutor.lk/", "https://edumix.lk/institutes",
+  "https://www.vertexaca.lk/",
+];
+export const LK_TEACHER_HOSTS = ["rwphysics.com", "mytutor.lk", "edumix.lk", "vertexaca.lk"];
+export const LK_TEACHER_QUERIES = [
+  "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
+  "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
+  "Sri Lanka O/L maths science tuition teacher website", "Sri Lanka English tuition classes website",
+  "Sri Lanka A/L ICT tuition teacher website", "Sri Lanka tuition institute classes website",
+];
+export function isLkHost(host) { return /\.lk$/i.test(String(host || "")); }
+export function isTeacherHost(host) {
+  const h = String(host || "").replace(/^www\./, "").toLowerCase();
+  return LK_TEACHER_HOSTS.some((t) => h === t || h.endsWith("." + t));
+}
 export function normalizeCrawlUrl(raw) {
   const u = readerUrlAllowed(raw);
   if (!u) return null;
@@ -1469,12 +1498,14 @@ async function getRobots(env, origin) {
 }
 function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 export function crawlPriority(url, depth = 0, src = "link") {
-  let p = { submit: 100, seed: 90, sitemap: 70, search: 60, read: 50, recrawl: 30, link: 40 }[src] ?? 40;
+  let p = { submit: 100, seed: 90, teacher: 88, sitemap: 70, commoncrawl: 65, search: 60, read: 50, recrawl: 30, link: 40 }[src] ?? 40;
   p -= (depth || 0) * 10;
   try {
     const h = new URL(url).hostname;
     if (/news|adaderana|hiru|derana|mirror|island|times|ft\.lk|lankadeepa|dinamina/i.test(h)) p += 10; // fresh first
-    if (/\.lk$/i.test(h)) p += 5;
+    if (isLkHost(h)) p += 15; // Sri Lankan sites first
+    if (/\.(gov|ac)\.lk$/i.test(h)) p += 8;
+    if (isTeacherHost(h)) p += 12; // guruwarunge sites
   } catch {}
   return p;
 }
@@ -1615,6 +1646,69 @@ async function discoverSitemap(env, origin, robots) {
   }
   return urls.filter((u) => !/sitemap.*\.xml($|\?)/i.test(u)).slice(0, 100);
 }
+/* Common Crawl index: discover *.lk URLs at scale (one rotating page per
+   discovery run; host-diverse, max 2 URLs/host, robots still checked at
+   crawl time). This is how "all Sri Lankan websites" get found, not by hand. */
+export function parseCommonCrawl(text, cap = 200) {
+  const perHost = new Map(), out = [];
+  for (const line of String(text || "").split("\n")) {
+    if (out.length >= cap) break;
+    let rec; try { rec = JSON.parse(line); } catch { continue; }
+    const url = crawlableUrl(rec.url || "");
+    if (!url) continue;
+    const host = new URL(url).hostname;
+    if (!isLkHost(host) || (perHost.get(host) || 0) >= 2) continue;
+    perHost.set(host, (perHost.get(host) || 0) + 1);
+    out.push(url);
+  }
+  return out;
+}
+async function discoverLkSites(env, stats) {
+  let queued = 0;
+  try { // Common Crawl *.lk, rotating page so coverage keeps widening
+    const page = stats.ccPage || 0;
+    const u = "https://index.commoncrawl.org/CC-MAIN-2025-30-index?url=*.lk&output=json"
+      + "&filter=status:200&filter=mime:text/html&page=" + page;
+    const r = await fetchT(u, { headers: { "User-Agent": BOT_UA } }, 8000);
+    if (r.ok) {
+      const urls = parseCommonCrawl((await r.text()).slice(0, 2000000));
+      if (urls.length) { queued += await enqueueUrls(env, urls, 1, "commoncrawl"); stats.ccPage = page + 1; }
+      else stats.ccPage = 0; // wrapped around: start again (new captures)
+    }
+  } catch {}
+  try { // Teacher/tutor discovery: one rotating search query per run
+    const idx = stats.teacherIdx || 0;
+    const items = await fetchBingWeb(LK_TEACHER_QUERIES[idx % LK_TEACHER_QUERIES.length], 1);
+    stats.teacherIdx = idx + 1;
+    const homes = [];
+    for (const it of items || []) {
+      try {
+        const h = new URL(it.url).hostname.replace(/^www\./, "");
+        if (/facebook|youtube|instagram|tiktok|linkedin|twitter|x\.com|google|bing/i.test(h)) continue;
+        homes.push("https://" + h + "/");
+      } catch {}
+    }
+    if (homes.length) queued += await enqueueUrls(env, homes, 0, "teacher");
+  } catch {}
+  stats.lastDiscovery = new Date().toISOString();
+  return queued;
+}
+/* Host-diverse batch: first pass 1 page/host (many different LK sites),
+   then fill up to the politeness cap of 3/host. */
+export function selectBatch(queue, perRun) {
+  const batch = [], perHost = new Map(), taken = new Set();
+  for (const cap of [1, 3]) {
+    for (const item of queue) {
+      if (batch.length >= perRun) return batch;
+      if (taken.has(item.url)) continue;
+      const host = new URL(item.url).hostname;
+      if ((perHost.get(host) || 0) >= cap) continue;
+      perHost.set(host, (perHost.get(host) || 0) + 1);
+      taken.add(item.url); batch.push(item);
+    }
+  }
+  return batch;
+}
 export async function crawlOne(env, item, opts = {}) {
   let u = new URL(item.url);
   const robots = await getRobots(env, u.origin);
@@ -1636,9 +1730,10 @@ export async function crawlOne(env, item, opts = {}) {
     if (text.length < 80) return { url: item.url, skipped: "too little text" };
     const doc = { url: u.toString(), title: data.title, description: data.description, text };
     const links = (item.depth || 0) < 3
-      ? data.links.map((l) => l.url).filter((l) => { try { return new URL(l).hostname === u.hostname; } catch { return false; } }).slice(0, 25)
+      ? data.links.map((l) => l.url).filter((l) => { try { const h = new URL(l).hostname;
+          return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } }).slice(0, 25)
       : [];
-    const sitemapUrls = (item.depth || 0) === 0 && (item.src === "seed" || item.src === "submit")
+    const sitemapUrls = (item.depth || 0) === 0 && ["seed", "submit", "teacher"].includes(item.src)
       ? await discoverSitemap(env, u.origin, robots) : [];
     if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, delay: robots.delay, depth: item.depth || 0 };
     const res = await indexPage(env, doc);
@@ -1651,13 +1746,21 @@ export async function crawlOne(env, item, opts = {}) {
 export async function crawlStats(env) {
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-  let pages = stats.pages || 0, queueSize = 0;
+  let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
   if (env.DB) {
     try {
       await ensureD1(env);
       const p = await env.DB.prepare("SELECT COUNT(*) AS n FROM pages").first();
       const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM crawl_queue").first();
+      const lp = await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE host LIKE '%.lk'").first();
+      const ld = await env.DB.prepare("SELECT COUNT(DISTINCT host) AS n FROM pages WHERE host LIKE '%.lk'").first();
+      const like = LK_TEACHER_HOSTS.map(() => "host LIKE ?").join(" OR ");
+      const args = LK_TEACHER_HOSTS.map((h) => "%" + h);
+      const tp = await env.DB.prepare(`SELECT COUNT(*) AS n FROM pages WHERE ${like}`).bind(...args).first();
+      const td = await env.DB.prepare(`SELECT COUNT(DISTINCT host) AS n FROM pages WHERE ${like}`).bind(...args).first();
       pages = p?.n || 0; queueSize = q?.n || 0;
+      lkPages = lp?.n ?? null; lkDomains = ld?.n ?? null;
+      teacherPages = tp?.n ?? null; teacherDomains = td?.n ?? null;
     } catch {}
   } else queueSize = (await loadQueue(env)).length;
   const today = new Date().toISOString().slice(0, 10);
@@ -1665,7 +1768,10 @@ export async function crawlStats(env) {
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
     pagesPerDay: env.DB ? 1200 : 240,
-    robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8) };
+    robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8),
+    lkPages, lkDomains, teacherPages, teacherDomains,
+    teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
+    lastDiscovery: stats.lastDiscovery || null };
 }
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
@@ -1678,6 +1784,7 @@ export async function runCrawl(env, opts = {}) {
   let queue = await loadQueue(env);
   if (queue.length < perRun) {
     await enqueueUrls(env, CRAWL_SEEDS, 0, "seed");
+    await enqueueUrls(env, LK_TEACHER_SEEDS, 0, "teacher");
     if (env.DB) { // recrawl the stalest indexed pages to keep the index fresh
       try {
         const { results } = await env.DB.prepare("SELECT url FROM pages ORDER BY at ASC LIMIT 20").all();
@@ -1686,14 +1793,13 @@ export async function runCrawl(env, opts = {}) {
     }
     queue = await loadQueue(env);
   }
-  const perHost = new Map(), batch = [];
-  for (const item of queue) {
-    if (batch.length >= perRun) break;
-    const host = new URL(item.url).hostname;
-    if ((perHost.get(host) || 0) >= 3) continue; // politeness: max 3 pages/host/run
-    perHost.set(host, (perHost.get(host) || 0) + 1);
-    batch.push(item);
+  // Widen LK coverage: Common Crawl *.lk + teacher discovery, at most
+  // every 12h and only while the queue is not already huge.
+  if (queue.length < 1000 && (!stats.lastDiscovery || Date.now() - Date.parse(stats.lastDiscovery) > 12 * 3600000)) {
+    await discoverLkSites(env, stats).catch(() => 0);
+    queue = await loadQueue(env);
   }
+  const batch = selectBatch(queue, perRun);
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
   const concurrency = Math.min(16, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8));
   const results = new Array(batch.length);
@@ -1756,7 +1862,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {

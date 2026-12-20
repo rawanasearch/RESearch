@@ -1,6 +1,6 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority } = await import("./worker.js");
-const { searchEntireWeb, termWeights } = await import("./searchEntireWeb.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch } = await import("./worker.js");
+const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
 function fakeKV() {
@@ -141,5 +141,34 @@ await t("parallel crawl: 8 hosts fetched concurrently", async () => {
   const t0 = Date.now(); const stats = await runCrawl(env); const ms = Date.now() - t0;
   assert.equal(stats.indexed, 8);
   assert.ok(ms < 700, `parallel run took ${ms}ms (serial would be ~960ms+)`);
+});
+
+await t("LK + teacher sites: seeds, priority, ranking boost", () => {
+  assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("rwphysics.com")), "RWphysics seeded");
+  assert.ok(isLkHost("adaderana.lk") && !isLkHost("rwphysics.com"));
+  assert.ok(isTeacherHost("www.rwphysics.com"));
+  assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
+  assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
+  const r = rankResults([
+    { title: "Physics tuition classes", url: "https://example.com/physics", snippet: "physics tuition" },
+    { title: "Physics tuition classes", url: "https://rwphysics.com/", snippet: "physics tuition" },
+  ], "physics tuition");
+  assert.equal(r[0].url, "https://rwphysics.com/");
+});
+await t("Common Crawl *.lk parse: host-diverse, non-LK dropped", () => {
+  const lines = [
+    { url: "https://a.lk/1" }, { url: "https://a.lk/2" }, { url: "https://a.lk/3" },
+    { url: "https://b.com.lk/x" }, { url: "https://example.com/y" }, { url: "https://c.lk/file.pdf" },
+  ].map((o) => JSON.stringify(o)).join("\n") + "\nnot json";
+  const urls = parseCommonCrawl(lines);
+  assert.deepEqual(urls.sort(), ["https://a.lk/1", "https://a.lk/2", "https://b.com.lk/x"]);
+});
+await t("host-diverse batch: many sites before deep pages", () => {
+  const q = [
+    ...[1, 2, 3].map((i) => ({ url: `https://big.lk/p${i}` })),
+    { url: "https://small.lk/" }, { url: "https://rwphysics.com/" },
+  ];
+  const batch = selectBatch(q, 3).map((b) => b.url);
+  assert.deepEqual(batch, ["https://big.lk/p1", "https://small.lk/", "https://rwphysics.com/"]);
 });
 console.log(n + " passed");
