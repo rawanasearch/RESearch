@@ -13,6 +13,8 @@ ok(html.includes('postMessage(context(),location.origin)'),"context post");
 ok(html.includes('type:"javes-context"'),"ctx type");
 ok(html.includes('e.data.type==="javes-close"'),"close msg");
 ok(html.includes("@media(max-width:768px){#javesPanel{width:100vw}"),"phone full");
+ok(html.includes("#javesFab{right:12px;bottom:calc(72px + env(safe-area-inset-bottom,0px))"),"fab above iphone bottom bar travel bank");
+ok(!html.includes("#javesFab{bottom:76px}"),"fab old overlap gone");
 ok(html.includes("width:var(--javes-w,400px)"),"desktop 400");
 ok(html.includes("javesDrag"),"resize");
 ok(bot.includes('e.data.type !== "javes-context"'),"bot listener");
