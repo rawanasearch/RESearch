@@ -441,6 +441,124 @@ async function verifiedUid(request, env) {
 
 
 
+
+/* ---------- BANK manual payout (athin gewana) ----------
+   Bank details + payout requests server eke (POSTS_KV) save wenawa.
+   Admin (x-admin-token) list eka balala bank app eken athin gewala Paid mark karanawa.
+   Notify: BANK_NOTIFY_EMAIL var eka (hidden, public code/UI eke na) + RESEND_API_KEY
+   thiyanawanam email yanawa; nathnam robot command ekak save wenawa BANK robots lata
+   Madusara ta danwanna. Account numbers admin + owner witharai. */
+export function cleanBankDetails(body) {
+  const name = String((body && body.name) || "").trim().slice(0, 80);
+  const bank = String((body && body.bank) || "").trim().slice(0, 60);
+  const branch = String((body && body.branch) || "").trim().slice(0, 60);
+  const account = String((body && body.account) || "").replace(/[\s-]/g, "");
+  if (name.length < 3 || !bank) return null;
+  if (!/^\d{5,20}$/.test(account)) return null;
+  return { name, bank, branch, account };
+}
+export function maskAccount(account) {
+  const a = String(account || "");
+  return a.length > 4 ? "•••" + a.slice(-4) : "•••";
+}
+async function sessionUser(request, env) {
+  const uid = await verifiedUid(request, env);
+  if (!uid) return null;
+  let username = "";
+  const tok = (request.headers.get("x-id-token") || "").trim();
+  if (tok.startsWith("rs1.") && env.POSTS_KV) {
+    const s = await env.POSTS_KV.get("auth:sess:" + (await authSha256(tok)), "json").catch(() => null);
+    if (s) username = s.username || "";
+  }
+  return { uid, username };
+}
+async function bankNotify(env, payout) {
+  // Returns "sent" | "queued". Notify address eka var ekakin witharai — code/UI eke pennanne na.
+  const to = String(env.BANK_NOTIFY_EMAIL || "").trim();
+  if (to && env.RESEND_API_KEY) {
+    try {
+      const r = await fetchT("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.RESEND_API_KEY },
+        body: JSON.stringify({
+          from: env.BANK_NOTIFY_FROM || "RESearch BANK <onboarding@resend.dev>",
+          to: [to],
+          subject: "🏦 BANK payout request: Rs. " + payout.amount.toLocaleString() + " — @" + (payout.username || payout.uid),
+          text: "RESearch BANK manual payout request\n\nUser: @" + (payout.username || "") + " (" + payout.uid + ")\nGewanna ona gana: Rs. " + payout.amount.toLocaleString() + "\nBank: " + payout.details.bank + "\nBranch: " + (payout.details.branch || "-") + "\nAccount name: " + payout.details.name + "\nAccount number: " + payout.details.account + "\nDate: " + payout.at + "\n\nBank app eken athin gewala, RESearch BANK admin panel eken Paid mark karanna.",
+        }),
+      }, 8000);
+      if (r.ok) return "sent";
+    } catch (e) {}
+  }
+  // Email service nathnam BANK robots lata command ekak: Madusara ta danwanna (account number eka command eke na).
+  try {
+    const list = await loadRobotCommands(env);
+    list.unshift({ id: newId(), robot: "bank", command: "BANK payout request ekak awa: Rs. " + payout.amount.toLocaleString() + " @" + (payout.username || payout.uid) + " — bank details admin panel eke balala Madusara ta danwanna, athin gewanna ona.", status: "pending", at: new Date().toISOString(), via: "bank-payout" });
+    await saveRobotCommands(env, list);
+  } catch (e) {}
+  return "queued";
+}
+async function handleBank(request, env, url) {
+  const kv = env.POSTS_KV;
+  if (!kv) return pj(503, { error: "BANK storage is not connected" });
+  const path = url.pathname;
+  const isAdminPath = path.startsWith("/bank/admin/");
+  if (isAdminPath) {
+    const su = await sessionUser(request, env);
+    const adminUsers = String(env.BANK_ADMIN_USERS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const ok = (await adminOk(request, env, kv)) || (su && su.username && adminUsers.includes(su.username.toLowerCase()));
+    if (!ok) return pj(401, { error: "Admin witharai" });
+    const payouts = (await kv.get("bank:payouts", "json")) || [];
+    if (path === "/bank/admin/payouts" && request.method === "GET") {
+      return pj(200, { payouts: payouts.slice(0, 100) });
+    }
+    if (path === "/bank/admin/paid" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const p = payouts.find((x) => x.id === body.id);
+      if (!p) return pj(404, { error: "Payout eka na" });
+      p.status = "Paid"; p.paidAt = new Date().toISOString();
+      await kv.put("bank:payouts", JSON.stringify(payouts.slice(0, 200)));
+      await audit(kv, "bank-payout-paid", p.id + " Rs." + p.amount + " @" + (p.username || p.uid));
+      return pj(200, { ok: true, payout: p });
+    }
+    return pj(404, { error: "Not found" });
+  }
+  const su = await sessionUser(request, env);
+  if (!su) return pj(401, { error: "Login required — BANK payout walata login wenna ona" });
+  if (path === "/bank/me" && request.method === "GET") {
+    const details = await kv.get("bank:details:" + su.uid, "json");
+    const payouts = ((await kv.get("bank:payouts", "json")) || []).filter((p) => p.uid === su.uid).slice(0, 20)
+      .map((p) => ({ id: p.id, amount: p.amount, status: p.status, at: p.at, paidAt: p.paidAt || null, bank: p.details.bank, accountMasked: maskAccount(p.details.account) }));
+    return pj(200, { username: su.username, details: details ? { name: details.name, bank: details.bank, branch: details.branch, accountMasked: maskAccount(details.account) } : null, payouts });
+  }
+  if (path === "/bank/details" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const details = cleanBankDetails(body);
+    if (!details) return pj(400, { error: "Nama, bank ekai hari account number ekai (digits 5-20) danna. Card number/CVV/PIN danna epa." });
+    await kv.put("bank:details:" + su.uid, JSON.stringify({ ...details, uid: su.uid, username: su.username, at: new Date().toISOString() }));
+    return pj(200, { ok: true, details: { name: details.name, bank: details.bank, branch: details.branch, accountMasked: maskAccount(details.account) } });
+  }
+  if (path === "/bank/details" && request.method === "DELETE") {
+    await kv.delete("bank:details:" + su.uid);
+    return pj(200, { ok: true });
+  }
+  if (path === "/bank/payout" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const amount = Math.floor(+body.amount || 0);
+    if (amount < 1000 || amount > 100000) return pj(400, { error: "Payout gana Rs. 1,000 - 100,000 athara wenna ona" });
+    const details = await kv.get("bank:details:" + su.uid, "json");
+    if (!details) return pj(400, { error: "Mulinma bank account details add karanna" });
+    const payouts = (await kv.get("bank:payouts", "json")) || [];
+    if (payouts.some((p) => p.uid === su.uid && p.status === "Pending")) return pj(409, { error: "Oyata Pending payout request ekak thiyanawa. Eka Paid unama aluth ekak danna puluwan." });
+    const payout = { id: newId(), uid: su.uid, username: su.username, amount, status: "Pending", at: new Date().toISOString(), details: { name: details.name, bank: details.bank, branch: details.branch, account: details.account } };
+    payout.notify = await bankNotify(env, payout);
+    payouts.unshift(payout);
+    await kv.put("bank:payouts", JSON.stringify(payouts.slice(0, 200)));
+    return pj(201, { ok: true, payout: { id: payout.id, amount, status: payout.status, at: payout.at } });
+  }
+  return pj(404, { error: "Not found" });
+}
+
 /* ---------- Username + password accounts ---------- */
 const AUTH_ITER = 100000;          // PBKDF2 iterations (see README: needs a paid Workers plan for CPU time)
 const AUTH_SESSION_S = 60 * 60 * 24 * 30;
@@ -3250,6 +3368,11 @@ export default {
     /* Per-user data and uploads. Every call needs a verified Google login (x-id-token). */
     if (reqUrl.pathname.startsWith("/my/")) {
       return handleMy(request, env, reqUrl);
+    }
+
+    /* BANK manual payout (login required, admin list athin gewanna) */
+    if (reqUrl.pathname.startsWith("/bank/")) {
+      return handleBank(request, env, reqUrl);
     }
 
     /* Follow creators (login required) */
