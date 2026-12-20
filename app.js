@@ -1241,14 +1241,11 @@ function lazyStart(el,fn){
   io.observe(el);
 }
 /* ---- Results: time filter, pagination, count line, thumbs feedback ---- */
-let FRESH="";let WEB_RS=[];let WEB_PAGE=1;
+let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
 function renderWebPage(box){
-  const per=Math.max(1,PF().cnt||10), total=WEB_RS.length, pages=Math.max(1,Math.ceil(total/per));
-  WEB_PAGE=Math.min(Math.max(1,WEB_PAGE),pages);
-  const slice=WEB_RS.slice((WEB_PAGE-1)*per,WEB_PAGE*per);
-  const pager=pages>1?`<nav class="pager" aria-label="Pages">${Array.from({length:pages},(_,i)=>`<button class="pg${i+1===WEB_PAGE?" on":""}" data-pg="${i+1}" type="button">${i+1}</button>`).join("")}${WEB_PAGE<pages?`<button class="pg" data-pg="${WEB_PAGE+1}" type="button">Next ›</button>`:""}</nav>`:"";
-  box.innerHTML=`<div class="stats">${esc(tx("about"))} ${total} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`
-    +slice.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null)).join("")+pager;
+  const total=WEB_RS.length;
+  box.innerHTML=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`
+    +WEB_RS.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null)).join("");
 }
 document.addEventListener("click",e=>{
   const paa=e.target.closest(".paa-q");if(paa){e.preventDefault();const v=paa.dataset.sq;const q1=document.getElementById("q");if(q1)q1.value=v;doSearch(v);return;}
@@ -1956,7 +1953,7 @@ async function webRes(w,q){
 
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,12);
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,36);
       if(rs.length)imgBox.innerHTML=`<div class="img-h">Images</div><div class="img-row">${rs.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div>`;
     }).catch(()=>{});
   }
@@ -1965,8 +1962,8 @@ async function webRes(w,q){
   const webBox=document.createElement("div");webBox.className="web-results";w.appendChild(webBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,50);
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;webBox.dataset.k=String(k);renderWebPage(webBox);}
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
+      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;webBox.dataset.k=String(k);renderWebPage(webBox);}
 applySafety();
     }).catch(()=>{});
   }
@@ -7472,13 +7469,18 @@ td,th{overflow-wrap:anywhere}
         const rs=(d&&d.results)||[];
         const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>a.href.replace(/\/$/,"")));
         const fresh=rs.filter(x=>x.url&&!have.has(x.url.replace(/\/$/,"")));
-        if(fresh.length){page++;btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join(""));highlight();}
+        if(fresh.length){page++;WEB_RS=WEB_RS.concat(fresh);btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null)).join(""));highlight();
+          const st=wb.querySelector(".stats");if(st)st.textContent=`${tx("about")} ${WEB_RS.length}${d.hasMore?"+":""} ${tx("results")}`;}
+        WEB_HAS_MORE=!!d.hasMore&&fresh.length>0;
         btn.textContent=fresh.length?"තවත් results / Load more":"තවත් results නැහැ";
-        if(!fresh.length||d.hasMore===false)btn.disabled=true;
+        if(!fresh.length||d.hasMore===false){btn.disabled=true;io.disconnect();}
       }catch(e){btn.textContent="ආයෙත් උත්සාහ කරන්න / Retry";}
       loading=false;
     };
     wb.appendChild(btn);highlight();
+    /* Infinite scroll: auto-load next batch when the button nears the viewport. */
+    const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&!btn.disabled)btn.click();},{rootMargin:"600px 0px"});
+    io.observe(btn);
   });
   mo.observe(document.body,{childList:true,subtree:true});
   /* Bold the searched words inside snippets, Google-style */

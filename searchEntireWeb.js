@@ -105,17 +105,35 @@ export async function fetchBingWeb(query, page = 1) {
   try { return { items: parseBingHtml(await fetchBing("/search", query, page)), error: null }; }
   catch (e) { return { items: [], error: `bing ${e?.message || e}` }; }
 }
+/* One RESearch "page" = 4 Bing pages fetched in parallel (~40 results), Google-style.
+   page 1 -> Bing first=1,11,21,31; page 2 -> 41,51,61,71; ... */
+export const BING_PAGES_PER_BATCH = 4;
+export async function fetchBingWebBatch(query, page = 1) {
+  const start = (page - 1) * BING_PAGES_PER_BATCH + 1;
+  const pages = await Promise.all(Array.from({ length: BING_PAGES_PER_BATCH }, (_, i) => fetchBingWeb(query, start + i)));
+  const items = pages.flatMap((p) => p.items);
+  const error = items.length ? null : (pages.find((p) => p.error)?.error || null);
+  return { items, error };
+}
 function relevantOnly(items, query) {
   const terms = normalizeQuery(query).split(" ").filter((t) => t.length > 2);
   if (!terms.length) return items;
   const rel = items.filter((x) => terms.some((t) => (x.title || "").toLowerCase().includes(t)));
   return rel.length >= 4 ? rel : [];
 }
+async function fetchBingMedia(path, parse, query) {
+  const pages = await Promise.allSettled([1, 3].map(async (p) => parse(await fetchBing(path, query, p))));
+  const seen = new Set(), out = [];
+  for (const p of pages) if (p.status === "fulfilled") for (const x of p.value) {
+    const k = x.url || x.thumb; if (!k || seen.has(k)) continue; seen.add(k); out.push(x);
+  }
+  return relevantOnly(out, query);
+}
 export async function fetchBingImages(query) {
-  try { return relevantOnly(parseBingImages(await fetchBing("/images/search", query, 1)), query); } catch { return []; }
+  try { return await fetchBingMedia("/images/search", parseBingImages, query); } catch { return []; }
 }
 export async function fetchBingVideos(query) {
-  try { return relevantOnly(parseBingVideos(await fetchBing("/videos/search", query, 1)), query); } catch { return []; }
+  try { return await fetchBingMedia("/videos/search", parseBingVideos, query); } catch { return []; }
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query) {
@@ -293,7 +311,7 @@ async function runUpstream(query, env, page = 1) {
   const errors = [];
   let transient = true;
   // Local index, Brave (if key) and Bing full-web run in parallel.
-  const [own, local, brave, bing] = await Promise.all([page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWeb(query, page)]);
+  const [own, local, brave, bing] = await Promise.all([page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWebBatch(query, page)]);
   if (brave.error) errors.push(brave.error);
   if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
@@ -332,13 +350,13 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v2:lk:${query}`;
+  return `web_search:v3:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
   const payload = {
-    query, page, hasMore: up.results.length >= 8,
+    query, page, hasMore: up.results.length >= 20,
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
