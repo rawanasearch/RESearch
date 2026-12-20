@@ -508,7 +508,7 @@ export async function fetchWikipedia(query) {
   const out = [];
   await Promise.all(["en", "si"].map(async (lg) => {
     try {
-      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=10&format=json`;
+      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`;
       const res = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
       if (!res.ok) return;
       const d = await res.json();
@@ -1153,7 +1153,8 @@ async function runUpstream(query, env, page = 1) {
     items = sx.items;
   }
   let results = dedupeAndRank(items, query, brandTerms);
-  if (results.length < 5 && page === 1) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
+  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
