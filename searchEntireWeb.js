@@ -137,9 +137,9 @@ export function domainOfQuery(query) {
    it like a domain query: official site/pages/social/videos first, strict
    relevance (brand or person name only). */
 export const TEACHER_ENTITIES = [
-  { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry" },
-  { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics" },
-  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science" },
+  { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry", name: "Amila Dasanayake", type: "Chemistry teacher \u00b7 Sri Lanka" },
+  { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics", name: "Roshan Wickramaarachchi", type: "Physics teacher \u00b7 Sri Lanka" },
+  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science", name: "Hirosh Mendis", type: "Science teacher \u00b7 Sri Lanka" },
 ];
 /* Google knowledge panels trigger on the entity NAME (person, organisation,
    university, brand), not only its domain. These verified Sri Lankan
@@ -176,6 +176,11 @@ export const NAME_ENTITIES = [
    siblings belong in that group, not as top results for this entity. */
 export function peopleAlsoSearchFor(ent) {
   if (!ent) return [];
+  if (TEACHER_ENTITIES.some((e) => e.dom === ent.dom)) {
+    const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
+    return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
+      .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
+  }
   if (ent.name || ent.panel) {
     const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
     if (!me) return [];
@@ -185,6 +190,28 @@ export function peopleAlsoSearchFor(ent) {
   const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
   return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
     .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
+}
+/* Siblings (other universities, daraz.pk for daraz.lk) belong in
+   "People also search for", not the top 10 \u2014 but only defer them when
+   the pool is deep enough that page 1 stays full without them. */
+export function isSiblingResult(ent, url, title = "") {
+  if (!ent?.dom) return false;
+  let h; try { h = new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return false; }
+  if (h === ent.dom || h.endsWith("." + ent.dom)) return false;
+  const siblings = siblingEntityHosts(ent);
+  if ([...siblings].some((d) => h === d || h.endsWith("." + d))) return true;
+  if (/university/i.test(ent.type || "") && /\.ac\.lk$/.test(h)) return true;
+  const base = ent.dom.split(".")[0];
+  if (base.length >= 4 && h.split(".")[0] === base) return true;
+  return false;
+}
+export function deferSiblingResults(ranked, query = "") {
+  const ent = entityOfQuery(query);
+  if (!ent?.panel || ranked.length <= 10) return ranked;
+  const isSib = (x) => x.source !== "official-site" && isSiblingResult(ent, x.url);
+  const keep = ranked.filter((x) => !isSib(x));
+  if (keep.length < 10) return ranked;
+  return [...keep, ...ranked.filter(isSib)];
 }
 export function siblingEntityHosts(ent) {
   if (!ent?.dom) return new Set();
@@ -220,7 +247,7 @@ export function entityOfQuery(query) {
     const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
     const named = NAME_ENTITIES.find((e) => e.dom === dom);
     return { dom, person: reg?.person || [], subject: reg?.subject || named?.type || "",
-      name: named?.name || "", type: named?.type || "", candidate: false };
+      name: named?.name || reg?.name || "", type: named?.type || reg?.type || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
   /* Google's knowledge panel triggers on the entity's NAME, not only its
@@ -239,7 +266,7 @@ export function entityOfQuery(query) {
       || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
       || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
       || (surname && surname.length >= 7 && words.includes(surname)))
-      return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
+      return { dom: e.dom, person: e.person, subject: e.subject, name: e.name, type: e.type, candidate: false };
   }
   // Name entities: the query is the entity name plus only panel context
   // words ("university of colombo official site", "daraz login",
@@ -826,7 +853,7 @@ export function extractSiteImages(html, dom, brand = "") {
   const add = (src, title) => {
     let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
-    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb))/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb)|og[-_]?default|vote\d|vote[-_]?for|campaign)/i.test(u.pathname)) return;
     const k = u.toString(); if (seen.has(k)) return; seen.add(k);
     out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
   };
@@ -1710,7 +1737,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
       ...grp("youtube"), ...pages.slice(6),
       ...ranked.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
   }
-  ranked = diversifyHosts(ranked, query);
+  ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
   // Sitelinks: other pages from the top result's host, Google-style.
   if (ranked.length) {
     try {
@@ -1999,7 +2026,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v18/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v19/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2022,7 +2049,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v28:lk:${query}`;
+  return `web_search:v29:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
