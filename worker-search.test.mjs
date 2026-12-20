@@ -1259,3 +1259,22 @@ t("overview12 geo gate + curated search stub not a source",()=>{
   assert.equal(food.length,1, food.map(x=>x.url).join("|"));
 });
 console.log("ai-overview12 "+n+" passed");
+
+// ranking6b: no-LK-signal foreign filler sinks on LK utility lookups
+t("ranking6b saudi/lotterypost/durham junk sinks, LK youtube kept",()=>{
+  const r=rankResults([
+    {title:"How To Check Saudi Electric Bill",url:"https://youtube.com/watch?v=s",snippet:"saudi electric bill check",source:"youtube"},
+    {title:"Ceylon Electricity Board | CEB Sri Lanka",url:"https://www.ceb.lk/",snippet:"electricity bill sri lanka",source:"curated-lk"},
+    {title:"How to check electricity bill online Sri Lanka CEB",url:"https://youtube.com/watch?v=l",snippet:"ceb electricity bill sri lanka sinhala",source:"youtube"},
+  ],"electricity bill check");
+  assert.equal(r[0].url,"https://www.ceb.lk/");
+  assert.ok(r.findIndex(x=>x.url.includes("v=l"))<r.findIndex(x=>x.url.includes("v=s")), r.map(x=>x.url).join("|"));
+  const lot=rankResults([
+    {title:"Lottery Post",url:"https://lotterypost.com/",snippet:"lottery results",source:"web"},
+    {title:"National Lotteries Board Sri Lanka | Lottery Results",url:"https://www.nlb.lk/results",snippet:"lottery results sri lanka",source:"curated-lk"},
+    {title:"Sri Lanka lottery results today Ada Derana",url:"https://adaderana.lk/lottery",snippet:"sri lanka lottery results",source:"web"},
+  ],"lottery results sri lanka");
+  assert.equal(lot[0].url,"https://www.nlb.lk/results");
+  assert.equal(lot[lot.length-1].url,"https://lotterypost.com/");
+});
+console.log("ranking6b "+n+" passed");
