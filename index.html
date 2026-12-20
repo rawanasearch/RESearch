@@ -489,9 +489,8 @@ td,th{overflow-wrap:anywhere}
 }
 </style>
 <style>
-/* ===== Mobile top row (v48): hide gear (bottom bar has Settings), login at the right ===== */
+/* ===== Mobile top row: gear visible (Settings tab removed from bottom bar), login at the right ===== */
 @media(max-width:720px){
-  #setB{display:none!important}
   #authB{order:99;margin-left:auto}
 }
 </style>
@@ -4608,7 +4607,7 @@ document.addEventListener("click",e=>{
   if(k==="saved"){const x=document.querySelector('[data-bnav="saved"]');if(x)x.click();return;}
   if(k==="cricket"){openCricket();return;}
   if(k==="wishlist"){openWishlist();return;}
-  if(k==="settings"){const x=document.querySelector('[data-bnav="settings"]');if(x)x.click();return;}
+  if(k==="settings"){openSettings();return;}
 });
 
 
@@ -9328,7 +9327,6 @@ function showGoogleSetupGuide() {
   <button type="button" class="bn" data-bnav="shorts"><span class="bi">🎬</span><span>Shorts</span></button>
   <button type="button" class="bn" data-bnav="discover"><span class="bi">📰</span><span>Discover</span></button><button type="button" class="bn" data-bnav="cricket" aria-label="Live cricket"><span class="bi">🏏</span><span>ක්‍රිකට්</span></button>
   <button type="button" class="bn" data-bnav="saved"><span class="bi">🔖</span><span>Travel</span></button>
-  <button type="button" class="bn" data-bnav="settings"><span class="bi">⚙️</span><span>Settings</span></button>
 </nav>
 <!-- STARK side panel (Gemini-in-Chrome wage): page eka ehemama, dakunu paththe panel ekak -->
 <style>

@@ -3851,7 +3851,7 @@ document.addEventListener("click",e=>{
   if(k==="saved"){const x=document.querySelector('[data-bnav="saved"]');if(x)x.click();return;}
   if(k==="cricket"){openCricket();return;}
   if(k==="wishlist"){openWishlist();return;}
-  if(k==="settings"){const x=document.querySelector('[data-bnav="settings"]');if(x)x.click();return;}
+  if(k==="settings"){openSettings();return;}
 });
 
 
