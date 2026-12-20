@@ -1491,7 +1491,8 @@
     if(n==="Madusara") return text;
     var out=String(text);
     if(n) return out.replace(/Madusara/g,n);
-    return out.replace(/, Madusara/g,"").replace(/Madusara, /g,"").replace(/ Madusara/g,"").replace(/Madusara/g,"oba");
+    return out.replace(/Madusara ge/g,"obage").replace(/Madusara's/g,"obage") /* RS_STARK_HOME9 */
+      .replace(/, Madusara/g,"").replace(/Madusara, /g,"").replace(/ Madusara/g,"").replace(/Madusara/g,"oba");
   }
   if (IS_STARK) document.title = "⚡ STARK — RESearch AI assistant";
   /* ⚡ STARK branding + hide GitHub/personal accounts (JAVES only) */
@@ -2204,7 +2205,7 @@
         run:function(){ setDeepMode(true); input.focus(); } },
       { ico:"📝", t:"Canvas", s:"Document ekak liyala AI eken lassana karanna",
         run:function(){ openCanvas(); } },
-      { ico:"🧰", t:"Mage Tools", s:"File, website, goals, reminders — serama obala try karanna",
+      { ico:"🧰", t:IS_STARK?"Tools":"Mage Tools", s:"File, website, goals, reminders — serama obala try karanna", /* RS_STARK_HOME9 */
         run:function(){ openToolsPanel(); } }
     ];
     cards.forEach(function(c){
@@ -2236,6 +2237,7 @@
     badge.textContent = "✅ Token ona na";
     hero.appendChild(h1); hero.appendChild(sub); hero.appendChild(badge);
     messagesEl.appendChild(hero);
+    renderSuggestCards(); /* RS_STARK_HOME9: Gemini wage home suggestion cards */
   }
 
   function renderMessages(){
@@ -5497,7 +5499,8 @@
       case "code_write": return "💻 Code eka liyanawa...";
       case "knowledge_search": return "📚 Knowledge documents walin hoyanawa...";
       case "accounts": return "🔐 Accounts panel eka open karanawa...";
-      case "about": return "🤖 JAVES + Tony gana kiyannam...";
+      case "about": return "🤖 " + BOT_NAME + " gana kiyannam..."; /* RS_STARK_HOME9 */
+      case "stark_refusal": return "🚫 E wada JAVES ta witharai...";
       case "file_create": return "📄 File eka hadanawa...";
       case "website_create": return "🌐 Website eka hadanawa...";
       case "goal_add": return "🎯 Goal eka dala steps hadanawa...";
@@ -5524,7 +5527,7 @@
     open_site:1, web_search:1, deep_research:1, read_page:1, weather:1, image:1,
     reminder:1, todo_add:1, todo_list:1, memory_save:1, memory_search:1, briefing:1,
     canvas_write:1, code_write:1, chat:1, knowledge_search:1, accounts:1, about:1,
-    file_create:1, website_create:1, goal_add:1, tools:1
+    file_create:1, website_create:1, goal_add:1, tools:1, stark_refusal:1 /* RS_STARK_HOME9 */
   };
   function normalizeAgentSteps(rawSteps, text){
     var steps = [];
@@ -5537,6 +5540,16 @@
       if (steps.some(function(x){ return x._key === key; })) return;
       steps.push({ action:action, params:params, _key:key });
     });
+    /* RS_STARK_HOME9: planner eken github/cloudflare/accounts step ekak awath STARK eke execute wenne na */
+    if (IS_STARK) {
+      var blocked = false;
+      steps = steps.filter(function(s){
+        if (/^(github_|cloudflare_)/.test(s.action) || s.action === "account_test" ||
+            s.action === "connect_guide" || s.action === "accounts") { blocked = true; return false; }
+        return true;
+      });
+      if (blocked && !steps.length) steps = [{ action:"stark_refusal", params:{} }];
+    }
     steps = steps.slice(0, 5);
     if (!steps.length) steps = [{ action:"chat", params:{} }];
     var t = " " + text.toLowerCase() + " ";
@@ -5629,7 +5642,7 @@
   function planCommand(text){
     return postJson("/agent", {
       command: String(text).slice(0, 1000),
-      connected: { github:ghConnected(), cloudflare:cfConnected() },
+      connected: IS_STARK ? { github:false, cloudflare:false } : { github:ghConnected(), cloudflare:cfConnected() }, /* RS_STARK_HOME9 */
       token_free_default: true
     }, 30000).then(function(data){
       if (!data || !Array.isArray(data.steps)) throw new Error("bad-plan");
@@ -5675,6 +5688,12 @@
 
   /* ---------- Executor: step ekak aththatama karanawa ---------- */
   function executeAgentStep(step, ctx){
+    /* RS_STARK_HOME9: executor athuleth guard — pending/direct step ekakinwath accounts ba */
+    if (IS_STARK && (/^(github_|cloudflare_)/.test(step.action) || step.action === "account_test" ||
+        step.action === "connect_guide" || step.action === "accounts" || step.action === "stark_refusal")) {
+      localReply(ctx.text, "E wada **JAVES ta witharai** — mama STARK, mata GitHub/personal accounts na. Search, file, goals, reminders wage wada mata kiyanna.", ctx.stepOpts);
+      return Promise.resolve({ summary:"JAVES-only wada — STARK eke kale na", context:"STARK has no GitHub/personal accounts." });
+    }
     var p = step.params || {};
     var text = ctx.text;
     var opts = ctx.stepOpts;
@@ -6408,21 +6427,21 @@
     return chain.then(function(){
       if (steps.length > 1 || failed.length || pending.length) {
         var lines = [];
-        if (done.length) lines.push("✅ **Iwaraí, Madusara:** " + done.join(" · "));
+        if (done.length) lines.push("✅ **Iwaraí" + (IS_STARK ? "" : ", Madusara") + ":** " + done.join(" · ")); /* RS_STARK_HOME9 */
         if (pending.length) lines.push("⏳ **Connect kalama karannam:** " + pending.join(" · "));
         failed.forEach(function(f){
           lines.push("⚠️ **" + f.label + "** — " + f.error);
         });
         if (!done.length && !pending.length && failed.length) {
-          lines.push("Aye try karanna, Madusara, nathnam wena widiyata command eka kiyanna — mama karannam.");
+          lines.push("Aye try karanna" + (IS_STARK ? "" : ", Madusara") + ", nathnam wena widiyata command eka kiyanna — mama karannam.");
         }
         localReply("", lines.join("\n\n"), opts);
       } else if (opts && opts.voice && done.length) {
-        speak(done[0] + ", Madusara.", function(){ if (voiceMode) setTimeout(listenVoice, 350); });
+        speak(done[0] + (IS_STARK ? "." : ", Madusara."), function(){ if (voiceMode) setTimeout(listenVoice, 350); }); /* RS_STARK_HOME9 */
       }
       setStatus(failed.length && !done.length
         ? "⚠️ Step ekak bari una — aye try karanna"
-        : "✅ Iwaraí — thawa command ekak denna, Madusara");
+        : "✅ Iwaraí — thawa command ekak denna" + (IS_STARK ? "" : ", Madusara")); /* RS_STARK_HOME9 */
     });
   }
 
@@ -6746,7 +6765,7 @@
       claim();
       localReply(text, IS_STARK
         ? (/javes\s+da/i.test(t)
-            ? "Na — mama **⚡ STARK**, RESearch AI assistant. JAVES kiyanne Madusara ge personal assistant; mama hamotama udaw karanawa. API key ekak one na."
+            ? "Na — mama **⚡ STARK**, RESearch AI assistant. JAVES kiyanne personal assistant kenek; mama hamotama udaw karanawa. API key ekak one na." /* RS_STARK_HOME9 */
             : "Mama **⚡ STARK** — RESearch AI assistant. Chat, search, voice, photo, file, goals, reminders walata udaw karanawa. API key ekak one na.")
         : "Mama **JAVES**, Madusara — Tony ekka ekathu una oyage ekama AI assistant.", opts);
       return true;
@@ -7883,7 +7902,7 @@
           input.value = "me page eka kiyawanna: ";
           charCountEl.textContent = String(input.value.length);
           autoGrow();
-          localReply("", "🔗 Link eka paste karanna, Madusara — mama page eka kiyawala uththara dennam. Udaharana: **me page eka kiyawanna https://example.com**", opts);
+          localReply("", "🔗 Link eka paste karanna" + (IS_STARK ? "" : ", Madusara") + " — mama page eka kiyawala uththara dennam. /* RS_STARK_HOME9 */ Udaharana: **me page eka kiyawanna https://example.com**", opts);
           input.focus();
         } else {
           readPageAndAnswer(pageUrl, text, opts);
@@ -7910,7 +7929,7 @@
         addMessageEl(canvasUserMsg);
         var canvasMatch = text.match(/canvas(?:\s+ekata)?\s+danna\s*[:\-]\s*([\s\S]+)$/i);
         openCanvas(canvasMatch ? canvasMatch[1].trim() : null);
-        localReply("", "📝 **Canvas eka open kala, Madusara.** Liyanna, ✨ Lassana karanna / Keti karanna / Diga karanna / Sinhala walata buttons walin AI eken edit karanna, .txt/.md download karannath puluwan.", opts);
+        localReply("", "📝 **Canvas eka open kala" + (IS_STARK ? "" : ", Madusara") + ".** /* RS_STARK_HOME9 */ Liyanna, ✨ Lassana karanna / Keti karanna / Diga karanna / Sinhala walata buttons walin AI eken edit karanna, .txt/.md download karannath puluwan.", opts);
         return;
       }
       if (/gemini/i.test(text) && /(connect|key|mode|on karanna|use karanna)/i.test(text)) {
@@ -7919,10 +7938,10 @@
         addMessageEl(geminiUserMsg);
         if (geminiConnected()) {
           setAiMode("gemini");
-          localReply("", "✨ **Gemini mode on kala, Madusara** — dan uththara enne real Gemini model eken. Normal mode ekata giyoth API key nathuwa free AI eka wada karanawa.", opts);
+          localReply("", "✨ **Gemini mode on kala" + (IS_STARK ? "" : ", Madusara") + "** /* RS_STARK_HOME9 */ — dan uththara enne real Gemini model eken. Normal mode ekata giyoth API key nathuwa free AI eka wada karanawa.", opts);
         } else {
           openGeminiPanel();
-          localReply("", "✨ **Gemini panel eka open kala, Madusara.** Meeka optional witharai — key ekak nathuwath JAVES serama wada karanawa. Kamathi nam free key ekak AI Studio eken aran panel ekata paste karanna. Key eka chat eke type karanna epa.", opts);
+          localReply("", "✨ **Gemini panel eka open kala" + (IS_STARK ? "" : ", Madusara") + ".** Meeka optional witharai — key ekak nathuwath " + BOT_NAME + " serama wada karanawa. /* RS_STARK_HOME9 */ Kamathi nam free key ekak AI Studio eken aran panel ekata paste karanna. Key eka chat eke type karanna epa.", opts);
         }
         return;
       }
