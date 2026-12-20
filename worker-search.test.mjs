@@ -320,6 +320,41 @@ t("trending rss parse",()=>{
 });
 console.log("autocomplete "+n+" passed");
 
+// AI Overview quality: entity grounding, follow-up questions, kb gate (res-v170)
+const { overviewFollowups } = await import("./searchEntireWeb.js");
+const { kbSearch } = await import("./kb.js");
+t("entity overview drops first-name-only junk",()=>{
+  const r=overviewSources([
+    {title:"Classes List | RW PHYSICS",url:"https://rwphysics.com/classes-list/",snippet:"RW PHYSICS (rwphysics.com) — Classes List"},
+    {title:"Hrithik Roshan - Wikipedia",url:"https://en.wikipedia.org/wiki/Hrithik_Roshan",snippet:"Roshan was born in Bombay, Maharashtra, India into the Roshan family."},
+    {title:"Roshan - Dota 2 Wiki",url:"https://dota2.fandom.com/wiki/Roshan",snippet:"Roshan is a powerful neutral creep boss in Dota 2 games."},
+  ],6,"rwphysics.com");
+  assert.equal(r.length,1); assert.equal(r[0].host,"rwphysics.com");
+  const out=extractiveOverview(r);
+  assert.ok(out.includes("Classes List")&&out.includes("[1]"), out);
+});
+t("extractive lead first, Read more stripped",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.lk/x",snippet:"Photosynthesis turns sunlight and water into sugar in plants. Read more"},
+    {title:"B",url:"https://b.lk/y",snippet:"In photosynthesis, chlorophyll in leaves captures light energy for plant cells."},
+  ],6,"what is photosynthesis");
+  const out=extractiveOverview(src);
+  assert.ok(!out.startsWith("•")&&out.includes("[1]")&&out.includes("•"), out);
+  assert.ok(!out.includes("Read more"), out);
+});
+t("follow-ups are questions, not related searches",()=>{
+  const f=overviewFollowups("what is photosynthesis");
+  assert.ok(f.length===4&&f.every(x=>!x.includes("youtube")&&!x.includes("facebook")), f.join("|"));
+  assert.ok(overviewFollowups("how to make kiribath").some(x=>x.includes("mistakes")));
+  assert.ok(overviewFollowups("dengue symptoms").some(x=>x.includes("doctor")));
+  assert.ok(overviewFollowups("rwphysics.com").some(x=>x.includes("youtube")));
+});
+t("kb gate: domain query gets no hotel junk, real topic still hits",()=>{
+  assert.equal(kbSearch("rwphysics.com").length,0);
+  assert.ok(kbSearch("hotels in trincomalee").length>0);
+});
+console.log("ai-overview3 "+n+" passed");
+
 // Ranking/relevance: intent words are not topic terms (2026-12-20 robot 3)
 t("how-to junk matching only intent words dropped",()=>{
   assert.equal(isRelevant({title:"How to Make Anything - Popular Mechanics",url:"https://popularmechanics.com/how-to-make-anything-diy/",snippet:"how to make diy projects"},"how to make kiribath"),false);
