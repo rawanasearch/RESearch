@@ -3060,7 +3060,7 @@ function ttLankaTab(){
     <div>⛽ Petrol 92<b style="display:block;font-size:15px">${esc(MARKET.petrol92)}</b></div>
     <div>🛢 Diesel<b style="display:block;font-size:15px">${esc(MARKET.diesel)}</b></div>
   </div>
-  <div id="lk-news" class="mu" style="font-size:13px;margin-top:8px">ප්‍රධාන පුවත් load වෙමින්…</div></div>`;
+  <div id="lk-news" class="mu" style="font-size:13px;margin-top:8px">ප්‍රධාන පුවත් load වෙමින්…</div></div>` + ttFamousHtml();
 }
 async function ttLoadLkNews(){
   const el=document.getElementById("lk-news");if(!el)return;
@@ -8396,6 +8396,73 @@ if(typeof document!=="undefined"){
   setInterval(ttAutoFresh,15000); /* checks every 15s; only fetches when data is over an hour old */
 }
 /*RS_TRAVEL_FRESH_END*/
+/*RS_TRAVEL_FAMOUS_START Famous Sri Lanka places: live Wikipedia photo (cached,
+  refreshed when older than 1 hour), 7-day weather, hotel price + Maps links.
+  Photo/weather are fetched on tap so the tab stays fast on phones. */
+const TT_FAMOUS=[
+  ["Sigiriya","සීගිරිය","Sigiriya",7.957,80.7603,"පැරණි පර්වත බලකොටුව සහ බිතුසිතුවම්"],
+  ["Temple of the Tooth, Kandy","ශ්‍රී දළදා මාලිගාව","Sri_Dalada_Maligawa",7.2936,80.6413,"මහනුවර දළදා වහන්සේ වැඩ සිටින මාලිගාව"],
+  ["Galle Fort","ගාලු කොටුව","Galle_Fort",6.0269,80.217,"ලන්දේසි කොටුව සහ මුහුදු බැම්ම"],
+  ["Nine Arch Bridge, Ella","ඇල්ල ආරුක්කු නවය පාලම","Nine_Arches_Bridge,_Demodara",6.8768,81.0614,"ඇල්ල දුම්රිය පාලම"],
+  ["Yala National Park","යාල ජාතික උද්‍යානය","Yala_National_Park",6.3728,81.5185,"දිවියන් සහ වන සතුන්"],
+  ["Adam's Peak","ශ්‍රී පාදය","Adam's_Peak",6.8096,80.4994,"සිරිපා කරුණාව, හිරු උදාව"],
+  ["Dambulla Cave Temple","දඹුල්ල ලෙන් විහාරය","Dambulla_cave_temple",7.8567,80.6492,"ලෙන් විහාර සහ බිතුසිතුවම්"],
+  ["Polonnaruwa","පොළොන්නරුව","Polonnaruwa",7.9403,81.0188,"පැරණි රාජධානියේ නටබුන්"],
+  ["Anuradhapura","අනුරාධපුරය","Anuradhapura",8.3114,80.4037,"ශ්‍රී මහා බෝධිය සහ ස්තූප"],
+  ["Mirissa","මිරිස්ස","Mirissa",5.9483,80.4716,"මුහුදු වෙරළ සහ තල්මසුන් නැරඹීම"],
+  ["Horton Plains","හෝර්ටන් තැන්න","Horton_Plains_National_Park",6.8028,80.8077,"ලෝකාන්තය (World's End)"],
+  ["Pinnawala Elephant Orphanage","පින්නවල අලි අනාථාගාරය","Pinnawala_Elephant_Orphanage",7.3008,80.3873,"අලි රංචුව සහ කිරි දීම"]
+];
+function ttPhotoCache(){try{return JSON.parse(localStorage.getItem("rs_travel_photos")||"{}");}catch(e){return {};}}
+function ttFamousHtml(){
+  const cache=ttPhotoCache();
+  return `<h4 style="margin:14px 0 6px;font-size:15px">📍 ප්‍රසිද්ධ ස්ථාන (Sri Lanka)</h4>
+  <p class="mu" style="font-size:12px;margin:0 0 8px">📷 Photo Wikipedia එකෙන් live, පැයකට වඩා පරණ නම් නැවත load වෙනවා. 🌤️ කාලගුණය දින 7, පැයකට වරක් auto-refresh. 🏨 මිල partner site එකේ live.</p>`+
+  TT_FAMOUS.map(([name,si,wiki,lat,lng,note])=>{
+    const ph=cache[name];
+    const img=ph&&ph.url?`<img src="${esc(ph.url)}" alt="${esc(name)}" loading="lazy" decoding="async" style="width:100%;border-radius:10px;margin:6px 0;max-height:200px;object-fit:cover"><div class="mu" style="font-size:11px">📷 ${esc(ttAgeLabel(ph.at))} (${esc(ttClock(ph.at))}) · Wikipedia</div>`:"";
+    return `<div class="card" data-tt-famous="${esc(name)}" style="padding:10px 12px;margin:8px 0"><b style="font-size:14px">${esc(si)}</b> <span class="mu" style="font-size:12px">${esc(name)}</span>
+    <div class="mu" style="font-size:12px">${esc(note)}</div><div data-tt-famous-photo>${img}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px">
+      <button type="button" class="lnk" data-tt-famous-photo-btn="${esc(name)}">📷 Photo ${ph?"අලුත් කරන්න":"බලන්න"}</button>
+      <button type="button" class="lnk" data-tt-famous-wx="${esc(name)}">🌤️ කාලගුණය</button>
+      <a href="${esc(ttHotelCardUrl(name.split(",")[0],name.split(",")[1]?name.split(",")[1].trim():"Sri Lanka"))}" target="_blank" rel="noopener">🏨 ළඟ hotel මිල</a>
+      <a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(name+" Sri Lanka")}" target="_blank" rel="noopener">🗺️ Google Maps</a>
+      <button type="button" class="lnk" data-tt-famous-add="${esc(name)}">➕ මගේ ස්ථාන වලට</button>
+    </div><div data-tt-famous-out></div></div>`;
+  }).join("");
+}
+async function ttFamousPhoto(name,box){
+  const place=TT_FAMOUS.find(x=>x[0]===name);if(!place||!box)return;
+  const cache=ttPhotoCache(),ph=cache[name];
+  if(ph&&ph.url&&!ttIsStale(ph.at))return; /* fresh within the hour */
+  box.innerHTML='<p class="mu" style="font-size:13px">📷 Photo load වෙමින්…</p>';
+  try{
+    const d=await gj("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(place[2]),9000);
+    const url=d&&d.thumbnail&&d.thumbnail.source;
+    if(!url)throw new Error("no photo");
+    cache[name]={url,at:Date.now()};
+    try{localStorage.setItem("rs_travel_photos",JSON.stringify(cache));}catch(e){}
+    ttStamp("photo");
+    box.innerHTML=`<img src="${esc(url)}" alt="${esc(name)}" loading="lazy" decoding="async" style="width:100%;border-radius:10px;margin:6px 0;max-height:200px;object-fit:cover"><div class="mu" style="font-size:11px">📷 දැන්ම update වුණා (${esc(ttClock(Date.now()))}) · Wikipedia</div>`;
+  }catch(e){
+    box.innerHTML=ph&&ph.url?`<img src="${esc(ph.url)}" alt="${esc(name)}" loading="lazy" style="width:100%;border-radius:10px;margin:6px 0;max-height:200px;object-fit:cover"><div class="mu" style="font-size:11px">⚠️ අලුත් photo එක load වුණේ නැහැ — ${esc(ttAgeLabel(ph.at))}</div>`:'<p class="mu" style="font-size:13px">Photo load වුණේ නැහැ (internet එක බලන්න).</p>';
+  }
+}
+document.addEventListener("click",e=>{
+  const pb=e.target.closest("[data-tt-famous-photo-btn]");
+  if(pb){const card=pb.closest("[data-tt-famous]");ttFamousPhoto(pb.dataset.ttFamousPhotoBtn,card&&card.querySelector("[data-tt-famous-photo]"));return;}
+  const wb=e.target.closest("[data-tt-famous-wx]");
+  if(wb){const place=TT_FAMOUS.find(x=>x[0]===wb.dataset.ttFamousWx);const card=wb.closest("[data-tt-famous]");const out=card&&card.querySelector("[data-tt-famous-out]");
+    if(place&&out)ttWeather7({name:place[0],lat:place[3],lng:place[4]},out,"");return;}
+  const ab=e.target.closest("[data-tt-famous-add]");
+  if(ab){const place=TT_FAMOUS.find(x=>x[0]===ab.dataset.ttFamousAdd);TT_TAB="mine";ttRender();
+    const nm=document.getElementById("tp-name"),tp=document.getElementById("tp-type"),nt=document.getElementById("tp-note");
+    if(nm)nm.value=ab.dataset.ttFamousAdd;if(tp)tp.value="place";if(nt&&place)nt.value=place[1]+" · "+place[5];
+    const form=document.getElementById("tp-name");if(form)form.scrollIntoView({behavior:"smooth",block:"center"});return;}
+});
+/*RS_TRAVEL_FAMOUS_END*/
+
 if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
 
