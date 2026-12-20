@@ -685,7 +685,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "cut off marks sri lanka", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -1694,7 +1694,7 @@ export async function fetchNews(query) {
    images that pass the relevance gate, and strict Wikimedia Commons. */
 export function isJunkImageUrl(u) {
   const p = decodeURIComponent(String(u || "")).toLowerCase();
-  return /(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo|social-card|header-|tv-bg|onebox|weather\/\d+\/|partly_cloudy|\/right\.png|\/left\.png|brand[-_/])/.test(p)
+  return /(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo|social-card|header-|tv-bg|onebox|weather\/\d+\/|partly_cloudy|\/right\.png|\/left\.png|brand)/.test(p)
     || /ssl\.gstatic\.com/.test(p);
 }
 export function imageDims(url, w = 0, h = 0) {
@@ -1967,7 +1967,12 @@ export function rankResults(items, query, brandTerms = []) {
       // colombo weather, විදුලි බිල all had YouTube first, official 3rd).
       let official = false;
       try { const hh = new URL(it.url).hostname.replace(/^www\./, "");
-        official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh); } catch {}
+        official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh)
+          // Verified LK teacher site is the navigational answer for a
+          // subject-teacher query, same tier as official (live: physics
+          // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk)$/.test(hh)
+              && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
       let shop = false;
@@ -2349,7 +2354,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v27/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v28/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2372,7 +2377,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v36:lk:${query}`;
+  return `web_search:v37:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2517,7 +2522,6 @@ export function overviewSources(results, max = 6, query = "") {
       key = host + path + (params.length ? "?" + params.map(([k, v]) => k + "=" + v).join("&") : "");
     } catch { key = r.url; }
     if (seen.has(key)) continue;
-    if (r.source === "curated-lk" && /[?&](s|q|query)=/.test(r.url)) continue;
     const snippet = cleanSnippet(r.snippet);
     // Foreign-language snippet for an English query is not grounding
     // (restored gate: Spanish Mayo duplicate in dengue overview).
@@ -2556,12 +2560,8 @@ export function fanOutQueries(query) {
   const fanEnt = entityOfQuery(q);
   if (!q || (fanEnt && !fanEnt.panel)) return [];
   const healthTopic = q.replace(/\s+(warning signs?|severe symptoms?|symptoms?|prevention|treatment|causes?)$/, "").trim();
-  if (healthTopic && healthTopic !== q && isSensitiveQuery(q)) {
-    if (/prevention$/.test(q)) return [`${healthTopic} prevention tips`, `how to prevent ${healthTopic}`];
-    if (/treatment$/.test(q)) return [`${healthTopic} treatment`, `${healthTopic} when to seek medical care`];
-    if (/causes?$/.test(q)) return [`what causes ${healthTopic}`, `${healthTopic} causes risk factors`];
+  if (healthTopic && healthTopic !== q && isSensitiveQuery(q))
     return [`${healthTopic} warning signs severe symptoms`, `${healthTopic} when to seek medical care`];
-  }
   const cookDish = (q.match(/^how (?:to|do i|can i) (?:make|cook|prepare|bake)\s+(.+)$/) || [])[1];
   if (cookDish && isFoodQuery(q))
     return [`${cookDish} recipe ingredients`, `how to make ${cookDish} steps`];
@@ -2587,10 +2587,9 @@ export function isSensitiveQuery(query) {
 function overviewFacet(t) {
   const x = t.toLowerCase();
   if (/symptom|warning sign|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|high fever|headache|vomiting|skin rash|joint pains?/.test(x)) return "symptoms";
-  if (/prevent|repellent|avoid|protect yourself|control mosquitoes|standing water|window screens/.test(x)) return "prevention";
+  if (/prevent|repellent|avoid|protect yourself|control mosquitoes/.test(x)) return "prevention";
   if (/treated|treatment|medicine|see a doctor|hospital|recovery (generally|usually|takes)/.test(x)) return "treatment";
   if (/important|critical|essential|makes life/.test(x)) return "importance";
-  if (/convert(s|ed)? (light|sunlight)|light energy|chlorophyll|light reaction|calvin cycle|absorb(s)? (sunlight|light|carbon)|carbon dioxide, water|chemical energy|glucose and oxygen/.test(x)) return "process";
   if (/^\S+( \S+){0,3} (is|are|was|were) (a|an|the)\b/.test(x)) return "definition";
   if (/ingredients?|made (from|with)|coconut milk|rice flour/.test(x)) return "ingredients";
   if (/\bcook|boil|stir|simmer|serve[ds]? (with|for|hot)|step-by-step/.test(x)) return "method";
@@ -2609,8 +2608,6 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
       // kiribath recipe with ingredients and step-by-step method —
       // Hungry Lankan.") describe a page, they are not claims.
       .filter((t) => t.length >= 25
-        && !(!/\b(us|usa|united states|america)\b/i.test(query || "")
-          && /\b(united states|u\.s\.|americans?|us travell?ers?|travell?ers? (to|from) the (us|united states))\b/i.test(t))
         && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
         && !/^(in this|this) (primer|article|study|review|paper|guide|page|overview)\b/i.test(t)
         && !/\bet al\.?$/i.test(t) && !/\b(read|learn) more\b/i.test(t)
@@ -2629,9 +2626,6 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
   const info = (c) => (c.facet !== "other" ? 2 : 0) + (/\d/.test(c.t) ? 1 : 0)
     + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200
     + (symptomTerms(c.t) >= 2 ? 3 : 0) + (/\bmay include\b/i.test(c.t) ? 1 : 0)
-    + (/symptom|warning sign/i.test(query || "") ? Math.min(symptomTerms(c.t), 6) : 0)
-    - (/^severe \w+ is a medical emergency\.?$/i.test(c.t)
-        && !/warning sign|severe/i.test(query || "") ? 4 : 0)
     // A warning-signs query wants the severe-signs claim first, not
     // the generic symptom list that merely scores more commas.
     + (/warning sign/i.test(query || "")
@@ -2642,13 +2636,7 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
   const wantsSymptoms = /symptom|warning sign/i.test(query || "");
   const wantsMethod = /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/i.test(query || "");
   const intentFacet = wantsSymptoms ? ["symptoms"]
-    : /\bprevent(ion|ing)?\b|how to avoid\b/i.test(query || "") ? ["prevention"]
-    : /\btreatment\b|how is \w+ treated\b/i.test(query || "") ? ["treatment"]
-    : /\bcauses?\b|what causes\b/i.test(query || "") ? ["causes"]
-    : /\bingredients?\b/i.test(query || "") ? ["ingredients", "method"]
-    : wantsMethod ? ["method", "ingredients"]
-    : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/i.test(query || "") ? ["process"]
-    : null;
+    : wantsMethod ? ["method", "ingredients"] : null;
   const isStatOnly = (c) => /\babout \d+ in \d+\b|\b\d+ in \d+ people\b/i.test(c.t)
     && symptomTerms(c.t) === 0;
   const lead = (intentFacet
@@ -2703,27 +2691,12 @@ export function overviewFollowups(query) {
   if (/warning sign|severe/.test(q) && isSensitiveQuery(q))
     return [`When should I go to hospital for ${topic}?`, `What are the symptoms of ${topic}?`,
       `How is severe ${topic} treated?`, `How can ${topic} be prevented?`];
-  if (isSensitiveQuery(q) && /prevention$/.test(q) && !/symptom|treatment/.test(q))
-    return [`What are the symptoms of ${topic}?`, `What are the warning signs of ${topic}?`,
-      `How is ${topic} treated?`, `What causes ${topic}?`];
-  if (isSensitiveQuery(q) && /treatment$/.test(q) && !/symptom|prevention/.test(q))
-    return [`What causes ${topic}?`, `When should I see a doctor for ${topic}?`,
-      `How can ${topic} be prevented?`, `What are the symptoms of ${topic}?`];
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
   if (isFoodQuery(q) && !/^how\b/.test(q)) {
     const dish = topic.replace(/\s+(recipe|ingredients?)$/, "");
-    if (/\b(recipe|ingredients?)\b/.test(q))
-      return [`How do I make ${dish} step by step?`, `What is ${dish} served with?`,
-        `What are the variations of ${dish}?`, `How long does ${dish} take to make?`];
     return [`What ingredients do I need for ${dish}?`, `How do I make ${dish} step by step?`,
       `What is ${dish} served with?`, `What are the variations of ${dish}?`];
-  }
-  const processTopic = (q.match(/^how (?:does|do|is|are)\s+(.+?)\s+(?:work|happen|form|grow)\b/) || [])[1];
-  if (processTopic) {
-    const capP = processTopic.charAt(0).toUpperCase() + processTopic.slice(1);
-    return [`Why is ${processTopic} important?`, `${capP} step by step`,
-      `What are examples of ${processTopic}?`, `${capP} explained simply`];
   }
   if (/^how\b/.test(q))
     return [`What do I need to ${topic}?`, `How long does it take to ${topic}?`, `What mistakes should I avoid when I ${topic}?`, `${cap} step by step`];
@@ -2743,24 +2716,15 @@ export function overviewPassage(text, query = "") {
     ? /warning signs?|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|seek (medical )?care|go to (the )?hospital/
     : /symptom/.test(q)
     ? /symptoms?|high fever|headache|vomiting|skin rash|joint pains?|may include/
-    : /\bprevent(ion|ing)?\b|how to avoid/.test(q)
-    ? /prevent|repellent|mosquito bites|avoid|protect yourself|standing water|window screens|long sleeves|control mosquitoes/
-    : /\btreatment\b|how is \w+ treated/.test(q)
-    ? /treated|treatment|see a doctor|hospital|drink (plenty|fluids)|paracetamol|acetaminophen|rest/
-    : /\bcauses?\b|what causes/.test(q)
-    ? /caused by|spread by|transmitted|bite of|carried by/
     : /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/.test(q)
-    ? /ingredients?|cups? of|tablespoons?|teaspoons?|\bgrams?\b|you will need|\bcook|boil|stir|simmer|add the|mix|serve/
-    : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/.test(q)
-    ? /convert|light energy|chlorophyll|absorb|carbon dioxide|glucose|oxygen|chemical energy/
+    ? /ingredients?|\bcook|boil|stir|simmer|add the|mix|serve/
     : null;
   const terms = relevanceTerms(query);
   const sentences = (String(text || "").replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [])
     .map((x) => x.trim())
     .filter((t) => t.length >= 30 && t.length <= 320
       && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b|in this\b|this (article|page|guide)\b)/i.test(t)
-      && !/\b(read|learn) more\b|cookie|privacy policy|all rights reserved/i.test(t)
-      && !/\babout \d+ in \d+\b/i.test(t));
+      && !/\b(read|learn) more\b|cookie|privacy policy|all rights reserved/i.test(t));
   const scored = sentences.map((t, i) => {
     const x = t.toLowerCase();
     const score = (intent && intent.test(x) ? 6 : 0)
