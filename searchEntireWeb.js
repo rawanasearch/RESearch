@@ -2284,7 +2284,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v25/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v26/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2489,6 +2489,12 @@ export function fanOutQueries(query) {
   const q = normalizeQuery(query);
   const fanEnt = entityOfQuery(q);
   if (!q || (fanEnt && !fanEnt.panel)) return [];
+  const healthTopic = q.replace(/\s+(warning signs?|severe symptoms?|symptoms?|prevention|treatment|causes?)$/, "").trim();
+  if (healthTopic && healthTopic !== q && isSensitiveQuery(q))
+    return [`${healthTopic} warning signs severe symptoms`, `${healthTopic} when to seek medical care`];
+  const cookDish = (q.match(/^how (?:to|do i|can i) (?:make|cook|prepare|bake)\s+(.+)$/) || [])[1];
+  if (cookDish && isFoodQuery(q))
+    return [`${cookDish} recipe ingredients`, `how to make ${cookDish} steps`];
   if (isFoodQuery(q) && !/^how\b/.test(q)) {
     const dish = q.replace(/\s+(recipe|ingredients?)$/, "");
     return [`${dish} recipe ingredients`, `how to make ${dish}`];
@@ -2501,6 +2507,8 @@ export function fanOutQueries(query) {
   if (/^what (is|are)\b/.test(q)) return [`${q} examples`, `${q.replace(/^what (is|are)\s+/, "")} uses`];
   if (/^best\b/.test(q)) return [`${q} reviews`, `${q} price sri lanka`];
   if (q.split(" ").length >= 4) return [`${q} explained`];
+  if (isSensitiveQuery(q)) return [`${q} symptoms`, `${q} prevention`];
+  if (q.split(" ").length <= 2) return [`${q} explained`, `${q} importance examples`];
   return [];
 }
 export function isSensitiveQuery(query) {
@@ -2508,7 +2516,7 @@ export function isSensitiveQuery(query) {
 }
 function overviewFacet(t) {
   const x = t.toLowerCase();
-  if (/symptom|warning sign|high fever|headache|vomiting|skin rash|joint pains?/.test(x)) return "symptoms";
+  if (/symptom|warning sign|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|high fever|headache|vomiting|skin rash|joint pains?/.test(x)) return "symptoms";
   if (/prevent|repellent|avoid|protect yourself|control mosquitoes/.test(x)) return "prevention";
   if (/treated|treatment|medicine|see a doctor|hospital|recovery (generally|usually|takes)/.test(x)) return "treatment";
   if (/important|critical|essential|makes life/.test(x)) return "importance";
@@ -2544,20 +2552,30 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
     const inter = [...c.words].filter((w) => p.words.has(w)).length;
     return c.words.size && inter / Math.min(c.words.size, p.words.size || 1) > 0.5;
   });
-  const symptomTerms = (t) => (t.toLowerCase().match(/high fever|headache|vomiting|muscle|joint pains?|skin rash|itching|nausea|fatigue|warning signs?/g) || []).length;
+  const symptomTerms = (t) => (t.toLowerCase().match(/high fever|headache|vomiting|muscle|joint pains?|skin rash|itching|nausea|fatigue|warning signs?|severe|medical emergency|abdominal pain|bleeding|restlessness|difficulty breathing|seek (medical )?care/g) || []).length;
   const info = (c) => (c.facet !== "other" ? 2 : 0) + (/\d/.test(c.t) ? 1 : 0)
     + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200
-    + (symptomTerms(c.t) >= 2 ? 3 : 0) + (/\bmay include\b/i.test(c.t) ? 1 : 0);
+    + (symptomTerms(c.t) >= 2 ? 3 : 0) + (/\bmay include\b/i.test(c.t) ? 1 : 0)
+    // A warning-signs query wants the severe-signs claim first, not
+    // the generic symptom list that merely scores more commas.
+    + (/warning sign/i.test(query || "")
+      ? ((c.t.toLowerCase().match(/warning signs?|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing/g) || []).length) * 2 : 0);
   // Lead: first source's opening claim + its most informative
   // different-facet sentence (dengue: definition + the symptom list,
   // which the old first-sentences cut dropped).
   const wantsSymptoms = /symptom|warning sign/i.test(query || "");
-  const lead = (wantsSymptoms
-    ? cands.filter((c) => c.facet === "symptoms").sort((a, b) => info(b) - info(a) || a.si - b.si)[0]
+  const wantsMethod = /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/i.test(query || "");
+  const intentFacet = wantsSymptoms ? ["symptoms"]
+    : wantsMethod ? ["method", "ingredients"] : null;
+  const isStatOnly = (c) => /\babout \d+ in \d+\b|\b\d+ in \d+ people\b/i.test(c.t)
+    && symptomTerms(c.t) === 0;
+  const lead = (intentFacet
+    ? cands.filter((c) => intentFacet.includes(c.facet)).sort((a, b) => info(b) - info(a) || a.si - b.si)[0]
+      || cands.filter((c) => !isStatOnly(c)).sort((a, b) => info(b) - info(a) || a.si - b.si)[0]
     : null) || cands[0];
   chosen.push(lead); facets.add(lead.facet);
   const leadExtra = cands.filter((c) => c.si === lead.si && c !== lead
-      && c.facet !== lead.facet && c.facet !== "definition" && !overlaps(c))
+      && c.facet !== lead.facet && c.facet !== "definition" && !isStatOnly(c) && !overlaps(c))
     .sort((a, b) => info(b) - info(a))[0];
   if (leadExtra && lead.t.length + leadExtra.t.length <= 340) {
     chosen.push(leadExtra); facets.add(leadExtra.facet);
@@ -2598,8 +2616,11 @@ export function overviewFollowups(query) {
          `Where is the ${brand} youtube channel?`, `How do I contact ${capB}?`];
   }
   let topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
-  topic = topic.replace(/\s+in sri lanka$/, "").replace(/(\s+(symptoms?|treatment|causes?))+$/, "").trim() || topic;
+  topic = topic.replace(/\s+in sri lanka$/, "").replace(/(\s+(warning signs?|severe symptoms?|symptoms?|treatment|causes?|prevention))+$/, "").trim() || topic;
   const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
+  if (/warning sign|severe/.test(q) && isSensitiveQuery(q))
+    return [`When should I go to hospital for ${topic}?`, `What are the symptoms of ${topic}?`,
+      `How is severe ${topic} treated?`, `How can ${topic} be prevented?`];
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
   if (isFoodQuery(q) && !/^how\b/.test(q)) {
