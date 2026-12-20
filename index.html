@@ -1431,9 +1431,9 @@ function checkDidYouMean(q){
 function videoRelevant(v,q){
   // Same gate as web results: brand/person/meaningful terms must match
   // title/channel — no movie junk for teacher queries.
-  if(v.source==="youtube"&&v.channel&&v.channel!=="YouTube")return true; // official channel video (Sinhala titles may not match query text)
   const stop=new Set(["lk","sri","lanka","the","and","for"]);
   const terms=String(q||"").toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>2&&!stop.has(t));
+  if(v.source==="youtube"&&v.channel&&v.channel!=="YouTube")return true; // official channel video (Sinhala titles may not match query text)
   if(!terms.length)return true;
   const hay=((v.title||"")+" "+(v.channel||"")+" "+(v.url||"")).toLowerCase();
   const squashed=hay.replace(/[^a-z0-9]/g,"");
@@ -8678,10 +8678,11 @@ function showGoogleSetupGuide() {
 #javesFab{position:fixed;right:16px;bottom:84px;z-index:9990;border:0;border-radius:999px;padding:11px 18px;font:700 14px system-ui,sans-serif;color:#fff;background:linear-gradient(90deg,#4f46e5,#06b6d4);box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer}
 #javesFab:hover{filter:brightness(1.12)}
 body.javes-open #javesFab{display:none}
-#javesPanel{position:fixed;top:0;right:0;height:100dvh;width:var(--javes-w,400px);max-width:100vw;z-index:9995;background:#131314;color:#e3e3e3;display:flex;flex-direction:column;box-shadow:-8px 0 32px rgba(0,0,0,.45);transform:translateX(105%);transition:transform .28s ease}
+#javesPanel{position:fixed;top:0;right:0;height:100dvh;width:var(--javes-w,400px);max-width:100vw;z-index:9995;background:#131314;color:#e3e3e3;display:flex;flex-direction:column;box-shadow:-8px 0 32px rgba(0,0,0,.45);transform:translateX(105%);transition:transform .28s ease;border-left:1px solid #2c2c2e}
 #javesPanel.open{transform:none}
 #javesPanel .jp-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #2c2c2e;font:600 14px system-ui,sans-serif}
-#javesPanel .jp-chip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:12.5px;color:#b8c7fa;background:#1e2a4a;border-radius:999px;padding:5px 10px}
+#javesPanel .jp-chip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:12.5px;color:#b8c7fa;background:#1e2a4a;border:0;border-radius:999px;padding:6px 12px;cursor:pointer;text-align:left;font-family:inherit}
+#javesPanel .jp-chip.off{color:#9aa0a6;background:#232325}
 #javesPanel .jp-btn{border:0;background:transparent;color:#e3e3e3;font-size:17px;cursor:pointer;border-radius:8px;padding:4px 8px;text-decoration:none;line-height:1}
 #javesPanel .jp-btn:hover{background:#2c2c2e}
 #javesPanel iframe{flex:1;border:0;width:100%;background:#131314}
@@ -8692,7 +8693,8 @@ body.javes-open #javesFab{display:none}
 <button id="javesFab" type="button" aria-label="JAVES side panel open karanna">✨ Ask JAVES</button>
 <aside id="javesPanel" aria-label="JAVES AI side panel" aria-hidden="true">
  <div id="javesDrag" title="Resize"></div>
- <div class="jp-head"><span>✨ JAVES</span><span class="jp-chip" id="javesCtxChip">🔍 Sharing: RESearch</span>
+ <div class="jp-head"><span>✨ JAVES</span><button class="jp-chip" id="javesCtxChip" type="button" title="Sharing on/off karanna obanna">🔍 Sharing: RESearch</button>
+ <button class="jp-btn" id="javesNew" type="button" title="Aluth chat ekak" aria-label="Aluth JAVES chat ekak patan ganna">＋</button>
  <a class="jp-btn" href="bot/" target="_blank" rel="noopener" title="Full page open karanna" aria-label="JAVES full page open karanna">⧉</a>
  <button class="jp-btn" id="javesClose" type="button" title="Close" aria-label="JAVES panel close karanna">✕</button></div>
  <iframe id="javesFrame" title="JAVES AI assistant" allow="microphone; camera; autoplay"></iframe>
@@ -8700,16 +8702,20 @@ body.javes-open #javesFab{display:none}
 <script>
 (function(){
  var panel=document.getElementById("javesPanel"),frame=document.getElementById("javesFrame"),
-     chip=document.getElementById("javesCtxChip"),loaded=false;
+     chip=document.getElementById("javesCtxChip"),loaded=false,sharing=true;
  function query(){var q=document.getElementById("q"),q2=document.getElementById("q2");
    return ((q2&&q2.value)||(q&&q.value)||"").trim();}
  function context(){
-   var res=document.getElementById("res"),txt="";
+   if(!sharing)return {type:"javes-context",title:"",url:"",query:"",selection:"",text:""};
+   var res=document.getElementById("res"),txt="",sel="";
    if(res&&res.offsetParent!==null)txt=(res.innerText||"").replace(/\s+/g," ").slice(0,5000);
-   return {type:"javes-context",title:document.title,url:location.href,query:query(),text:txt};
+   try{sel=String(window.getSelection()||"").slice(0,4000);}catch(e){}
+   return {type:"javes-context",title:document.title,url:location.href,query:query(),selection:sel,text:txt};
  }
  function send(){try{if(frame.contentWindow)frame.contentWindow.postMessage(context(),location.origin);}catch(e){}}
- function paintChip(){var q=query();chip.textContent="🔍 Sharing: "+(q?('“'+q.slice(0,40)+'”'):"RESearch");}
+ function paintChip(){var q=query();
+   chip.classList.toggle("off",!sharing);
+   chip.textContent=sharing?("🔍 Sharing: "+(q?('“'+q.slice(0,40)+'”'):"RESearch")):"🔍 Sharing off — on karanna obanna";}
  function open(e){if(e)e.preventDefault();
    if(!loaded){frame.src="bot/?panel=1";loaded=true;frame.addEventListener("load",function(){setTimeout(send,300);});}
    panel.classList.add("open");panel.setAttribute("aria-hidden","false");
@@ -8720,6 +8726,10 @@ body.javes-open #javesFab{display:none}
  if(btn)btn.addEventListener("click",open);
  document.getElementById("javesFab").addEventListener("click",open);
  document.getElementById("javesClose").addEventListener("click",close);
+ chip.addEventListener("click",function(){sharing=!sharing;paintChip();send();});
+ document.getElementById("javesNew").addEventListener("click",function(){
+   loaded=true;frame.src="bot/?panel=1&fresh="+Date.now();
+   frame.addEventListener("load",function h(){frame.removeEventListener("load",h);setTimeout(send,300);});});
  document.addEventListener("keydown",function(e){if(e.key==="Escape")close();});
  window.addEventListener("message",function(e){
    if(e.origin===location.origin&&e.data&&e.data.type==="javes-close")close();});
