@@ -688,4 +688,47 @@ await t("crawl stats report: responses/purpose/avg-time/slow hosts", () => {
   const empty = summarizeCrawlRun([], []);
   assert.equal(empty.fetched, 0); assert.equal(empty.avgFetchMs, 0);
 });
+
+await t("redirect chains: 4-hop LK chain followed, loop/too-many flattened, stats split", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    const chain = { "http://chain.lk/old": "https://chain.lk/old",
+      "https://chain.lk/old": "https://www.chain.lk/old",
+      "https://www.chain.lk/old": "https://www.chain.lk/old/",
+      "https://www.chain.lk/old/": "https://www.chain.lk/en/old" };
+    // normalizeCrawlUrl strips trailing slash, so /old/ collapses to /old:
+    // use distinct paths for a true 4-hop chain instead.
+    const hops = { "https://chain.lk/a": "/b", "https://chain.lk/b": "/c",
+      "https://chain.lk/c": "/d", "https://chain.lk/d": "/final" };
+    if (hops[u]) return new Response(null, { status: 301, headers: { location: hops[u] } });
+    if (u === "https://loop.lk/x") return new Response(null, { status: 302, headers: { location: "/y" } });
+    if (u === "https://loop.lk/y") return new Response(null, { status: 302, headers: { location: "/x" } });
+    const m = u.match(/^https:\/\/many\.lk\/(\d+)$/);
+    if (m) return new Response(null, { status: 302, headers: { location: "/" + (+m[1] + 1) } });
+    return new Response(page("Final Page", "physics classes tuition colombo past papers revision notes "), { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const r = await crawlOne(env, { url: "https://chain.lk/a", depth: 1 }, { deferIndex: true });
+  assert.ok(r.doc, "4-hop chain reaches content (old 3-hop cap dropped it)");
+  assert.equal(r.doc.url, "https://chain.lk/final");
+  assert.equal(r.redirectHops, 4); assert.equal(r.permanentRedirect, true);
+  assert.equal(r.redirectFrom, "https://chain.lk/a", "old URL for canonical consolidation");
+  const loop = await crawlOne(env, { url: "https://loop.lk/x", depth: 1 }, { deferIndex: true });
+  assert.equal(loop.skipped, "redirect-loop");
+  const many = await crawlOne(env, { url: "https://many.lk/0", depth: 1 }, { deferIndex: true });
+  assert.equal(many.skipped, "too many redirects");
+  assert.ok(many.links?.length && many.links[0].url.startsWith("https://many.lk/"),
+    "final URL queued directly, chain flattened next run");
+  const sum = summarizeCrawlRun(
+    [{ url: "https://chain.lk/a" }, { url: "https://loop.lk/x" }, { url: "https://many.lk/0" }],
+    [{ ...r, fetchMs: 100 }, { ...loop, fetchMs: 50 }, { ...many, fetchMs: 60 }]);
+  assert.equal(sum.redirects.followed, 4 + 1 + (many.redirectHops || 0), "chain4 + loop1 + too-many");
+  assert.equal(sum.redirects.chains, 2); assert.equal(sum.redirects.permanent, 1);
+  assert.equal(sum.redirects.maxHops, many.redirectHops);
+  assert.equal(sum.redirects.reasons.loop, 1); assert.equal(sum.redirects.reasons.tooMany, 1);
+  assert.equal(sum.byResponse.redirectError, 2);
+  assert.ok(sum.redirectHosts.some((h) => h.host === "chain.lk"));
+});
 console.log(n + " passed");
