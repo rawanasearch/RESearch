@@ -1371,6 +1371,58 @@ async function indexedFallback(env, u) {
   } catch {}
   return null;
 }
+
+/* ===== Full-site view: show the real site design inside RESearch =====
+   Many sites (echem.lk included) send X-Frame-Options: SAMEORIGIN, so a
+   direct <iframe src=site> is blank. /site fetches the page server-side
+   (same SSRF guard as the reader), drops framing/CSP headers, adds a
+   <base> so the site's own CSS/images/scripts load from its origin, and
+   rewrites in-page navigation back through /site. The frame lives on the
+   Worker origin, isolated from RESearch (github.io) storage. */
+export function rewriteSiteHtml(html, finalUrl, proxyBase) {
+  let doc = String(html || "").slice(0, 2500000);
+  doc = doc.replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "");
+  doc = doc.replace(/<base[^>]*>/gi, "");
+  const inject = `<base href="${finalUrl}">`
+    + `<script>(function(){try{parent.postMessage({rsSite:"loaded",url:${JSON.stringify(finalUrl)}},"*")}catch(e){}`
+    + `document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;`
+    + `var h=a.href;if(!/^https?:\\/\\//i.test(h))return;if(a.target==="_blank")return;`
+    + `e.preventDefault();location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(h);},true);`
+    + `document.addEventListener("submit",function(e){var f=e.target;if(!f||!f.action)return;`
+    + `if((f.method||"get").toLowerCase()!=="get")return;e.preventDefault();`
+    + `var u=new URL(f.action);new FormData(f).forEach(function(v,k){u.searchParams.set(k,v)});`
+    + `location.href=${JSON.stringify(proxyBase)}+"/site?url="+encodeURIComponent(u.toString());},true);})();<\/script>`;
+  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + inject);
+  else doc = inject + doc;
+  return doc;
+}
+async function sitePage(rawUrl, proxyBase) {
+  let u = readerUrlAllowed(rawUrl);
+  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain" } });
+  for (let hop = 0; hop <= 4; hop++) {
+    let r;
+    try {
+      r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000);
+    } catch { return siteErrorPage(u); }
+    if ([301,302,303,307,308].includes(r.status)) {
+      const loc = r.headers.get("location"); if (!loc) break;
+      u = readerUrlAllowed(new URL(loc, u).toString());
+      if (!u) return siteErrorPage(null);
+      continue;
+    }
+    const ct = r.headers.get("content-type") || "";
+    if (!r.ok || !/text\/html|application\/xhtml/i.test(ct)) return siteErrorPage(u);
+    const html = rewriteSiteHtml(await r.text(), u.toString(), proxyBase);
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
+  }
+  return siteErrorPage(u);
+}
+function siteErrorPage(u) {
+  const url = u ? u.toString() : "";
+  return new Response(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><p>Site eka athulen pennanna bari una.</p><script>try{parent.postMessage({rsSite:"error",url:${JSON.stringify(url)}},"*")}catch(e){}<\/script></body>`,
+    { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 async function readPage(rawUrl, env) {
   const start = readerUrlAllowed(rawUrl);
   if (!start) return { error: "This link cannot be opened in the reader.", status: 400 };
@@ -2620,6 +2672,9 @@ export default {
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+    }
+    if (reqUrl.pathname === "/site") {
+      return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "", env);
