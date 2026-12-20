@@ -724,7 +724,7 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
 }
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
-  const [site, bing, web, commons] = await Promise.allSettled([
+  const [site, bing, web, commons, wiki] = await Promise.allSettled([
     ent ? fetchDomainSite(query) : Promise.resolve(null),
     fetchBingImages(query),
     fetchBingWebBatch(query, 1),
@@ -737,6 +737,16 @@ export async function fetchImages(query) {
         const ii = pg.imageinfo?.[0]; if (!ii) return null;
         return { title: pg.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, ""), url: ii.descriptionurl, thumb: ii.thumburl || ii.url, source: "commons" };
       }).filter(Boolean);
+    })(),
+    (async () => {
+      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+        thumb: pg.thumbnail.source, source: "wikipedia-image",
+      }));
     })(),
   ]);
   const out = [], seen = new Set();
@@ -755,6 +765,7 @@ export async function fetchImages(query) {
   }));
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
+  if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
@@ -775,7 +786,16 @@ export async function fetchYouTubeVideos(query) {
     ...variants.map((v) => fetchBingWeb(v)),
   ]);
   const out = [], seen = new Set();
-  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k || seen.has(k)) return; seen.add(k); out.push(v); };
+  const byKey = new Map();
+  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k) return;
+    const prev = byKey.get(k);
+    if (prev) { // enrich first-seen row with duration/date/channel it lacked
+      if (!prev.duration && v.duration) { prev.duration = v.duration; prev.durationSec = v.durationSec || 0; }
+      if (!prev.date && v.date) prev.date = v.date;
+      if ((!prev.channel || prev.channel === "YouTube") && v.channel) prev.channel = v.channel;
+      return;
+    }
+    seen.add(k); byKey.set(k, v); out.push(v); };
   // Official channel videos are trusted (Sinhala titles may not match the query text).
   if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
   const found = [];
