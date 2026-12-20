@@ -874,3 +874,12 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
   assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
 });
 console.log("serp7-reapply "+n+" passed");
+
+const { ROBOT_LIST, cleanRobotCommand } = await import("./worker.js");
+t("javes robots list+command clean",()=>{
+  assert.equal(ROBOT_LIST.length,4);
+  assert.deepEqual(cleanRobotCommand("crawl","  Lankawe sites   wadi karanna "),{robot:"crawl",command:"Lankawe sites wadi karanna"});
+  assert.equal(cleanRobotCommand("bad","hello world"),null);
+  assert.equal(cleanRobotCommand("crawl","token=abc123456"),null);
+});
+console.log("robots "+n+" passed");

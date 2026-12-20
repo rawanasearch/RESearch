@@ -2738,6 +2738,29 @@ export async function crawlStats(env) {
     abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
+/* ---------- JAVES Robots command center ---------- */
+export const ROBOT_LIST = [
+  { id:"crawl", name:"Crawl robots 25", desc:"Winadi 8n 8ta web pages index karanawa (4500/day)", every:"8m" },
+  { id:"study", name:"Google study robots 10", desc:"Winadi 15n 15ta RESearch Google wage hadanawa", every:"15m" },
+  { id:"travel", name:"Travel tab robot", desc:"Winadi 15n 15ta Travel tab eka hadanawa", every:"15m" },
+  { id:"javes", name:"JAVES agents 12", desc:"JAVES + Tony agents", every:"chat" },
+];
+export function cleanRobotCommand(robot, command){
+  const r=String(robot||"crawl").toLowerCase().trim();
+  const c=String(command||"").replace(/\s+/g," ").trim().slice(0,500);
+  if(!ROBOT_LIST.some(x=>x.id===r)) return null;
+  if(c.length<3) return null;
+  if(/(password|secret|token|api[_ -]?key)\s*[:=]/i.test(c)) return null;
+  return {robot:r, command:c};
+}
+async function loadRobotCommands(env){
+  if(!env.POSTS_KV) return [];
+  const v=await env.POSTS_KV.get("javes:commands","json").catch(()=>null);
+  return Array.isArray(v)?v:[];
+}
+async function saveRobotCommands(env,list){
+  if(env.POSTS_KV) await env.POSTS_KV.put("javes:commands",JSON.stringify(list.slice(0,100)));
+}
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
@@ -3012,6 +3035,29 @@ export default {
         { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+    }
+
+    if (reqUrl.pathname === "/robots" && request.method === "GET") {
+      const stats = await crawlStats(env);
+      const commands = await loadRobotCommands(env);
+      return new Response(JSON.stringify({ ok:true, robots:ROBOT_LIST, stats, commands:commands.slice(0,20) }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
+    }
+    if (reqUrl.pathname === "/robots/commands" && request.method === "GET") {
+      return new Response(JSON.stringify({ ok:true, commands:(await loadRobotCommands(env)).slice(0,50) }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
+    }
+    if (reqUrl.pathname === "/robots/command" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const clean = cleanRobotCommand(body.robot, body.command);
+      if (!clean) return new Response(JSON.stringify({ error: "Robot ho command eka hari na. Password/token danna epa." }),
+        { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const item = { id: Date.now().toString(36)+Math.random().toString(36).slice(2,7), ...clean, status:"pending", at:new Date().toISOString(), via:"javes" };
+      const m = clean.command.match(/https?:\/\/[^\s]+/i);
+      if (m) { const u=crawlableUrl(m[0]); if(u){ const added=await enqueueUrls(env,[u],0,"submit"); item.status=added>0?"queued-crawl":"pending"; item.url=u; } }
+      const list = await loadRobotCommands(env); list.unshift(item); await saveRobotCommands(env,list);
+      return new Response(JSON.stringify({ ok:true, command:item }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (reqUrl.pathname === "/site" && request.method === "GET") {
