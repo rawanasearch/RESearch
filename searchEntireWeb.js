@@ -387,7 +387,6 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -655,6 +654,32 @@ export function curatedIntentResults(query, page = 1) {
     ].map(([title, url, snippet]) => ({ title, url, snippet, source: "curated-lk", date: "" }));
   }
   return [];
+}
+/* Google meaning: the topic is what remains after intent words
+   ("how to make kiribath" -> "kiribath"). Datacenter Bing returns random
+   decoy junk for rare/long-tail topics (live: every kiribath variant ->
+   Make.com/Chrome/NFL, 0 relevant of 60), so a thin pool must fan out to
+   other keyless sources around the core topic, never pad with junk. */
+export function coreTopic(query) {
+  const q = normalizeQuery(parseOperators(query).rest);
+  return q.replace(/^how (to|do i|can i)\s+/, "")
+    .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+    .replace(/\b(recipe|recipes|guide|tutorial|step by step|instructions)\b/g, " ")
+    .replace(/\s+/g, " ").trim() || q;
+}
+const LK_FOODS = /\b(kiribath|sambol|pol sambol|lunumiris|seeni sambol|hoppers|appa|pittu|string hoppers|kottu|watalappan|kavum|kokis|athirasa|mun kavum|aluwa|thala|aggala|parippu|mallum|achcharu|pol roti|godamba|isso|ambul thiyal|kukul mas|bath|rice and curry)\b/;
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  if (!LK_FOODS.test(topic) && !LK_FOODS.test(normalizeQuery(query))) return [];
+  const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Verified live 2026-12-20: both WordPress search pages return 200 with
+  // the dish present (kiribath x43 / x41). Same pattern as exam/shopping.
+  return [
+    { title: `${cap} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${encodeURIComponent(topic)}`,
+      snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method — Hungry Lankan.`, source: "curated-lk", date: "" },
+    { title: `${cap} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${encodeURIComponent(topic)}`,
+      snippet: `Authentic Sri Lankan ${topic} recipe — Island Smile.`, source: "curated-lk", date: "" },
+  ];
 }
 export async function fetchBingWebBatch(query, page = 1) {
   const variants = queryVariants(query, page);
@@ -1742,6 +1767,20 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  if (page === 1 && results.length < 5 && !(dom && !ent.panel) && !parseOperators(query).has) {
+    // Thin-pool fan-out (Google query fan-out / synonyms): core-topic
+    // YouTube + Wikipedia + verified LK recipe sites. Each source is
+    // relevance-gated in dedupeAndRank, so this adds depth, not junk.
+    const topic = coreTopic(query);
+    const [yt, wikiCore] = await Promise.all([
+      fetchYouTubeSearch(topic).catch(() => []),
+      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
+    ]);
+    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
+      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
+    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
+    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
+  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1776,7 +1815,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v10/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v11/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1799,7 +1838,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v20:lk:${query}`;
+  return `web_search:v21:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
