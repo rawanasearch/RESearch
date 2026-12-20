@@ -629,9 +629,9 @@ export function parseDurationSec(text) {
   return parts.reduce((a, x) => a * 60 + x, 0);
 }
 export function relativeAgeToIso(text, now = Date.now()) {
-  const m = String(text || "").toLowerCase().match(/(\d+)\s*(minute|hour|day|week|month|year)s?\s+ago/);
+  const m = String(text || "").toLowerCase().match(/(\d+)\s*(minute|min|hour|hr|h|day|d|week|w|month|mo|year|y)s?\s+ago/);
   if (!m) return "";
-  const unit = { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[m[2]];
+  const unit = { minute: 6e4, min: 6e4, hour: 36e5, hr: 36e5, h: 36e5, day: 864e5, d: 864e5, week: 6048e5, w: 6048e5, month: 2592e6, mo: 2592e6, year: 31536e6, y: 31536e6 }[m[2]];
   return new Date(now - (+m[1]) * unit).toISOString();
 }
 export function parseYouTubeSearch(html) {
@@ -644,7 +644,7 @@ export function parseYouTubeSearch(html) {
     const unesc = (t) => { try { return JSON.parse(`"${t}"`); } catch { return t; } };
     const owner = (chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/) || [])[1] || "YouTube";
     const published = (chunk.match(/"publishedTimeText":\{"simpleText":"([^"]+)"/) || [])[1] || "";
-    const duration = (chunk.match(/"lengthText":\{(?:[^}]*?"simpleText":"([0-9:]+)")/) || [])[1] || "";
+    const duration = (chunk.match(/"lengthText":\{[\s\S]{0,300}?"simpleText":"([0-9:]+)"/) || [])[1] || "";
     seen.add(id);
     out.push({ title: unesc(titleM[1]), url: `https://www.youtube.com/watch?v=${id}`,
       snippet: `${unesc(owner)} · YouTube${published ? " · " + published : ""}`, channel: unesc(owner),
