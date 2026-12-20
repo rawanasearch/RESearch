@@ -1518,7 +1518,7 @@ export const LK_TEACHER_SEEDS = [
   "https://www.vertexaca.lk/",
   // Verified LK education / past-paper / notes sites (2026-12-20)
   "https://notes.lk/", "https://govdoc.lk/", "https://www.advancedlevel.lk/",
-  "https://studybank.lk/", "https://pastpaper.com.lk/", "https://pastpapers.club/",
+  "https://studybank.lk/", "https://pastpaper.lk/", "https://pastpaper.com.lk/", "https://pastpapers.club/",
   "https://hiroshmendis.com/", "https://academy.idasara.org/",
 ];
 export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
@@ -1529,6 +1529,8 @@ export const LK_TEACHER_QUERIES = [
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
   "Sri Lanka O/L maths science tuition teacher website", "Sri Lanka English tuition classes website",
   "Sri Lanka A/L ICT tuition teacher website", "Sri Lanka tuition institute classes website",
+  "Sri Lanka A/L commerce accounting tuition teacher website", "Sri Lanka scholarship exam tuition classes website",
+  "Sri Lanka term test past papers sinhala medium website", "Sri Lanka A/L arts tuition classes website",
 ];
 export function isLkHost(host) { return /\.lk$/i.test(String(host || "")); }
 export function isTeacherHost(host) {
