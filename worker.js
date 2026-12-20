@@ -1669,6 +1669,25 @@ export function isTeacherHost(host) {
   const h = String(host || "").replace(/^www\./, "").toLowerCase();
   return LK_TEACHER_HOSTS.some((t) => h === t || h.endsWith("." + t));
 }
+/* Crawl budget is per SITE (Google hostload): www.example.lk and
+   example.lk are one host for politeness, pause and batch caps, even
+   though both URLs may exist. Counting them separately let one site
+   take 6 of 25 robot slots and dodged a 429 host-pause via the twin. */
+export function hostKey(hostOrUrl) {
+  let h = String(hostOrUrl || "").toLowerCase();
+  try { if (h.includes("://")) h = new URL(h).hostname; } catch {}
+  return h.replace(/^www\./, "");
+}
+/* Thin page (Google: crawled, not indexed): a non-home page with almost
+   no real body text is a listing shell / JS stub, not a document. Its
+   links still get followed for discovery, but it earns no index slot
+   (and a stale indexed copy is dropped). Homepages and structured
+   (JSON-LD/OG) pages are exempt: many LK homepages are JS-heavy. */
+export function isThinPage({ url = "", text = "", structured = false } = {}) {
+  let path = "/"; try { path = new URL(url).pathname || "/"; } catch {}
+  if (path === "/" || structured) return false;
+  return String(text || "").replace(/\s+/g, " ").trim().length < 120;
+}
 /* URL canonicalisation, Google-style: tracking, session, sort/filter
    (faceted navigation), print/AMP and share parameters do not change the
    page's content, so those variants must collapse to ONE canonical URL
@@ -1714,6 +1733,16 @@ export function crawlableUrl(raw) {
   // are infinite thin duplicates — Google does not crawl/index them.
   for (const k of u.searchParams.keys())
     if (/^(s|search|query|keyword|keywords|kw)$/i.test(k)) return null;
+  // Thin archive shells (Google crawl waste): tag/author listings and
+  // calendar archives re-list the same posts; deep pagination likewise.
+  // The posts themselves arrive via sitemap/feed/links. A dated ARTICLE
+  // (/2026/12/20/slug) is not an archive and stays crawlable.
+  if (/\/(tag|tags|author)\//i.test(u.pathname)) return null;
+  if (/^\/(19|20)\d\d(\/(0?[1-9]|1[0-2])(\/(0?[1-9]|[12]\d|3[01]))?)?\/?$/.test(u.pathname)) return null;
+  const pageNo = (u.pathname.match(/\/page\/(\d+)\/?$/i) || [])[1];
+  if (pageNo && parseInt(pageNo, 10) >= 3) return null;
+  for (const k of ["paged", "m", "tag", "author"])
+    if (u.searchParams.has(k) && (k !== "paged" || parseInt(u.searchParams.get(k), 10) >= 3)) return null;
   if (norm.length > 300) return null;
   return norm;
 }
@@ -2150,7 +2179,7 @@ export function parseCommonCrawl(text, cap = 200) {
     let rec; try { rec = JSON.parse(line); } catch { continue; }
     const url = crawlableUrl(rec.url || "");
     if (!url) continue;
-    const host = new URL(url).hostname;
+    const host = hostKey(url);
     if (!isLkHost(host) || (perHost.get(host) || 0) >= 2) continue;
     perHost.set(host, (perHost.get(host) || 0) + 1);
     out.push(url);
@@ -2191,12 +2220,13 @@ async function discoverLkSites(env, stats) {
    then fill up to the politeness cap of 3/host. */
 export function selectBatch(queue, perRun, pausedHosts = null) {
   const batch = [], perHost = new Map(), taken = new Set();
+  const paused = pausedHosts ? new Set([...pausedHosts].map(hostKey)) : null;
   for (const cap of [1, 3]) {
     for (const item of queue) {
       if (batch.length >= perRun) return batch;
       if (taken.has(item.url)) continue;
-      const host = new URL(item.url).hostname;
-      if (pausedHosts?.has(host)) continue; // host paused (429/503): spend budget elsewhere
+      const host = hostKey(item.url); // www + apex share one budget
+      if (paused?.has(host)) continue; // host paused (429/503): spend budget elsewhere
       if ((perHost.get(host) || 0) >= cap) continue;
       perHost.set(host, (perHost.get(host) || 0) + 1);
       taken.add(item.url); batch.push(item);
@@ -2421,6 +2451,12 @@ export async function crawlOne(env, item, opts = {}) {
     const { docs: metaDocs, fileUrls: allFileUrls } = metaDocsFor(data, u.toString(), data.title);
     const fileUrls = directives.nofollow ? [] : allFileUrls;
     if (st.text) text = (st.text + " " + text).slice(0, 20000); // JSON-LD/OG terms indexed
+    if (isThinPage({ url: u.toString(), text: bodyText, structured: st.structured })) {
+      // Thin shell: follow its links, but no index slot; drop stale copy.
+      if (!opts.deferIndex) await removeFromIndex(env, docUrl).catch(() => {});
+      return { url: item.url, skipped: "thin", remove: true, removeUrl: docUrl,
+        links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, depth: item.depth || 0 };
+    }
     if (text.length < 40)
       return { url: item.url, skipped: "too little text", links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, depth: item.depth || 0 };
     const doc = { url: docUrl, title: data.title, description: data.description, text,
@@ -2466,6 +2502,15 @@ export async function crawlStats(env) {
       var dueRecrawl = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ?").bind(Date.now()).first().catch(() => null))?.n ?? null;
       var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
         .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
+      var queueTopHosts = [];
+      try {
+        const hostExpr = "substr(substr(url,instr(url,'://')+3),1,instr(substr(url,instr(url,'://')+3)||'/','/')-1)";
+        const qh = (await env.DB.prepare(`SELECT ${hostExpr} AS h, COUNT(*) AS n FROM crawl_queue GROUP BY h ORDER BY n DESC LIMIT 20`).all()).results || [];
+        const merged = new Map();
+        for (const r of qh) merged.set(hostKey(r.h), (merged.get(hostKey(r.h)) || 0) + r.n);
+        queueTopHosts = [...merged.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+          .map(([host, queued]) => ({ host, queued }));
+      } catch {}
       stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
         .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
       pages = p?.n || 0; queueSize = q?.n || 0;
@@ -2486,7 +2531,8 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "cron-8min-4500-day"],
+    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2529,7 +2575,8 @@ export async function runCrawl(env, opts = {}) {
   // expired entries pruned, paused hosts skipped so budget goes elsewhere.
   const hostPause = new Map();
   if (kv) { const saved = (await kv.get("crawl:hostPause", "json").catch(() => null)) || {};
-    for (const [h, until] of Object.entries(saved)) if (until > Date.now()) hostPause.set(h, until); }
+    for (const [h, until] of Object.entries(saved)) if (until > Date.now())
+      hostPause.set(hostKey(h), Math.max(until, hostPause.get(hostKey(h)) || 0)); }
   const batch = selectBatch(queue, perRun, new Set(hostPause.keys()));
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
   const concurrency = Math.min(25, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25));
@@ -2549,7 +2596,7 @@ export async function runCrawl(env, opts = {}) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function worker() {
     while (next < batch.length) {
-      const i = next++, item = batch[i], host = new URL(item.url).hostname;
+      const i = next++, item = batch[i], host = hostKey(item.url); // www+apex: one in-flight, one pause
       while (hostBusy.has(host)) await sleep(15);
       hostBusy.add(host);
       try {
