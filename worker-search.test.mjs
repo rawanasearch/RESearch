@@ -37,6 +37,15 @@ t("operators parse+filter",()=>{
   assert.ok(qvOps("site:gov.lk passport").some(x=>x.includes("site:gov.lk")));
 });
 console.log("operators "+n+" passed");
+const { coreTopic, curatedFoodResults } = await import("./searchEntireWeb.js");
+t("core topic + curated food",()=>{
+  assert.equal(coreTopic("how to make kiribath"),"kiribath");
+  assert.equal(coreTopic("pol sambol recipe"),"pol sambol");
+  const f=curatedFoodResults("how to make kiribath");
+  assert.equal(f.length,2); assert.ok(f[0].url.includes("hungrylankan.com/?s=kiribath"));
+  assert.equal(curatedFoodResults("best phone sri lanka").length,0);
+  assert.equal(curatedFoodResults("how to make money").length,0);
+});
 
 // v172: relevance gate, domain queries, query variants
 const { isRelevant, domainOfQuery, queryVariants } = await import("./searchEntireWeb.js");
