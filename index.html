@@ -555,6 +555,12 @@ html.rs-hc a{color:#ffff00}
 <style>.posts-wrap,.shorts-wrap{display:none!important}</style>
 <style>/* Speed/mobile UX (Google): 48px tap targets on phones */
 @media(max-width:720px){.ib,.nav-btn{min-width:48px;min-height:48px}.pg{min-width:48px;min-height:48px}.pill,.pill-btn{min-height:48px}.sug-row{min-height:48px}.rc-fb button{min-height:40px;padding:6px 14px}}
+/* Speed/mobile UX (Google Core Web Vitals INP/CLS): skip rendering off-screen
+   result cards + image-grid items until scrolled near (content-visibility),
+   reserve image-row box so thumbs do not shift layout while loading. */
+#rb .card{content-visibility:auto;contain-intrinsic-size:auto 140px}
+.img-grid a{content-visibility:auto;contain-intrinsic-size:auto 150px}
+.img-row img{aspect-ratio:4/3;object-fit:cover}
 </style>
 </head><body>
 <div id="bg-wall"></div>
@@ -1809,7 +1815,7 @@ async function renderBraveNews(q){
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
   $("#rb").innerHTML=rs.map(x=>{const t=Date.parse(x.date||x.age||"");const meta=[x.source||hostOf(x.url),t?relTime(t,uiLang()):""].filter(Boolean).join(" · ");
-    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
+    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
   return true;
 }
 /* Mobile bottom navigation */
@@ -1845,7 +1851,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){try{loadW
   feed.prepend(box);
   const row=box.querySelector("#shRow");
   const ready=()=>AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_");
-  const card=(x,badge)=>`<a class="sh-card" href="${esc(x.url)}" target="_blank" rel="noopener">${x.thumb?`<img loading="lazy" alt="" src="${esc(x.thumb)}">`:""}<span class="sh-c">${esc(badge)}</span><span class="sh-t">${esc(x.title||"")}</span></a>`;
+  const card=(x,badge)=>`<a class="sh-card" href="${esc(x.url)}" target="_blank" rel="noopener">${x.thumb?`<img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}">`:""}<span class="sh-c">${esc(badge)}</span><span class="sh-t">${esc(x.title||"")}</span></a>`;
   const saved=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){return[]}};
   function paint(list){
     const tt=saved().map((x,idx)=>`<div class="sh-wrapcard">${card(x,"TikTok")}<button class="sh-rm" type="button" data-idx="${idx}" aria-label="Remove TikTok link">✕</button></div>`).join("");
@@ -1982,7 +1988,7 @@ function renderWebPage(box){
   /* Knowledge panel (Google-style): brand, person + subject, description and
      official site/social links, all sourced from the official site. */
   const panel=ent.brand?`<div class="card rs-kpanel" style="padding:14px 16px;margin:10px 0">
-    ${ent.image?`<img loading="lazy" alt="" src="${esc(ent.image)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;margin-bottom:10px">`:""}
+    ${ent.image?`<img loading="lazy" decoding="async" alt="" src="${esc(ent.image)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;margin-bottom:10px">`:""}
     <div style="font-size:20px;font-weight:700">${esc(ent.brand)}</div>
     ${(ent.person||ent.subject)?`<div class="mu" style="font-size:13px;margin:2px 0 6px;text-transform:capitalize">${esc([ent.person,ent.subject].filter(Boolean).join(" · "))}</div>`:""}
     ${ent.description?`<p style="margin:6px 0;line-height:1.55">${esc(ent.description)}</p>`:""}
@@ -1995,9 +2001,9 @@ function renderWebPage(box){
     +(official?rcard(official.title||official.url,official.url,esc(official.snippet||""),null,official):"")
     +pages.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
     +((ent.channel||vids.length)?`<div class="rs-ent"><div class="img-h">▶️ YouTube${ent.channel?` · <a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">${esc(ent.brand||"Channel")}</a>`:""}</div>`
-      +(vids.length?`<div class="vid-row">${vids.map(v=>`<a class="vid-card" href="${esc(v.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="${esc(v.thumb)}"><span>${esc(v.title||"")}</span><span class="vid-meta">${esc(ent.brand||"YouTube")}${v.date?" · "+esc(String(v.date).slice(0,10)):""}</span></a>`).join("")}</div>`:"")+`</div>`:"")
-    +((ent.images||[]).length?`<div class="rs-ent"><div class="img-h">🖼️ Images</div><div class="img-row">${ent.images.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div></div>`:"")
-    +(sm?`<div class="rs-summary"><h3>✨ Summary</h3>${sm.image?`<img loading="lazy" alt="" src="${esc(sm.image)}">`:""}`
+      +(vids.length?`<div class="vid-row">${vids.map(v=>`<a class="vid-card" href="${esc(v.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="" src="${esc(v.thumb)}"><span>${esc(v.title||"")}</span><span class="vid-meta">${esc(ent.brand||"YouTube")}${v.date?" · "+esc(String(v.date).slice(0,10)):""}</span></a>`).join("")}</div>`:"")+`</div>`:"")
+    +((ent.images||[]).length?`<div class="rs-ent"><div class="img-h">🖼️ Images</div><div class="img-row">${ent.images.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div></div>`:"")
+    +(sm?`<div class="rs-summary"><h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
       +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:`<p>${esc(sm.text||"")}</p>`)
       +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div></div>`:"")
     +social.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
@@ -2144,7 +2150,7 @@ async function openWeather(){
     const items=((d&&d.posts)||[]).filter(p=>!p.hidden&&(p.reports||0)<MOD.hideAfterReports);
     const media=(p)=>!p.mediaUrl?"":(p.mediaType==="video"
       ?`<video class="post-media" src="${esc(p.mediaUrl)}" controls playsinline preload="metadata"></video>`
-      :`<img class="post-media" loading="lazy" alt="" src="${esc(p.mediaUrl)}">`);
+      :`<img class="post-media" loading="lazy" decoding="async" alt="" src="${esc(p.mediaUrl)}">`);
     list.innerHTML=items.length?items.map(p=>`<article class="post-card${p.pinned?" pinned":""}">${p.pinned?`<span class="tag">${esc(tx("post_pinned"))}</span>`:""}<div class="mu">${esc(p.author||"")} · ${esc((p.time||"").slice(0,16).replace("T"," "))}</div><p>${esc(p.text||"")}</p>${media(p)}<button class="lnk" type="button" data-report="${esc(p.id||"")}">${esc(tx("post_report"))}</button></article>`).join(""):`<div class="mu">${esc(tx("post_empty"))}</div>`;
   }
   document.addEventListener("click",async e=>{
@@ -2313,7 +2319,7 @@ async function renderQuickAnswers(q, box){
   }
   if(!calc&&!u&&!c){
     const kp=await knowledgePanel(q);
-    if(kp&&box.isConnected){box.insertAdjacentHTML("beforeend",`<div class="kp">${kp.thumb?`<img src="${esc(kp.thumb)}" alt="" loading="lazy">`:""}<div><b>${esc(kp.title)}</b><div class="mu">${esc(kp.desc)}</div><p>${esc(kp.extract.slice(0,300))}${kp.extract.length>300?"…":""}</p><a href="${esc(kp.url)}" target="_blank" rel="noopener">Read more ↗</a></div></div>`);}
+    if(kp&&box.isConnected){box.insertAdjacentHTML("beforeend",`<div class="kp">${kp.thumb?`<img src="${esc(kp.thumb)}" alt="" loading="lazy" decoding="async">`:""}<div><b>${esc(kp.title)}</b><div class="mu">${esc(kp.desc)}</div><p>${esc(kp.extract.slice(0,300))}${kp.extract.length>300?"…":""}</p><a href="${esc(kp.url)}" target="_blank" rel="noopener">Read more ↗</a></div></div>`);}
     const qs=await suggestedQuestions(q);
     if(qs.length&&box.isConnected){box.insertAdjacentHTML("beforeend",`<div class="paa"><div class="mu">Suggested questions</div>${qs.map(x=>`<button class="paa-q" type="button" data-sq="${esc(x.topic)}">${esc(x.question)}</button>`).join("")}</div>`);}
   }
@@ -2378,7 +2384,7 @@ function paintImgs(f){
     return true;
   });
   const bar=`<div class="fresh">${[["all","All"],["wide","Wide"],["tall","Tall"],["large","Large"]].map(([v,l])=>`<button type="button" class="pill-btn${v===f?" on":""}" data-imgf="${v}">${l}</button>`).join("")}</div>`;
-  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"><span>${esc(x.title||"")}</span><span class="mu">${esc(hostOf(x.url))}</span></a>`).join("")}</div>`;
+  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"><span>${esc(x.title||"")}</span><span class="mu">${esc(hostOf(x.url))}</span></a>`).join("")}</div>`;
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-imgf]");if(b){paintImgs(b.dataset.imgf);}});
 /* Lazy images everywhere (news, shorts, posts, results) so the page loads faster */
@@ -2479,7 +2485,7 @@ async function renderVideos(q){
         <h3 class="vid-title"><a href="${esc(v.url)}" data-vidx="${idx}">${esc(v.title)}</a></h3>
         <div class="vid-body">
           <div class="vid-thumb-wrap" data-vidx="${idx}">
-            <img loading="lazy" class="vid-thumb-img" src="${esc(v.thumb||fb)}" alt="${esc(v.title)}" onerror="this.onerror=null;this.src='${fb}'">
+            <img loading="lazy" decoding="async" class="vid-thumb-img" src="${esc(v.thumb||fb)}" alt="${esc(v.title)}" onerror="this.onerror=null;this.src='${fb}'">
             <div class="vid-play-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
             <span class="vid-duration">${esc(v.duration||"Video")}</span>
           </div>
@@ -2514,7 +2520,7 @@ async function renderShorts(q){
   }
   b.innerHTML=`<h3 style="margin-top:4px">📱 Shorts</h3><div class="shorts-grid">${vids.map((v,idx)=>{
     const fb=makeThumbFallback(v.title);
-    return`<div class="short-card" data-vidx="${idx}"><img loading="lazy" class="short-img" src="${esc(v.thumb||fb)}" alt="${esc(v.title)}" onerror="this.onerror=null;this.src='${fb}'"><div class="short-overlay"><div class="short-title">${esc(v.title)}</div><div class="short-meta"><span>▶ ${esc(v.channel)}</span><span>·</span><span>${esc(v.duration||"Short")}</span></div></div></div>`;
+    return`<div class="short-card" data-vidx="${idx}"><img loading="lazy" decoding="async" class="short-img" src="${esc(v.thumb||fb)}" alt="${esc(v.title)}" onerror="this.onerror=null;this.src='${fb}'"><div class="short-overlay"><div class="short-title">${esc(v.title)}</div><div class="short-meta"><span>▶ ${esc(v.channel)}</span><span>·</span><span>${esc(v.duration||"Short")}</span></div></div></div>`;
   }).join("")}</div>`;
   b.querySelectorAll("[data-vidx]").forEach(el=>{
     el.onclick=()=>{const v=LAST_VIDS[+el.dataset.vidx];if(v)openVidOut(v);};
@@ -2600,7 +2606,7 @@ async function render(){
       const d=await gj(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=24&prop=imageinfo&iiprop=url&iiurlwidth=320&format=json&origin=*`);
       if(my!==Q+TAB)return;
       const p=Object.values(d.query?.pages||{}).map(p=>p.imageinfo?.[0]).filter(Boolean);
-      b.innerHTML=p.length?`<div class="imgs">${p.map(i=>`<a href="${esc(i.descriptionurl)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(i.thumburl)}" alt="${esc(q)}"></a>`).join("")}</div>`:`<div class="card">No images found. <a target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}">Search images on Google ↗</a></div>`;
+      b.innerHTML=p.length?`<div class="imgs">${p.map(i=>`<a href="${esc(i.descriptionurl)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(i.thumburl)}" alt="${esc(q)}"></a>`).join("")}</div>`:`<div class="card">No images found. <a target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}">Search images on Google ↗</a></div>`;
     }catch(e){b.innerHTML=`<div class="card">No images loaded. <a target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}">Search images on Google</a></div>`;}
   }
   if(TAB==="news"&&await renderBraveNews(q))return;
@@ -2619,12 +2625,12 @@ async function render(){
       b.innerHTML=docs.length?`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${docs.map(k=>{
         const cv=k.cover_i?`https://covers.openlibrary.org/b/id/${k.cover_i}-M.jpg`:"";
         const url=`https://openlibrary.org${k.key}`;
-        return`<div class="card book-card">${cv?`<img loading="lazy" class="book-cover" src="${cv}" alt="">`:""}<div><h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(url)}">${esc(k.title)}</a></h3><div class="mu">${esc((k.author_name||[]).slice(0,2).join(", "))}</div><div class="mu" style="font-size:12px">${k.first_publish_year||""}</div></div></div>`;
+        return`<div class="card book-card">${cv?`<img loading="lazy" decoding="async" class="book-cover" src="${cv}" alt="">`:""}<div><h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(url)}">${esc(k.title)}</a></h3><div class="mu">${esc((k.author_name||[]).slice(0,2).join(", "))}</div><div class="mu" style="font-size:12px">${k.first_publish_year||""}</div></div></div>`;
       }).join("")}</div>`:`<div class="card">No books found. <a target="_blank" rel="noopener" href="https://books.google.com/books?q=${encodeURIComponent(q)}">Search Google Books ↗</a></div>`;
     }catch(e){b.innerHTML=`<div class="card"><a target="_blank" rel="noopener" href="https://books.google.com/books?q=${encodeURIComponent(q)}">Search Google Books for “${esc(q)}” ↗</a></div>`;}
   }
   if(TAB==="web"){const w=document.createElement("div");b.appendChild(w);webRes(w,q);}
-  if(TAB==="map"){b.innerHTML=`<iframe title="Map" style="width:100%;height:480px;border:0;border-radius:16px" loading="lazy" src="https://maps.google.com/maps?q=${encodeURIComponent(q)}&output=embed"></iframe><p><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}">Open in OpenStreetMap</a></p>`;}
+  if(TAB==="map"){b.innerHTML=`<iframe title="Map" style="width:100%;height:480px;border:0;border-radius:16px" loading="lazy" decoding="async" src="https://maps.google.com/maps?q=${encodeURIComponent(q)}&output=embed"></iframe><p><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}">Open in OpenStreetMap</a></p>`;}
 }
 
 /* Safe Shield: URL checks that need no API key. Returns level + the reasons (shown to the user). */
@@ -2662,7 +2668,7 @@ function rcard(title,url,snip,site,extra){
   const siteName=host.split(".")[0].replace(/[-_]/g," ").replace(/\b\w/g,ch=>ch.toUpperCase());
   const date=extra&&extra.date?String(extra.date).slice(0,10):"";
   const sitelinks=extra&&extra.sitelinks&&extra.sitelinks.length?`<div class="rc-sitelinks">${extra.sitelinks.map(x=>`<a href="${esc(x.url)}">${esc(x.title)}</a>`).join("")}</div>`:"";
-  return `<article class="rc"><div class="rc-src"><img loading="lazy" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
+  return `<article class="rc"><div class="rc-src"><img loading="lazy" decoding="async" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32"><span class="rc-sitewrap"><span class="rc-site">${esc(siteName)}</span><span class="rc-crumb">${esc(crumb)}</span></span>${srcKind(url)?`<span class="tag kind">${esc(srcKind(url))}</span>`:""}${PF().shield?`<span class="tb tb-${c}" data-u="${esc(url)}" title="${esc(analyzeUrl(url).reasons.join(" · "))}">${l}</span>`:""}<button class="rc-bm" data-u="${esc(url)}" data-t="${esc(title)}" title="Save" aria-label="Save">${isBm(url)?"★":"☆"}</button></div><a class="rc-t" data-lvl="${c}" ${PF().newtab?'target="_blank" rel="noopener"':''} href="${esc(url)}">${esc(title)}</a><p class="rc-s">${date?`<span class="rc-date">${esc(date)} — </span>`:""}${snip}</p>${sitelinks}<div class="rc-fb"><button type="button" data-fb="up" data-u="${esc(url)}" aria-label="Helpful">👍</button><button type="button" data-fb="down" data-u="${esc(url)}" aria-label="Not helpful">👎</button><span class="mu fbmsg"></span></div><div class="rc-act"><button type="button" class="rc-later" data-u="${esc(url)}" data-t="${esc(title)}">🔖 Later</button><button type="button" class="rc-share" data-u="${esc(url)}" data-t="${esc(title)}">↗ Share</button><button type="button" class="rc-rep" data-u="${esc(url)}">🚩 Report</button></div></article>`}
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
 function aiCard(q){
   const el=document.createElement("div");el.className="card aio";
@@ -2681,7 +2687,7 @@ function aiCard(q){
     const sources=(r.sources||r.results||[]).filter(x=>x&&(x.url||x.link)).slice(0,6);
     p.innerHTML=(r.img?`<img src="${esc(r.img)}" alt="" style="float:right;max-width:120px;border-radius:10px;margin:0 0 6px 10px">`:"")+citeHtml(r.text,sources)+(r.src&&r.src!=="AI"?` <span class="mu">— ${esc(r.src)}${r.url?` · <a target="_blank" rel="noopener" href="${esc(r.url)}">source</a>`:""}</span>`:"");
     if(sources.length){
-      chips.innerHTML=`<div class="src-cards">${sources.map((x,i)=>{const h=x.host||hostOf(x.url||x.link);return `<a class="src-card" target="_blank" rel="noopener" href="${esc(x.url||x.link)}"><span><img loading="lazy" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=32">${esc(h)} · [${i+1}]</span><b>${esc(x.title||h)}</b></a>`}).join("")}</div>`;
+      chips.innerHTML=`<div class="src-cards">${sources.map((x,i)=>{const h=x.host||hostOf(x.url||x.link);return `<a class="src-card" target="_blank" rel="noopener" href="${esc(x.url||x.link)}"><span><img loading="lazy" decoding="async" alt="" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=32">${esc(h)} · [${i+1}]</span><b>${esc(x.title||h)}</b></a>`}).join("")}</div>`;
     }
     const fu=el.querySelector(".fu-chips");
     if(fu&&(r.followups||[]).length){
@@ -2711,7 +2717,7 @@ async function webRes(w,q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")&&/\b(news|today|breaking|cricket|football|match|election|live score)\b/i.test(q)){
     gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,5);if(!rs.length)return;
-      nBox.innerHTML=`<div class="img-h">📰 Top stories</div>`+rs.map(x=>`<article class="rc"><a class="rc-t" target="_blank" rel="noopener" href="${esc(x.url)}">${esc(x.title||x.url)}</a><p class="rc-s">${x.date?`<span class="rc-date">${esc(String(x.date).slice(0,16))} — </span>`:""}${esc(x.snippet||"")}</p><div class="mu" style="font-size:12px">${esc(x.source||"")}</div>${x.thumb?`<img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:220px;border-radius:10px;margin-top:6px">`:""}</article>`).join("");
+      nBox.innerHTML=`<div class="img-h">📰 Top stories</div>`+rs.map(x=>`<article class="rc"><a class="rc-t" target="_blank" rel="noopener" href="${esc(x.url)}">${esc(x.title||x.url)}</a><p class="rc-s">${x.date?`<span class="rc-date">${esc(String(x.date).slice(0,16))} — </span>`:""}${esc(x.snippet||"")}</p><div class="mu" style="font-size:12px">${esc(x.source||"")}</div>${x.thumb?`<img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:220px;border-radius:10px;margin-top:6px">`:""}</article>`).join("");
     }).catch(()=>{});
   }
   const pBox=document.createElement("div");pBox.className="img-strip";w.appendChild(pBox);
@@ -2729,13 +2735,13 @@ async function webRes(w,q){
 
   fetchLiveVideos(q).then(items=>{
     if(k!==Q)return;const vs=(items||[]).slice(0,4);if(!vs.length)return;
-    vBox.innerHTML=`<div class="img-h">Videos</div><div class="vid-row">${vs.map(v=>`<a class="vid-card" href="${esc(v.url||"")}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="${esc(v.thumb||"")}"><span>${esc(v.title||"")}</span></a>`).join("")}</div>`;
+    vBox.innerHTML=`<div class="img-h">Videos</div><div class="vid-row">${vs.map(v=>`<a class="vid-card" href="${esc(v.url||"")}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="" src="${esc(v.thumb||"")}"><span>${esc(v.title||"")}</span></a>`).join("")}</div>`;
   }).catch(()=>{});
 
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,36);
-      if(rs.length)imgBox.innerHTML=`<div class="img-h">Images</div><div class="img-row">${rs.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div>`;
+      if(rs.length)imgBox.innerHTML=`<div class="img-h">Images</div><div class="img-row">${rs.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div>`;
     }).catch(()=>{});
   }
   const qaBox=document.createElement("div");qaBox.className="qa-box";w.appendChild(qaBox);
@@ -2821,7 +2827,7 @@ const ago=d=>{const m=(Date.now()-new Date(String(d).replace(" ","T")+"Z"))/6e4;
 const nf=async u=>{try{return(await gj("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(u))).items||[]}catch(e){return[]}};
 function nchips(){$("#nc").innerHTML=NS.map((x,i)=>`<button class="ctl" data-i="${i}" style="${i==NI?"border-color:var(--ac);color:var(--ac);font-weight:600":""}">${esc(x[0])}</button>`).join("")}
 async function loadNews(){const x=NS[NI];nchips();$("#nSL").innerHTML='<div class="sk"></div>';let it=await nf(x[1]);if(!it.length&&x[2])it=await nf(gn(x[2]));
-$("#nSL").innerHTML=it.length?it.slice(0,12).map(i=>{const im=i.thumbnail||i.enclosure?.link||"";return`<div class="card">${/^https?:/.test(im)?`<img loading="lazy" src="${esc(im)}" alt="" style="width:100%;height:110px;object-fit:cover;border-radius:10px;margin-bottom:8px" onerror="this.remove()">`:""}<h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(i.link)}">${esc(i.title)}</a></h3><div class="mu">${esc(x[0])} · ${ago(i.pubDate)}</div></div>`}).join(""):FB([[x[0],"https://"+(x[2]||"news.google.com")]]);
+$("#nSL").innerHTML=it.length?it.slice(0,12).map(i=>{const im=i.thumbnail||i.enclosure?.link||"";return`<div class="card">${/^https?:/.test(im)?`<img loading="lazy" decoding="async" src="${esc(im)}" alt="" style="width:100%;height:110px;object-fit:cover;border-radius:10px;margin-bottom:8px" onerror="this.remove()">`:""}<h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(i.link)}">${esc(i.title)}</a></h3><div class="mu">${esc(x[0])} · ${ago(i.pubDate)}</div></div>`}).join(""):FB([[x[0],"https://"+(x[2]||"news.google.com")]]);
 $("#nt").textContent="· updated "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
 $("#nc").onclick=e=>{const b=e.target.closest("button");if(b){NI=+b.dataset.i;loadNews()}};$("#nr").onclick=loadNews;
 setInterval(loadNews,3e5);document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadNews()});
@@ -3023,7 +3029,7 @@ function ttCompress(file){return new Promise((res,rej)=>{const url=URL.createObj
     c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c.toDataURL("image/jpeg",0.72));};
   img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("image"));};img.src=url;});}
 function ttCard(p){
-  const photos=(p.photos||[]).map(s=>`<img src="${esc(s)}" alt="${esc(p.name)} photo" loading="lazy" style="width:100%;border-radius:10px;margin:6px 0">`).join("");
+  const photos=(p.photos||[]).map(s=>`<img src="${esc(s)}" alt="${esc(p.name)} photo" loading="lazy" decoding="async" style="width:100%;border-radius:10px;margin:6px 0">`).join("");
   const map=(p.lat!=null&&p.lng!=null)?`<a href="https://www.google.com/maps/search/?api=1&amp;query=${p.lat},${p.lng}" target="_blank" rel="noopener">📍 Map</a>`:"";
   const vids=(p.videos||[]).map(v=>`<a href="${esc(v)}" target="_blank" rel="noopener">▶ Video</a>`).join(" · ");
   const dir=(p.lat!=null&&p.lng!=null)?`<a href="https://www.google.com/maps/dir/?api=1&amp;destination=${p.lat},${p.lng}&amp;travelmode=driving" target="_blank" rel="noopener">🧭 දිශා</a>`:"";
@@ -3546,7 +3552,7 @@ document.addEventListener("click",e=>{
   let src;
   if(b.dataset.mapEmbed){src="https://www.google.com/maps?q="+encodeURIComponent(b.dataset.mapEmbed)+"&z=15&output=embed";}
   else{const [n,a]=b.dataset.lkMap.split("|");src="https://www.google.com/maps?q="+encodeURIComponent(n+" "+a+" Sri Lanka")+"&z=14&output=embed";}
-  box.innerHTML=`<iframe title="Google Map" src="${src}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" style="width:100%;height:240px;border:0;border-radius:10px"></iframe>`;
+  box.innerHTML=`<iframe title="Google Map" src="${src}" loading="lazy" decoding="async" referrerpolicy="no-referrer-when-downgrade" style="width:100%;height:240px;border:0;border-radius:10px"></iframe>`;
   box.hidden=false;
   b.textContent="🗺️ Map වහන්න";
 });
@@ -3870,7 +3876,7 @@ document.addEventListener("rs:lang",()=>{const mbd=document.getElementById("mbd"
 /* ===== v123: Bonbon (Hikkaduwa) and a photo per Sri Lanka card, stored on this device ===== */
 function lkPhotoHtml(name){
   const p=RS.get("rs_lkphotos",{})[name];
-  return p?`<img src="${esc(p)}" alt="${esc(name)}" loading="lazy" style="width:100%;border-radius:10px;margin:6px 0;max-height:200px;object-fit:cover">`:"";
+  return p?`<img src="${esc(p)}" alt="${esc(name)}" loading="lazy" decoding="async" style="width:100%;border-radius:10px;margin:6px 0;max-height:200px;object-fit:cover">`:"";
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-lkphoto]");if(!b)return;
@@ -4587,7 +4593,7 @@ function renderSV(msg){
   const label=cur?(cur.p==="yt"?"YouTube Shorts":"TikTok"):"";
   box.innerHTML=`<div style="display:flex;gap:6px;margin-bottom:8px"><input id="svIn" type="url" placeholder="YouTube Shorts හෝ TikTok link" aria-label="Shorts link" style="flex:1"><button type="button" class="btn pri" id="svAdd">+ Add</button></div>
     ${msg?`<div class="mu" role="status" style="font-size:13px;margin-bottom:6px">${esc(msg)}</div>`:""}
-    ${cur?`<div style="position:relative;width:100%;max-width:360px;margin:0 auto;aspect-ratio:9/16;max-height:70vh;background:#000;border-radius:14px;overflow:hidden"><iframe title="${esc(label)} ${i+1}" src="${esc(svEmbed(cur))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" style="width:100%;height:100%;border:0"></iframe></div>
+    ${cur?`<div style="position:relative;width:100%;max-width:360px;margin:0 auto;aspect-ratio:9/16;max-height:70vh;background:#000;border-radius:14px;overflow:hidden"><iframe title="${esc(label)} ${i+1}" src="${esc(svEmbed(cur))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async" style="width:100%;height:100%;border:0"></iframe></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;max-width:360px;margin-left:auto;margin-right:auto"><button type="button" class="btn" id="svPrev" aria-label="Previous short">◀</button><span class="mu" style="font-size:13px">${i+1} / ${list.length} · ${esc(label)}</span><button type="button" class="btn" id="svNext" aria-label="Next short">▶</button><button type="button" class="btn" id="svDel" aria-label="Remove this short">🗑</button></div>`
     :`<p class="mu" style="font-size:13px">ඔයාගේ shorts links එකතු කරන්න. YouTube Shorts සහ TikTok (tiktok.com/@user/video/... link) වැඩ කරනවා.</p>`}`;
   box.onclick=e=>{
@@ -5390,7 +5396,7 @@ setTimeout(async()=>{
         ?`<img class="tt-media contain" data-tt-media src="${esc(src)}" alt="Shared photo">`
         :`<video class="tt-media" data-tt-media src="${esc(src)}" loop playsinline preload="metadata" ${window.TT_MUTED?"muted":""}></video>`;
     }else{
-      media=`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>`;
+      media=`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
     }
     return `<section class="tt-slide" data-tt-i="${i}" data-tt-key="${esc(k)}" aria-label="Short ${i+1}">
       ${media}
@@ -6399,9 +6405,9 @@ td,th{overflow-wrap:anywhere}
   }
   function closeSheet(){const sh=document.querySelector("#svBox .tt-sheet2");if(sh)sh.classList.remove("open");}
   function thumbHTML(it){
-    if(it.p==="yt")return `<img loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg" alt="">`;
+    if(it.p==="yt")return `<img loading="lazy" decoding="async" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg" alt="">`;
     if(it.p==="up"&&it.kind!=="image")return `<video muted playsinline preload="metadata" src="${esc(svMediaUrl(it))}"></video>`;
-    if(it.p==="up")return `<img loading="lazy" src="${esc(svMediaUrl(it))}" alt="">`;
+    if(it.p==="up")return `<img loading="lazy" decoding="async" src="${esc(svMediaUrl(it))}" alt="">`;
     return `<span class="tt-gplay">▶</span>`;
   }
   function gridHTML(list){
@@ -7883,9 +7889,9 @@ td,th{overflow-wrap:anywhere}
   }
   function closeOverlay(){stopPoll();const ov=document.querySelector("#svBox .tt-overlay");if(ov)ov.classList.remove("open");}
   function thumbHTML(it){
-    if(it.p==="yt")return `<img loading="lazy" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg" alt="">`;
+    if(it.p==="yt")return `<img loading="lazy" decoding="async" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg" alt="">`;
     if(it.p==="up"&&it.kind!=="image")return `<video muted playsinline preload="metadata" src="${esc(svMediaUrl(it))}"></video>`;
-    if(it.p==="up")return `<img loading="lazy" src="${esc(svMediaUrl(it))}" alt="">`;
+    if(it.p==="up")return `<img loading="lazy" decoding="async" src="${esc(svMediaUrl(it))}" alt="">`;
     return `<span class="tt-gplay">▶</span>`;
   }
   function gridHTML(list){
@@ -8214,11 +8220,11 @@ td,th{overflow-wrap:anywhere}
       if(!r.ok||d.error||!(d.blocks||[]).length)throw new Error(d.error||"empty");
       siteEl.textContent=d.site||siteEl.textContent;
       inner.innerHTML=(d.note?`<p style="background:rgba(255,193,7,.18);padding:10px 12px;border-radius:10px">${esc(d.note)}</p>`:"")+`<h1>${esc(d.title||"")}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
-        +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(b.text)}</h2>`:b.t==="li"?`<li>${esc(b.text)}</li>`:`<p>${esc(b.text)}</p>`).join("")
+        +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" decoding="async" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(b.text)}</h2>`:b.t==="li"?`<li>${esc(b.text)}</li>`:`<p>${esc(b.text)}</p>`).join("")
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka reader ekata kelinma denna na. RESearch athulema site eka pennanna try karanawa…</p><iframe src="${esc(url)}" style="width:100%;height:70vh;border:0;border-radius:12px;background:#fff" loading="lazy" referrerpolicy="no-referrer"></iframe><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button> <a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
+      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka reader ekata kelinma denna na. RESearch athulema site eka pennanna try karanawa…</p><iframe src="${esc(url)}" style="width:100%;height:70vh;border:0;border-radius:12px;background:#fff" loading="lazy" decoding="async" referrerpolicy="no-referrer"></iframe><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button> <a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
     }
   }
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
@@ -8377,7 +8383,7 @@ td,th{overflow-wrap:anywhere}
       const sm=window.WEB_SUMMARY;
       const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
       const box=document.createElement("div");box.className="rs-summary";
-      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" alt="" src="${esc(sm.image)}">`:""}`
+      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
         +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
                           :`<p>${esc(sm.text||"")}</p>`)
         +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;

@@ -599,3 +599,10 @@ td,th{overflow-wrap:anywhere}
 
 /* Speed/mobile UX (Google): 48px tap targets on phones */
 @media(max-width:720px){.ib,.nav-btn{min-width:48px;min-height:48px}.pg{min-width:48px;min-height:48px}.pill,.pill-btn{min-height:48px}.sug-row{min-height:48px}.rc-fb button{min-height:40px;padding:6px 14px}}
+
+/* Speed/mobile UX (Google Core Web Vitals INP/CLS): skip rendering off-screen
+   result cards + image-grid items until scrolled near (content-visibility),
+   reserve image-row box so thumbs do not shift layout while loading. */
+#rb .card{content-visibility:auto;contain-intrinsic-size:auto 140px}
+.img-grid a{content-visibility:auto;contain-intrinsic-size:auto 150px}
+.img-row img{aspect-ratio:4/3;object-fit:cover}
