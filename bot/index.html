@@ -1509,6 +1509,9 @@
       var el=document.getElementById(id); if(el) el.style.display="none"; });
     document.querySelectorAll('[data-menu="accPanel"],[data-menu="ghPanel"],[data-menu="aboutPanel"]').forEach(function(el){ el.style.display="none"; });
     var pl=document.getElementById("personaLine"); if(pl) pl.textContent="⚡ STARK — RESearch AI assistant";
+    /* RS_STARK_CLEAN8: Gemini panel eke JAVES/oyage-Cloudflare wording STARK ta hariyanna */
+    var gsub=document.querySelector("#geminiOverlay .sheet-sub"); if(gsub) gsub.textContent="Optional witharai — key ekak nathuwath STARK serama wada";
+    var gline=document.querySelector("#geminiOverlay .no-key-line"); if(gline) gline.innerHTML="✅ <strong>Default widiyata API key ona na.</strong> STARK ge free AI brain eken serama wada karanawa. Meeka kamathi nam witharak: obage free Gemini key eken <strong>real Gemini model ekenma</strong> uththara ganna puluwan. Key eka obage phone eke witharai.";
     if(!document.getElementById("starkGeminiChip")){
       var b=document.createElement("button"); b.type="button"; b.id="starkGeminiChip";
       b.textContent="✨ Gemini connect karanna (optional — key eka phone eke witharai)";
@@ -7471,6 +7474,14 @@
     return card;
   }
   function aboutText(){
+    /* RS_STARK_CLEAN8: STARK about — accounts/GitHub na, Madusara na */
+    if (IS_STARK) return "**Mama ⚡ STARK — RESearch AI assistant** 🤖\n\n" +
+      "- 🌐 Internet search sources ekka, 🔗 page/link kiyawanna, 🔬 **Deep Research**\n" +
+      "- 📄 File/🌐 website hadanna, 📝 **Canvas**, 🎯 goals, ⏰ reminders, 📋 wada plan\n" +
+      "- 🎨 Image hadanna/wenas karanna, 🖼️ photo balanna, ✨ **STARK Live** voice, 🌤️ weather, 💻 code runner\n" +
+      "- 🚫 **Aththa limits:** GitHub/personal accounts mata na (ewa JAVES ta witharai), phone/computer control karanna ba, call ganna ba, salli gewanna ba. Reminders wada karanne page eka open karala thiyeddi witharai\n" +
+      "- ✅ **API key ekak one na** — free AI brain eken serama wada. Kamathi nam witharak ✨ Gemini key ekak connect karanna puluwan; key eka obage phone eke witharai save wenne, chat eke type karanna epa\n\n" +
+      "Try karanna: \u201cSri Lanka news ada\u201d, \u201cColombo weather eka kohomada\u201d, \u201cmata goal ekak hadanna: English igena ganna\u201d.";
     return "**Mama JAVES, Madusara — JAVES + Tony ekathu una oyage ekama AI assistant** 🤖\n\n" +
       "- ⭐ **JAVES gen:** voice katha, JARVIS orb/HUD, agent personas, memory, reminders, robot/device ideas\n" +
       "- 🧠 **Tony gen:** 📚 knowledge documents (BM25 hoyanawa), 🔎 searchable memory, tool agents, 🧭 model routing, 💻 code runner (JS)\n" +
@@ -7544,9 +7555,12 @@
       claim();
       checkBrain(true).then(function(state){
         localReply(text, state === "online"
-          ? "🧠 Brain eka **online** ✅, Madusara — ✅ API key ona na, free AI brain eka oyage Cloudflare eke. 🔐 Accounts " + accountsConnectedCount() + "/3 connect (optional), 📚 knowledge documents " +
-            knowledgeDocs.length + "k, 🧠 memory notes " + memoryNoteCount() + "k thiyenawa."
-          : "🧠 Brain ekata connect wenna bari una, Madusara. Internet eka check karala aye balanna.", opts);
+          ? (IS_STARK
+              ? "🧠 Brain eka **online** ✅ — ✅ API key ona na, free AI brain eken wada karanawa. Prashnayak ahanna, mama uththara dennam."
+              : "🧠 Brain eka **online** ✅, Madusara — ✅ API key ona na, free AI brain eka oyage Cloudflare eke. 🔐 Accounts " + accountsConnectedCount() + "/3 connect (optional), 📚 knowledge documents " +
+                knowledgeDocs.length + "k, 🧠 memory notes " + memoryNoteCount() + "k thiyenawa.")
+          : (IS_STARK ? "🧠 Brain ekata connect wenna bari una. Internet eka check karala aye balanna."
+                      : "🧠 Brain ekata connect wenna bari una, Madusara. Internet eka check karala aye balanna."), opts); /* RS_STARK_CLEAN8 */
       });
       return true;
     }
@@ -7805,11 +7819,11 @@
     /* Token / API key ekak chat eke type kaloth: save karanneth na, AI ekata yawanneth na */
     if (text && looksLikeSecret(text)) {
       if (/\bAIza[0-9A-Za-z_-]{20,}\b/.test(text)) {
-        addMessageEl({ role:"assistant", content:"Madusara, key eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa. Kamathi nam witharak **“Gemini connect karanna”** kiyanna." }, true);
+        addMessageEl({ role:"assistant", content:(IS_STARK?"":"Madusara, ")+"key eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, "+BOT_NAME+" serama wada karanawa. Kamathi nam witharak **“Gemini connect karanna”** kiyanna." }, true);
         setStatus("✅ Token ona na — command ekak denna");
         return;
       }
-      addMessageEl({ role:"assistant", content:"Madusara, token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa." }, true);
+      addMessageEl({ role:"assistant", content:(IS_STARK?"":"Madusara, ")+"token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, "+BOT_NAME+" serama wada karanawa." }, true);
       setStatus("✅ Token ona na — command ekak denna");
       return;
     }
@@ -7873,7 +7887,7 @@
       }
     }
     if (text && /\b(github_pat_[A-Za-z0-9_]{15,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/.test(text)) {
-      addMessageEl({ role:"assistant", content:"Madusara, token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa. Kamathi nam witharak **“GitHub connect karanna”** kiyanna." }, true);
+      addMessageEl({ role:"assistant", content:(IS_STARK?"":"Madusara, ")+"token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, "+BOT_NAME+" serama wada karanawa."+(IS_STARK?" Mata GitHub/personal accounts na.":" Kamathi nam witharak **“GitHub connect karanna”** kiyanna.") }, true);
       setStatus("✅ Token ona na — command ekak denna");
       return;
     }
@@ -8364,7 +8378,7 @@
 
   /* ---------- Voice conversation mode (hands-free) ---------- */
   var GREET_KEY = "javes-greet-date-v1";
-  var GREETING = "Ayubowan Madusara. Mama JAVES, Tony ekka ekathu una oyage ekama assistant. Oyata mokakda ona?";
+  var GREETING = IS_STARK ? ("Ayubowan"+(starkUserName()?" "+starkUserName():"")+". Mama STARK, RESearch AI assistant. Oyata mokakda ona?") : "Ayubowan Madusara. Mama JAVES, Tony ekka ekathu una oyage ekama assistant. Oyata mokakda ona?"; /* RS_STARK_CLEAN8 */
   function todayKey(){ var d = new Date(); return d.getFullYear() + "-" + (d.getMonth()+1) + "-" + d.getDate(); }
   function greetingPending(){ return read(GREET_KEY) !== todayKey(); }
   function markGreeted(){ store(GREET_KEY, todayKey()); $("greetBar").classList.remove("show"); }
@@ -8375,13 +8389,13 @@
   $("greetBtn").addEventListener("click", function(){ speakGreeting(); });
   orbWrap.addEventListener("click", function(){
     if (greetingPending()) speakGreeting();
-    else speak("Mama JAVES, Madusara. Oyata mokakda ona?");
+    else speak(IS_STARK ? "Mama STARK. Oyata mokakda ona?" : "Mama JAVES, Madusara. Oyata mokakda ona?"); /* RS_STARK_CLEAN8 */
   });
 
   function setVoiceBtn(on){
     voiceModeBtn.classList.toggle("active", on);
     voiceModeBtn.setAttribute("aria-pressed", on ? "true" : "false");
-    voiceModeLabel.textContent = on ? "Nawaththanna — JAVES Live ahanawa" : "✨ JAVES Live — katha karanna";
+    voiceModeLabel.textContent = on ? ("Nawaththanna — "+BOT_NAME+" Live ahanawa") : ("✨ "+BOT_NAME+" Live — katha karanna"); /* RS_STARK_CLEAN8 */
   }
   function stopVoiceMode(note){
     voiceMode = false;
@@ -8967,7 +8981,7 @@
     $("geminiDisconnectBtn").hidden = !geminiConnected();
     geminiStatus(geminiConnected()
       ? "✅ Gemini key eka save wela thiyenawa me phone eke. Wena key ekak danna ona nam paste karala Save obanna."
-      : "Key ekak na — JAVES default no-key mode eken serama wada karanawa.");
+      : ("Key ekak na — "+BOT_NAME+" default no-key mode eken serama wada karanawa.")); /* RS_STARK_CLEAN8 */
     overlay.hidden = false;
     if (!geminiConnected()) setTimeout(function(){ $("geminiKeyInput").focus(); }, 60);
   }
