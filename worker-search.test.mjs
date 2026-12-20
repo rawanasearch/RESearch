@@ -132,7 +132,7 @@ t("worker video endpoint uses keyless youtube",()=>{
 console.log("v176 youtube "+n+" passed");
 
 // v156: search completeness (news/videos/images/related, strict relevance)
-const { parseNewsRss, parseYouTubeSearch, parseOgImage, relatedFor, queryIntent } = await import("./searchEntireWeb.js");
+const { parseNewsRss, parseYouTubeSearch, parseOgImage, relatedFor, queryIntent, parseDurationSec, relativeAgeToIso, extractPageImages } = await import("./searchEntireWeb.js");
 t("intent + related",()=>{
   assert.equal(queryIntent("sri lanka news today"),"news");
   assert.equal(queryIntent("best phone under 50000 sri lanka"),"shopping");
@@ -160,6 +160,12 @@ t("news rss parse (bing apiclick + image)",()=>{
 t("youtube search scrape parse",()=>{
   const html=`{"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka Cricket Highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2 days ago"}}}`;
   const v=parseYouTubeSearch(html);assert.equal(v.length,1);assert.equal(v[0].channel,"Sri Lanka Cricket");assert.ok(v[0].thumb.includes("abc123XYZ_-"));
+  assert.equal(parseDurationSec("12:34"),754);assert.equal(parseDurationSec("1:02:03"),3723);assert.equal(parseDurationSec(""),0);
+  assert.ok(Math.abs(Date.parse(relativeAgeToIso("3 days ago",1700000000000))-(1700000000000-3*864e5))<1000);
+  const vd=parseYouTubeSearch(`"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka cricket highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2 days ago"},"lengthText":{"simpleText":"12:34"}}`);
+  assert.equal(vd[0].duration,"12:34");assert.equal(vd[0].durationSec,754);assert.ok(vd[0].date);
+  const pi=extractPageImages(`<img src="/img/logo.png" width="800"><img src="/photos/team.jpg" alt="Sri Lanka team" width="800" height="450"><img src="/photos/small.jpg" width="80">`,"https://example.lk/news","News");
+  assert.equal(pi.length,1);assert.ok(pi[0].thumb.endsWith("/photos/team.jpg"));assert.equal(pi[0].title,"Sri Lanka team");
 });
 t("og:image parse",()=>{
   assert.equal(parseOgImage(`<meta property="og:image" content="/img/a.jpg">`,"https://example.lk/page"),"https://example.lk/img/a.jpg");

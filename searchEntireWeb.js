@@ -586,6 +586,17 @@ export function youtubeIdOf(url) {
   const m = String(url || "").match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
   return m ? m[1] : "";
 }
+export function parseDurationSec(text) {
+  const parts = String(text || "").trim().split(":").map((x) => parseInt(x, 10));
+  if (!parts.length || parts.some((x) => !Number.isFinite(x))) return 0;
+  return parts.reduce((a, x) => a * 60 + x, 0);
+}
+export function relativeAgeToIso(text, now = Date.now()) {
+  const m = String(text || "").toLowerCase().match(/(\d+)\s*(minute|hour|day|week|month|year)s?\s+ago/);
+  if (!m) return "";
+  const unit = { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[m[2]];
+  return new Date(now - (+m[1]) * unit).toISOString();
+}
 export function parseYouTubeSearch(html) {
   const out = [], seen = new Set();
   for (const chunk of String(html || "").split('"videoRenderer":{').slice(1)) {
@@ -596,10 +607,13 @@ export function parseYouTubeSearch(html) {
     const unesc = (t) => { try { return JSON.parse(`"${t}"`); } catch { return t; } };
     const owner = (chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/) || [])[1] || "YouTube";
     const published = (chunk.match(/"publishedTimeText":\{"simpleText":"([^"]+)"/) || [])[1] || "";
+    const duration = (chunk.match(/"lengthText":\{(?:[^}]*?"simpleText":"([0-9:]+)")/) || [])[1] || "";
     seen.add(id);
     out.push({ title: unesc(titleM[1]), url: `https://www.youtube.com/watch?v=${id}`,
       snippet: `${unesc(owner)} · YouTube${published ? " · " + published : ""}`, channel: unesc(owner),
-      source: "youtube", date: "", thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
+      source: "youtube", date: relativeAgeToIso(published), ageText: published,
+      duration, durationSec: parseDurationSec(duration),
+      thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
     if (out.length >= 20) break;
   }
   return out;
@@ -645,6 +659,12 @@ export async function fetchNews(query) {
       .then((r) => parseNewsRss(r.text)).catch(() => []),
     fetchText(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en&gl=LK&ceid=LK:en`, 300000)
       .then((r) => parseNewsRss(r.text, "Google News")).catch(() => []),
+    // Google News clusters many publishers per story; a second Bing variant
+    // (topic + Sri Lanka) surfaces LK publishers the plain query misses.
+    ...(lk && !/sri lanka/.test(q) ? [
+      fetchText(`https://www.bing.com/news/search?q=${encodeURIComponent(query + " sri lanka")}&format=rss`, 300000)
+        .then((r) => parseNewsRss(r.text)).catch(() => []),
+    ] : []),
     ...(lk ? LK_NEWS_FEEDS.map(([name, url]) =>
       fetchText(url, 300000).then((r) => parseNewsRss(r.text, name)).catch(() => [])) : []),
   ];
@@ -652,7 +672,7 @@ export async function fetchNews(query) {
   const terms = relevanceTerms(query).filter((t) => !["today", "news", "latest", "breaking"].includes(t));
   const seen = new Set(), out = [];
   for (const x of all) {
-    const k = x.title.toLowerCase().slice(0, 80); if (seen.has(k)) continue;
+    const k = x.title.toLowerCase().slice(0, 80); if (seen.has(k) || seen.has(x.url)) continue;
     // LK headlines are the answer for "sri lanka news today"; topic queries
     // (cricket) must mention the topic. No unrelated padding.
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
@@ -664,10 +684,10 @@ export async function fetchNews(query) {
       if (terms.filter((t) => x.title.toLowerCase().includes(t)).length < 2) continue;
     }
     if (!terms.length && !isLkFeed && !/sri lanka|lanka/.test(hay)) continue;
-    seen.add(k); out.push(x);
+    seen.add(k); seen.add(x.url); out.push(x);
   }
   out.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-  return out.slice(0, 15);
+  return out.slice(0, 20);
 }
 /* Images without an API key. Bing Images from datacenter IPs returns junk
    (dinosaurs for "sri lanka cricket"), so relevant images come from:
@@ -679,6 +699,29 @@ export function parseOgImage(html, baseUrl) {
   if (!m) return "";
   try { const u = new URL(decodeEntities(m[1]), baseUrl); return /^https?:$/.test(u.protocol) ? u.toString() : ""; } catch { return ""; }
 }
+export function extractPageImages(html, baseUrl, title = "", cap = 4) {
+  const out = [], seen = new Set();
+  for (const m of String(html || "").matchAll(/<img[^>]+>/gi)) {
+    const tag = m[0];
+    let src = (tag.match(/(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1] || "";
+    if (!src || src.startsWith("data:")) {
+      const ss = (tag.match(/srcset=["']([^"']+)["']/i) || [])[1] || "";
+      src = (ss.split(",").pop() || "").trim().split(/\s+/)[0] || "";
+    }
+    if (!src || src.startsWith("data:")) continue;
+    const w = +((tag.match(/width=["']?(\d+)/i) || [])[1] || 0);
+    const h = +((tag.match(/height=["']?(\d+)/i) || [])[1] || 0);
+    if ((w && w < 200) || (h && h < 120)) continue;
+    let u; try { u = new URL(decodeEntities(src), baseUrl); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) continue;
+    if (/(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo)/i.test(u.pathname)) continue;
+    const k = u.toString().split("?")[0]; if (seen.has(k)) continue; seen.add(k);
+    const alt = stripTags((tag.match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+    out.push({ title: alt || title, url: baseUrl, thumb: u.toString(), source: "page-image" });
+    if (out.length >= cap) break;
+  }
+  return out;
+}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons] = await Promise.allSettled([
@@ -686,7 +729,7 @@ export async function fetchImages(query) {
     fetchBingImages(query),
     fetchBingWebBatch(query, 1),
     (async () => {
-      const u = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json`;
+      const u = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json`;
       const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
       if (!r.ok) return [];
       const d = await r.json();
@@ -703,13 +746,14 @@ export async function fetchImages(query) {
   // og:image of top relevant pages (Google Images is mostly page images too)
   const pages = [...curatedIntentResults(query),
     ...(web.status === "fulfilled" ? dedupeAndRank(web.value.items || [], query) : [])]
-    .filter((r, i, a) => !/youtube\.com|facebook\.com/.test(r.url) && a.findIndex((x) => x.url === r.url) === i).slice(0, 8);
+    .filter((r, i, a) => !/youtube\.com|facebook\.com/.test(r.url) && a.findIndex((x) => x.url === r.url) === i).slice(0, 10);
   const ogs = await Promise.allSettled(pages.map(async (pg) => {
     const { text } = await fetchText(pg.url, 250000);
     const thumb = parseOgImage(text, pg.url);
-    return thumb ? { title: pg.title, url: pg.url, thumb, source: "page-image" } : null;
+    const imgs = extractPageImages(text, pg.url, pg.title);
+    return [...(thumb ? [{ title: pg.title, url: pg.url, thumb, source: "page-image" }] : []), ...imgs];
   }));
-  for (const o of ogs) if (o.status === "fulfilled" && o.value) push(o.value);
+  for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
@@ -718,7 +762,7 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }).slice(0, 24);
+  }).slice(0, 36);
 }
 export async function fetchYouTubeVideos(query) {
   const ent = entityOfQuery(query);
