@@ -1899,7 +1899,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v12/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1922,7 +1922,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v19:lk:${query}`;
+  return `web_search:v22:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
