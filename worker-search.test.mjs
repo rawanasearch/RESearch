@@ -722,3 +722,12 @@ t("entity5 panel image junk dropped",()=>{
   assert.deepEqual(imgs.map(i=>i.thumb),["https://srilankacricket.lk/team-photo.jpg"]);
 });
 console.log("entity5 "+n+" passed");
+
+t("ranking5b curated official above thin-pool youtube",()=>{
+  const r=rankResults([
+    {title:"Dialog data packages video",url:"https://youtube.com/watch?v=x",snippet:"dialog data packages",source:"youtube"},
+    {title:"Dialog Sri Lanka | Data Packages",url:"https://www.dialog.lk/",snippet:"dialog data packages official",source:"curated-lk"},
+  ],"dialog data packages");
+  assert.equal(r[0].url,"https://www.dialog.lk/");
+});
+console.log("ranking5b "+n+" passed");

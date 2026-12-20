@@ -1670,7 +1670,7 @@ export function rankResults(items, query, brandTerms = []) {
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
-    if (it.source === "curated-lk") score += 60; // verified LK source for this intent // RESearch's own crawled index
+    if (it.source === "curated-lk") score += 135; // verified official/LK source first (Google navigational): thin-pool YouTube (+110) must not bury ceb.lk/dialog.lk
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
     if (it.source === "official-social") score += 120;
@@ -2026,7 +2026,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v19/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2049,7 +2049,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v29:lk:${query}`;
+  return `web_search:v30:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
