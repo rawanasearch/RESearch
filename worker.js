@@ -1648,13 +1648,24 @@ export function isTeacherHost(host) {
   const h = String(host || "").replace(/^www\./, "").toLowerCase();
   return LK_TEACHER_HOSTS.some((t) => h === t || h.endsWith("." + t));
 }
+/* URL canonicalisation, Google-style: tracking, session, sort/filter
+   (faceted navigation), print/AMP and share parameters do not change the
+   page's content, so those variants must collapse to ONE canonical URL
+   instead of each eating crawl budget + an index slot as a "duplicate".
+   Content parameters (id, page, lang, cat, p...) are kept, and the rest
+   are sorted so ?b=1&a=2 and ?a=2&b=1 are the same URL. /amp and a bare
+   /index.html|php are the same document as the clean path. */
+const DROP_CRAWL_PARAMS = /^(utm_.*|fbclid|gclid|gbraid|wbraid|dclid|msclkid|twclid|li_fat_id|igshid|mc_cid|mc_eid|_ga|_gl|yclid|srsltid|gad_source|vero_.*|wickedid|ref|referrer|session.*|sid|phpsessid|jsessionid|sort|order|orderby|order_by|direction|per_page|filter.*|facet.*|min_price|max_price|rating_filter|replytocom|add-to-cart|removed_item|amp|output|print|share|shared)$/i;
 export function normalizeCrawlUrl(raw) {
   const u = readerUrlAllowed(raw);
   if (!u) return null;
   u.hash = "";
   for (const k of [...u.searchParams.keys()])
-    if (/^(utm_|fbclid|gclid|ref$|session|sid$|phpsessid)/i.test(k)) u.searchParams.delete(k);
+    if (DROP_CRAWL_PARAMS.test(k)) u.searchParams.delete(k);
+  u.searchParams.sort();
   if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
+  u.pathname = u.pathname.replace(/\/amp$/i, "") || "/";
+  if (!u.search) u.pathname = u.pathname.replace(/\/index\.(html?|php|aspx?)$/i, "") || "/";
   return u.toString();
 }
 export const FILE_KINDS = { pdf: "pdf", doc: "doc", docx: "doc", xls: "sheet", xlsx: "sheet",
@@ -1678,6 +1689,10 @@ export function crawlableUrl(raw) {
   // archives and assets are not queued (images are indexed from page alt/og).
   if (/\.(zip|rar|7z|apk|exe|dmg|mp3|mp4|mov|avi|mkv|jpg|jpeg|png|gif|webp|avif|svg|css|js|json|xml|ico|woff2?)$/i.test(u.pathname)) return null;
   if (/\/(login|logout|signin|signup|register|cart|checkout|admin|wp-admin|wp-login|account|profile\/edit|search)(\/|$|\?)/i.test(u.pathname)) return null;
+  // Internal site-search result pages (?s=, ?search=, ?query=, ?keyword=)
+  // are infinite thin duplicates — Google does not crawl/index them.
+  for (const k of u.searchParams.keys())
+    if (/^(s|search|query|keyword|keywords|kw)$/i.test(k)) return null;
   if (norm.length > 300) return null;
   return norm;
 }
@@ -1901,18 +1916,46 @@ function pageRecord(env, { url, title, description, text, kind = "page", image =
 export async function indexPages(env, docs) {
   const seenIds = new Set();
   const recs = docs.map((d) => pageRecord(env, d)).filter((r) => !seenIds.has(r.id) && seenIds.add(r.id));
+  // Duplicate-content cluster (Google canonicalisation): two URLs on one
+  // host serving identical title+body are ONE document. Index the first
+  // (shortest URL wins across batches, below); the copy gets no slot.
+  const dupOf = new Map(), hashWinner = new Map();
+  for (const r of recs) {
+    if (r.kind !== "page") continue;
+    const key = r.host + "|" + r.hash, w = hashWinner.get(key);
+    if (!w || r.url.length < w.url.length) hashWinner.set(key, r);
+  }
+  for (const r of recs) {
+    if (r.kind !== "page") continue;
+    const w = hashWinner.get(r.host + "|" + r.hash);
+    if (w && w.id !== r.id) dupOf.set(r.id, w.url);
+  }
+  const live = recs.filter((r) => !dupOf.has(r.id));
+  const finish = (outLive) => { const byId = new Map(live.map((r, i) => [r.id, outLive[i]]));
+    return recs.map((r) => dupOf.has(r.id)
+      ? { indexed: false, reason: "duplicate", id: r.id, kind: r.kind, duplicateOf: dupOf.get(r.id) }
+      : byId.get(r.id)); };
   if (env.DB) {
     await ensureD1(env);
-    const ids = recs.map((r) => r.id);
+    const ids = live.map((r) => r.id);
     const existing = new Map();
     if (ids.length) {
       const { results } = await env.DB.prepare(
         `SELECT id, hash, recrawl_h, changes FROM pages WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
       for (const r of results || []) existing.set(r.id, r);
     }
+    // Already-indexed copies of this content under another URL (same host).
+    const hashCopies = new Map();
+    const pageHashes = [...new Set(live.filter((r) => r.kind === "page").map((r) => r.hash))];
+    if (pageHashes.length) {
+      const { results } = await env.DB.prepare(
+        `SELECT id, url, host, hash FROM pages WHERE kind = 'page' AND hash IN (${pageHashes.map(() => "?").join(",")})`)
+        .bind(...pageHashes).all().catch(() => ({ results: [] }));
+      for (const r of results || []) hashCopies.set(r.host + "|" + r.hash, r);
+    }
     const stmts = [], out = [];
     const nowMs = Date.now();
-    for (const r of recs) {
+    for (const r of live) {
       const ex = existing.get(r.id);
       const newsy = /news|adaderana|hiru|derana|mirror|times/i.test(r.host);
       if (ex && ex.hash === r.hash) {
@@ -1922,6 +1965,22 @@ export async function indexPages(env, docs) {
           stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
             .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
+      }
+      const copy = r.kind === "page" ? hashCopies.get(r.host + "|" + r.hash) : null;
+      if (copy && copy.id !== r.id) {
+        if (r.url.length < copy.url.length) {
+          // Cleaner/shorter URL is the canonical: drop the old copy.
+          stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(copy.id));
+          stmts.push(env.DB.prepare("DELETE FROM pages WHERE id = ?").bind(copy.id));
+          hashCopies.set(r.host + "|" + r.hash, { id: r.id, url: r.url, host: r.host, hash: r.hash });
+        } else {
+          if (ex) { // this URL changed INTO a duplicate: remove its old entry
+            stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
+            stmts.push(env.DB.prepare("DELETE FROM pages WHERE id = ?").bind(r.id));
+          }
+          out.push({ indexed: false, reason: "duplicate", id: r.id, kind: r.kind, duplicateOf: copy.url });
+          continue;
+        }
       }
       // Changed/new: halve interval (floor 6h news, 24h others).
       const h = ex ? Math.max(newsy ? 6 : 24, Math.floor((ex.recrawl_h || 168) / 2)) : (newsy ? 12 : 168);
@@ -1933,12 +1992,12 @@ export async function indexPages(env, docs) {
       out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !ex, kind: r.kind });
     }
     if (stmts.length) await env.DB.batch(stmts);
-    return out;
+    return finish(out);
   }
-  const kv = env.POSTS_KV; if (!kv) return recs.map(() => ({ indexed: false, reason: "no kv" }));
-  const existing = await Promise.all(recs.map((r) => kv.get("page:" + r.id, "json").catch(() => null)));
+  const kv = env.POSTS_KV; if (!kv) return finish(live.map(() => ({ indexed: false, reason: "no kv" })));
+  const existing = await Promise.all(live.map((r) => kv.get("page:" + r.id, "json").catch(() => null)));
   const out = [], shardTerms = new Map(); // shard -> Map(term -> [{id,s}])
-  await Promise.all(recs.map(async (r, i) => {
+  await Promise.all(live.map(async (r, i) => {
     if (existing[i] && existing[i].hash === r.hash) { out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
     await kv.put("page:" + r.id, JSON.stringify({ ...r, terms: r.terms.map(([t]) => t) }));
     for (const [term, score] of r.terms) {
@@ -1960,7 +2019,7 @@ export async function indexPages(env, docs) {
     }
     await kv.put(key, JSON.stringify(shard));
   }));
-  return out;
+  return finish(out);
 }
 export async function indexPage(env, doc) { return (await indexPages(env, [doc]))[0]; }
 async function loadQueue(env) {
@@ -2406,7 +2465,7 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "cron-8min-4500-day"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {

@@ -33,6 +33,33 @@ await t("url normalization + crawlable filter + SSRF", () => {
   assert.equal(crawlableUrl("https://example.com/archive.zip"), null);
   assert.ok(crawlableUrl("https://adaderana.lk/news.php?id=1"));
 });
+await t("url canonical variants + internal search + duplicate cluster", async () => {
+  // Faceted/sort/tracking/print/AMP variants collapse to the clean URL.
+  assert.equal(normalizeCrawlUrl("https://shop.lk/shoes?sort=price&filter_color=red&utm_source=fb&gclid=x"),
+    "https://shop.lk/shoes");
+  assert.equal(normalizeCrawlUrl("https://x.lk/news/story/amp"), "https://x.lk/news/story");
+  assert.equal(normalizeCrawlUrl("https://x.lk/index.html"), "https://x.lk/");
+  assert.equal(normalizeCrawlUrl("https://x.lk/a?b=1&id=7"), normalizeCrawlUrl("https://x.lk/a?id=7&b=1"),
+    "param order is not a new page");
+  assert.ok(crawlableUrl("https://adaderana.lk/news.php?id=1"), "content params kept");
+  assert.ok(crawlableUrl("https://x.lk/classes?page=2&lang=si"), "pagination/language kept");
+  assert.equal(crawlableUrl("https://x.lk/?s=physics"), null, "WP internal search not crawled");
+  assert.equal(crawlableUrl("https://x.lk/find?search=physics"), null);
+  // Identical title+body under two URLs on one host = one index slot,
+  // shortest (canonical) URL wins, in-batch and across batches (D1).
+  const db = fakeD1(), env = { DB: db, POSTS_KV: fakeKV() };
+  const body = "physics tuition classes past papers colombo kandy ".repeat(5);
+  const out = await indexPages(env, [
+    { url: "https://t.lk/home-copy", title: "Physics Classes", description: "", text: body },
+    { url: "https://t.lk/", title: "Physics Classes", description: "", text: body },
+    { url: "https://other.lk/", title: "Physics Classes", description: "", text: body }]);
+  assert.equal(out[0].reason, "duplicate"); assert.equal(out[0].duplicateOf, "https://t.lk/");
+  assert.equal(out[1].indexed, true);
+  assert.equal(out[2].indexed, true, "same text on another host is its own page");
+  const again = await indexPage(env, { url: "https://t.lk/welcome", title: "Physics Classes", description: "", text: body });
+  assert.equal(again.reason, "duplicate"); assert.equal(again.duplicateOf, "https://t.lk/");
+  assert.equal(db.pages.size, 2);
+});
 await t("term weights: title beats body, stopwords out", () => {
   const terms = termWeights("Sigiriya Rock Fortress", "", "the sigiriya garden and water garden ".repeat(3));
   assert.equal(terms[0][0], "sigiriya");
@@ -99,6 +126,7 @@ function fakeD1() {
     if (sql.startsWith("INSERT INTO pages")) { pages.set(a[0], { id: a[0], url: a[1], title: a[2], desc: a[3], snippet: a[4], host: a[5], hash: a[6], at: a[7], kind: a[8], image: a[9], content_type: a[10] }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE pages SET at")) { const pg = pages.get(a[1]); if (pg) pg.at = a[0]; return { meta: { changes: pg ? 1 : 0 } }; }
     if (sql.startsWith("UPDATE crawl_queue")) { const q = queue.get(a[1]); if (q) { q.tries = (q.tries || 0) + 1; q.next_at = a[0]; } return { meta: { changes: q ? 1 : 0 } }; }
+    if (sql.startsWith("DELETE FROM pages")) { pages.delete(a[0]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("DELETE FROM postings")) { for (let i = postings.length - 1; i >= 0; i--) if (postings[i].page_id === a[0]) postings.splice(i, 1); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT OR REPLACE INTO postings")) { postings.push({ term: a[0], page_id: a[1], score: a[2] }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO crawl_queue")) { const ex = queue.get(a[0]);
@@ -108,7 +136,8 @@ function fakeD1() {
     return { meta: { changes: 0 } };
   };
   const all = (sql, a) => {
-    if (sql.includes("SELECT id, hash FROM pages")) return { results: a.map((id) => pages.get(id)).filter(Boolean).map((p) => ({ id: p.id, hash: p.hash })) };
+    if (sql.includes("hash IN")) return { results: [...pages.values()].filter((p) => a.includes(p.hash)).map((p) => ({ id: p.id, url: p.url, host: p.host, hash: p.hash })) };
+    if (sql.includes("SELECT id, hash")) return { results: a.map((id) => pages.get(id)).filter(Boolean).map((p) => ({ id: p.id, hash: p.hash, recrawl_h: 168, changes: 0 })) };
     if (sql.includes("GROUP BY kind")) { const m = new Map();
       for (const pg of pages.values()) m.set(pg.kind || "page", (m.get(pg.kind || "page") || 0) + 1);
       return { results: [...m.entries()].map(([kind, n]) => ({ kind, n })) }; }
