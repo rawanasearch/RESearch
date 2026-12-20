@@ -396,6 +396,28 @@ async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/
    Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
    (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
 window.rsIdle=window.rsIdle||function(fn){if("requestIdleCallback" in window)requestIdleCallback(fn,{timeout:2500});else setTimeout(fn,350);};
+/* Speed/mobile keyboard (Google app behaviour): when the phone keyboard opens, the
+   fixed bottom nav must get out of the way of the search box + suggestions instead of
+   riding up over them (Android interactive-widget=resizes-content) or sitting behind
+   the keyboard (iPhone visual-viewport-only resize). visualViewport height shrink +
+   a focused text field = keyboard open; pinch-zoom alone does not trigger it. */
+(function(){try{
+  var st=document.createElement("style");
+  st.textContent="@media(max-width:720px){body.kb-open .bnav{display:none!important}body.kb-open{padding-bottom:0}}";
+  (document.head||document.documentElement).appendChild(st);
+  var base=0;
+  function kb(){
+    var vv=window.visualViewport;if(!vv||!document.body)return;
+    var h=vv.height;if(h>base)base=h;
+    var ae=document.activeElement||{};
+    var open=(base-h>140)&&/INPUT|TEXTAREA/.test(ae.tagName||"");
+    document.body.classList.toggle("kb-open",!!open);
+    document.documentElement.style.setProperty("--kb-h",open?Math.round(base-h)+"px":"0px");
+  }
+  if(window.visualViewport){window.visualViewport.addEventListener("resize",kb);window.visualViewport.addEventListener("scroll",kb);}
+  document.addEventListener("focusout",function(){setTimeout(kb,80);});
+  window.addEventListener("orientationchange",function(){base=0;setTimeout(kb,300);});
+}catch(e){}})();
 rsIdle(()=>{loadWx();loadFx();});
 setInterval(()=>{if(!document.hidden)loadWx();},6e5); // Every 10 min, visible only
 setInterval(()=>{if(!document.hidden)loadFx();},3e5); // Every 5 min, visible only
