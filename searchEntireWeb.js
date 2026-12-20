@@ -162,8 +162,8 @@ export function entityOfQuery(query) {
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   if (/\b(news|today|breaking|headlines)\b/.test(q)) return "news";
-  if (/past papers|exam|a\/l|o\/l|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
-  if (/\bresults?\b/.test(q) && /(a\/l|o\/l|exam|advanced|ordinary|202[0-9])/.test(q)) return "exam";
+  if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
+  if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
   if (/phone|price|buy|shop|laptop|\btv\b|daraz|ikman/.test(q)) return "shopping";
   if (/cricket|football|match|live score|schedule|fixtures/.test(q)) return "sport";
   return "";
@@ -241,8 +241,71 @@ export function queryVariants(query, page = 1) {
   }
   return [...new Set(v.map((x) => x.trim()).filter(Boolean))].slice(0, 8);
 }
+/* Google localisation: for Sri Lankan navigational/local-service queries
+   ("railway timetable", "a level results", "water board") the official
+   .lk/.gov.lk site is the answer, even when datacenter Bing returns only
+   Wikipedia or foreign junk (live: railway timetable n=0, a level results
+   n=0, immigration -> usa.gov). Verified official homepages, matched on
+   explicit local aliases only — generic/foreign queries never trigger. */
+export const LK_OFFICIAL = [
+  { url: "https://www.doenets.lk/", title: "Department of Examinations Sri Lanka | Exam Results & Past Papers",
+    snippet: "Official Department of Examinations Sri Lanka — GCE A/L, O/L and Grade 5 scholarship results, past papers and exam notices (doenets.lk).",
+    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results"] },
+  { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
+    snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka"] },
+  { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
+    snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
+    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk"] },
+  { url: "https://www.ceb.lk/", title: "Ceylon Electricity Board | CEB Sri Lanka",
+    snippet: "Official Ceylon Electricity Board website — electricity bills, payments, power cuts and services in Sri Lanka (ceb.lk).",
+    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill"] },
+  { url: "https://www.waterboard.lk/", title: "National Water Supply & Drainage Board Sri Lanka",
+    snippet: "Official National Water Supply and Drainage Board — water bills, new connections and services in Sri Lanka (waterboard.lk).",
+    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply"] },
+  { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
+    snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk"] },
+  { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
+    snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
+    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka"] },
+  { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
+    snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
+    aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
+  { url: "https://www.sltb.gov.lk/", title: "Sri Lanka Transport Board | SLTB Bus Timetable",
+    snippet: "Official Sri Lanka Transport Board — bus timetable, routes and services (sltb.gov.lk).",
+    aliases: ["sltb", "bus timetable sri lanka", "sri lanka transport board"] },
+  { url: "https://www.keellssuper.com/", title: "Keells Super | Supermarket Sri Lanka",
+    snippet: "Keells supermarket Sri Lanka — groceries, offers and online shopping (keellssuper.com).",
+    aliases: ["keells", "keells super"] },
+  { url: "https://www.dmt.gov.lk/", title: "Department of Motor Traffic Sri Lanka | Driving Licence",
+    snippet: "Official Department of Motor Traffic Sri Lanka — driving licence, vehicle registration and renewals (dmt.gov.lk).",
+    aliases: ["driving licence sri lanka", "driving license sri lanka", "motor traffic sri lanka", "dmt sri lanka"] },
+  { url: "https://www.ird.gov.lk/", title: "Inland Revenue Department Sri Lanka | Tax",
+    snippet: "Official Inland Revenue Department Sri Lanka — income tax, TIN and tax services (ird.gov.lk).",
+    aliases: ["inland revenue sri lanka", "income tax sri lanka", "ird sri lanka", "tin number sri lanka"] },
+  { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
+    snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
+    aliases: ["sri lanka police", "police sri lanka", "police.lk"] },
+  { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
+    snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
+    aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
+];
+export function lkOfficialResults(query) {
+  const q = normalizeQuery(query);
+  if (!q || domainOfQuery(q)) return [];
+  const out = [];
+  for (const e of LK_OFFICIAL)
+    if (e.aliases.some((a) => q === a || q.includes(a)))
+      out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
+  return out.slice(0, 3);
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
+  if (page === 1 && intent !== "exam") {
+    const official = lkOfficialResults(q);
+    if (official.length) return official;
+  }
   const cap = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
   if (intent === "exam" && page > 1) {
     const subject = q.split(" ").find((w) => ["physics","chemistry","biology","maths","math","english","science","ict"].includes(w)) || "exam";
@@ -541,6 +604,14 @@ export function isRelevant(item, query, brandTerms = []) {
     if (host === dom || host.endsWith("." + dom)) return true;
     const base = dom.split(".")[0];
     const titleUrl = `${item.title || ""} ${item.url || ""}`.toLowerCase();
+    if (dom.endsWith(".lk")) {
+      if (titleUrl.includes(dom)) return true;
+      const personLk = ent.person || [];
+      if (personLk.length >= 2 && personLk.every((t) => `${titleUrl} ${item.snippet || ""}`.toLowerCase().includes(t))) return true;
+      if (personLk.length && ent.subject && titleUrl.includes(personLk[0]) && titleUrl.includes(ent.subject)) return true;
+      // The site's own social channels may carry only the brand name.
+      return /(youtube|facebook|instagram|tiktok)\.com$/.test(host) && squash(titleUrl).includes(base);
+    }
     if (squash(titleUrl).includes(base)) return true; // rwphysics / RW PHYSICS / rw-physics
     const spaced = brandSpaced(dom).split(" ").filter(Boolean);
     if (spaced.length > 1 && spaced.every((t) => new RegExp(`\\b${t}\\b`).test(titleUrl))) return true;
