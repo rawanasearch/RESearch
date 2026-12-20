@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -512,14 +512,15 @@ await t("queue budget: per-host cap, www/apex twins, stale archive prune", async
   assert.equal(queueHostCap("https://en.wikipedia.org/wiki/X"), 40);
   assert.equal(queueHostCap("https://ikman.lk/en"), 100);
   assert.equal(queueHostCap("https://rwphysics.com/"), 150, "teacher deepest");
+  const t0 = Date.now();
   const q = [
-    ...Array.from({ length: 50 }, (_, i) => ({ url: `https://en.wikipedia.org/wiki/P${i}`, src: "link", pri: 40 - i, at: i })),
-    { url: "https://www.ikman.lk/en/ads", src: "link", pri: 50, at: 1 },
-    { url: "https://ikman.lk/en/ads", src: "link", pri: 50, at: 2 },
-    { url: "https://x.lk/tag/physics/", src: "link", pri: 50, at: 3 },
-    { url: "https://x.lk/?s=physics", src: "link", pri: 50, at: 4 },
-    { url: "https://en.wikipedia.org/wiki/UserAsked", src: "submit", pri: 100, at: 5 },
-    { url: "https://rwphysics.com/classes", src: "link", pri: 60, at: 6 },
+    ...Array.from({ length: 50 }, (_, i) => ({ url: `https://en.wikipedia.org/wiki/P${i}`, src: "link", pri: 40 - i, at: t0 + i })),
+    { url: "https://www.ikman.lk/en/ads", src: "link", pri: 50, at: t0 + 1 },
+    { url: "https://ikman.lk/en/ads", src: "link", pri: 50, at: t0 + 2 },
+    { url: "https://x.lk/tag/physics/", src: "link", pri: 50, at: t0 + 3 },
+    { url: "https://x.lk/?s=physics", src: "link", pri: 50, at: t0 + 4 },
+    { url: "https://en.wikipedia.org/wiki/UserAsked", src: "submit", pri: 100, at: t0 + 5 },
+    { url: "https://rwphysics.com/classes", src: "link", pri: 60, at: t0 + 6 },
   ];
   const { keep, drop } = pruneQueueItems(q);
   const wiki = keep.filter((it) => it.url.includes("en.wikipedia.org"));
@@ -538,5 +539,40 @@ await t("queue budget: per-host cap, www/apex twins, stale archive prune", async
   assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/New"], 1, "link"), 0, "full host not refilled");
   assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/New"], 0, "submit"), 1, "submit exempt");
   assert.equal(await enqueueUrls(env, ["https://ikman.lk/en/new-ad"], 1, "link"), 1, "LK host still has room");
+});
+await t("search demand cap + stale frontier expiry", async () => {
+  assert.equal(queueCapExempt("search", "https://en.wikipedia.org/wiki/X"), false, "foreign search capped");
+  assert.equal(queueCapExempt("search", "https://ikman.lk/en"), true, "LK search exempt");
+  assert.equal(queueCapExempt("search", "https://rwphysics.com/"), true, "teacher search exempt");
+  assert.equal(queueCapExempt("submit", "https://en.wikipedia.org/wiki/X"), true, "submit always exempt");
+  assert.equal(queueCapExempt("link", "https://ikman.lk/en"), false, "link never exempt");
+  const now = Date.now(), old = now - QUEUE_STALE_MS - 86400000;
+  const q = [
+    ...Array.from({ length: 45 }, (_, i) => ({ url: `https://en.wikipedia.org/wiki/S${i}`, src: "search", pri: 60, at: now })),
+    { url: "https://ikman.lk/en/fresh", src: "search", pri: 75, at: now },
+    { url: "https://x.lk/old-low", src: "link", pri: 40, at: old },
+    { url: "https://x.lk/old-high", src: "link", pri: 80, at: old },
+    { url: "https://x.lk/old-submit", src: "submit", pri: 40, at: old },
+    { url: "https://y.lk/new-low", src: "link", pri: 40, at: now },
+    { url: "https://y.lk/no-at", src: "link", pri: 40 },
+  ];
+  const { keep, drop } = pruneQueueItems(q, now);
+  assert.equal(keep.filter((it) => it.url.includes("wikipedia")).length, 40,
+    "foreign search results capped at host budget");
+  assert.ok(keep.some((it) => it.url.includes("ikman")), "LK search kept");
+  assert.ok(drop.includes("https://x.lk/old-low"), "stale low-priority expired");
+  assert.ok(keep.some((it) => it.url.endsWith("old-high")), "high priority never expires");
+  assert.ok(keep.some((it) => it.url.endsWith("old-submit")), "explicit demand never expires");
+  assert.ok(keep.some((it) => it.url.endsWith("new-low")) && keep.some((it) => it.url.endsWith("no-at")),
+    "fresh / undated kept");
+  const env = { POSTS_KV: fakeKV() };
+  const many = Array.from({ length: 45 }, (_, i) => `https://en.wikipedia.org/wiki/T${i}`);
+  assert.equal(await enqueueUrls(env, many, 1, "search"), 40, "search enqueue stops at foreign cap");
+  assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/More"], 1, "search"), 0,
+    "full foreign host not refilled by search");
+  assert.equal(await enqueueUrls(env, ["https://ikman.lk/en/from-search"], 1, "search"), 1,
+    "LK search result still queued");
+  assert.equal(await enqueueUrls(env, ["https://rwphysics.com/from-search"], 1, "search"), 1,
+    "teacher search result still queued");
 });
 console.log(n + " passed");
