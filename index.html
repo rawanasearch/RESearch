@@ -3579,7 +3579,7 @@ function ttLkSection(type){
   if(!list.length)return "";
   const cities=[...new Set(list.map(x=>x[0]))];
   const label=type==="hotel"?"Sri Lanka hotels":"Sri Lanka restaurants";
-  return `<h4 style="margin:14px 0 6px;font-size:15px">🇱🇰 ${label}</h4>`+cities.map(c=>`<div class="mu" data-cityhead="${esc(c)}" style="font-size:12px;margin:8px 0 2px">${esc(c)}</div>`+list.filter(x=>x[0]===c).map(([area,name,note])=>`<div class="card" data-city="${esc(area)}" style="padding:10px 12px"><b style="font-size:14px">${esc(name)}</b>${lkPhotoHtml(name)}<div class="mu" style="font-size:12px">${esc(note)}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px">${type==="hotel"?`<a href="${esc(ttHotelCardUrl(name,area))}" target="_blank" rel="noopener">🏨 මිල බලන්න</a>`:""}<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(name+" "+area+" Sri Lanka")}" target="_blank" rel="noopener">🗺️ Google Maps</a><button type="button" class="lnk" data-lk-map="${esc(name)}|${esc(area)}">🗺️ Map පෙන්වන්න</button><div class="mapbox" hidden style="width:100%"></div><button type="button" class="lnk" data-lkphoto="${esc(name)}">📷 Photo</button><button type="button" class="lnk" data-lk-add="${esc(name)}|${esc(area)}|${esc(type)}|${esc(note)}">➕ මගේ ස්ථාන වලට + 📷 photo</button></div></div>`).join("")).join("");
+  return `<h4 style="margin:14px 0 6px;font-size:15px">🇱🇰 ${label}</h4>`+cities.map(c=>`<div class="mu" data-cityhead="${esc(c)}" style="font-size:12px;margin:8px 0 2px">${esc(c)}</div>`+list.filter(x=>x[0]===c).map(([area,name,note])=>`<div class="card" data-city="${esc(area)}" style="padding:10px 12px"><b style="font-size:14px">${esc(name)}</b>${lkPhotoHtml(name)}<div class="mu" style="font-size:12px">${esc(note)}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px">${type==="hotel"?`<a href="${esc(ttHotelCardUrl(name,area))}" data-ht-price="${esc(name)}|${esc(area)}" target="_blank" rel="noopener">🏨 මිල බලන්න</a>`:""}<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(name+" "+area+" Sri Lanka")}" target="_blank" rel="noopener">🗺️ Google Maps</a><button type="button" class="lnk" data-lk-map="${esc(name)}|${esc(area)}">🗺️ Map පෙන්වන්න</button><div class="mapbox" hidden style="width:100%"></div><button type="button" class="lnk" data-lkphoto="${esc(name)}">📷 Photo</button><button type="button" class="lnk" data-lk-add="${esc(name)}|${esc(area)}|${esc(type)}|${esc(note)}">➕ මගේ ස්ථාන වලට + 📷 photo</button></div></div>`).join("")).join("");
 }
 
 /* ===== v104: home screen cards (Travel, quick shortcuts, today in Sri Lanka, saved places, search suggestions) ===== */
@@ -8812,6 +8812,7 @@ td,th{overflow-wrap:anywhere}
 const TT_PLACES=[["Colombo",6.9271,79.8612],["Negombo",7.2008,79.8737],["Kandy",7.2906,80.6337],["Galle",6.0329,80.2168],["Ella",6.8667,81.0466],["Mirissa",5.9483,80.4716],["Hikkaduwa",6.1395,80.1063],["Sigiriya",7.957,80.7603],["Dambulla",7.8742,80.6511],["Nuwara Eliya",6.9497,80.7891],["Jaffna",9.6615,80.0255],["Trincomalee",8.5874,81.2152],["Anuradhapura",8.3114,80.4037],["Polonnaruwa",7.9403,81.0188],["Batticaloa",7.731,81.6747],["Matara",5.9549,80.555],["Arugam Bay",6.8404,81.8368],["Hambantota",6.1241,81.1185],["Dubai",25.2048,55.2708],["Singapore",1.3521,103.8198],["Bangkok",13.7563,100.5018],["Kuala Lumpur",3.139,101.6869],["Chennai",13.0827,80.2707],["Malé",4.1755,73.5093],["London",51.5074,-0.1278],["Tokyo",35.6762,139.6503]];
 const TT_ROUTES=[["Colombo","Kandy","train"],["Colombo","Galle","train"],["Colombo","Ella","bus"],["Colombo","Jaffna","train"],["Colombo","Dubai","flights"],["Colombo","Singapore","flights"],["Kandy","Ella","bus"],["Colombo","Mirissa","bus"]];
 function ttIsoPlus(n){const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function ttIsoAdd(ds,n){const[a,b,c]=String(ds).split("-").map(Number);const d=new Date(Date.UTC(a,b-1,c));d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function ttPlaceCoord(name){const q=String(name||"").trim().toLowerCase();if(!q)return null;const p=TT_PLACES.find(x=>x[0].toLowerCase()===q)||TT_PLACES.find(x=>q.includes(x[0].toLowerCase()));return p?{name:p[0],lat:p[1],lng:p[2]}:null;}
 function ttFlightUrl(from,to,date,ret,pax,cabin){
   let q=`Flights from ${from} to ${to} on ${date}`;
@@ -8822,7 +8823,7 @@ function ttFlightUrl(from,to,date,ret,pax,cabin){
 }
 function ttHotelUrl(to,date,ret,pax,opts){
   opts=opts||{};
-  const out=ret&&ret>date?ret:(()=>{const d=new Date(date+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString().slice(0,10);})();
+  const out=ret&&ret>date?ret:ttIsoAdd(date,1);
   let u="https://www.booking.com/searchresults.html?ss="+encodeURIComponent(to)+"&checkin="+date+"&checkout="+out+"&group_adults="+(+pax||1)+"&no_rooms="+(+opts.rooms||1)+"&selected_currency=LKR";
   if(+opts.children>0)u+="&group_children="+(+opts.children);
   if(["price","review_score","distance_from_search"].includes(opts.sort))u+="&order="+opts.sort;
@@ -8836,7 +8837,7 @@ function ttGoogleHotelUrl(to,date,ret,pax){
 function ttHotelState(){
   let st={};try{st=JSON.parse(localStorage.getItem("rs_hotel_search")||"{}");}catch(e){}
   const ci=st.checkin&&st.checkin>=ttIsoPlus(0)?st.checkin:ttIsoPlus(7);
-  const co=st.checkout&&st.checkout>ci?st.checkout:(()=>{const d=new Date(ci+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString().slice(0,10);})();
+  const co=st.checkout&&st.checkout>ci?st.checkout:ttIsoAdd(ci,1);
   return {dest:st.dest||"Kandy",checkin:ci,checkout:co,adults:+st.adults||2,rooms:+st.rooms||1,children:+st.children||0,sort:st.sort||"price",freeCancel:!!st.freeCancel};
 }
 function ttHotelCardUrl(name,area){
@@ -8877,9 +8878,10 @@ function ttHotelGo(){
   const out=document.getElementById("ht-result");if(!out)return;
   if(!dest){out.innerHTML='<p class="mu" style="font-size:13px">ප්‍රදේශය හෝ hotel නම ලියන්න.</p>';return;}
   if(co&&co<=ci){out.innerHTML='<p class="mu" style="font-size:13px">Check-out දිනය, check-in දිනයට පස්සේ වෙන්න ඕන.</p>';return;}
-  const checkout=co||(()=>{const d=new Date(ci+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString().slice(0,10);})();
+  const checkout=co||ttIsoAdd(ci,1);
   const nights=Math.max(1,Math.round((new Date(checkout)-new Date(ci))/86400000));
   try{localStorage.setItem("rs_hotel_search",JSON.stringify({dest,checkin:ci,checkout,adults:+adults,rooms:+rooms,children:+children,sort,freeCancel:fc}));}catch(e){}
+  document.querySelectorAll("[data-ht-price]").forEach(a=>{const[nm,ar]=a.dataset.htPrice.split("|");a.href=ttHotelCardUrl(nm,ar);});
   const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
   out.innerHTML=`<b>${esc(dest)}</b> <span class="mu" style="font-size:12px">${esc(ci)} → ${esc(checkout)} · රාත්‍රී ${nights} · වැඩිහිටියන් ${esc(adults)} · කාමර ${esc(rooms)}${+children?` · ළමයින් ${esc(children)}`:""}</span>`
     +card(ttHotelUrl(dest,ci,checkout,adults,{rooms,children,sort,freeCancel:fc}),"🏨 Booking.com — "+esc(dest)+" මිල","LKR මිල, "+(sort==="price"?"අඩු මිල මුලින්":sort==="review_score"?"හොඳ review මුලින්":"ළඟම මුලින්")+(fc?", free cancellation":""))
@@ -8980,7 +8982,7 @@ document.addEventListener("click",e=>{
   if(e.target.closest("[data-ht-go]")){ttHotelGo();return;}
   const b=e.target.closest("[data-tr]");if(b)ttTransportGo(b.dataset.tr);
 });
-if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttMapsUrl,ttPlaceCoord,ttWxLabel};/*RS_HOTEL_SEARCH*/
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
 
 </script>
