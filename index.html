@@ -7055,7 +7055,25 @@ td,th{overflow-wrap:anywhere}
   }
   // ---- Upload flow ----
   let uploadFile=null,uploadURL=null;
-  svPickFile=function(){
+  // RS_UPLOAD_PANEL1 (Madusara 2026-12-21): Upload/+ obbama mulin panel eka
+  // open wenawa. Kalin hidden file picker eka witharak open una nisa guest
+  // kenekta mukuth penune na. Dan login + Gmail Drive option penawa.
+  function openUploadPanel(){
+    const logged=(typeof myLoggedIn==="function"&&myLoggedIn());
+    const ov=showOverlay("Upload",`
+      <div class="tt-editrow" style="max-width:none;margin-top:18px">
+        <div class="tt-big">🎬</div>
+        <p style="color:#ddd;font-size:14px;line-height:1.6;margin:10px 2px">Video ekak hari photo ekak hari thoranna. Mp4, webm, jpg, png, webp — 50MB athule.</p>
+        ${logged?"":`<p style="color:#ffd166;font-size:13px;line-height:1.6;margin:8px 2px">Upload karanna mulin login wenna. Gmail Drive ekata danna nam Gmail ekenuth login wenna ona.</p>
+        <button type="button" class="tt-redbtn" data-full="profile-login">Log in</button>`}
+        <button type="button" class="tt-redbtn" data-full="upload-choose">📤 Video / photo thoranna</button>
+        <button type="button" class="tt-greybtn" data-full="upload-drive-first">📁 Gmail Drive ekata upload</button>
+        <p style="color:#aaa;font-size:12px;line-height:1.5;margin:8px 2px">Gmail Drive: video eka save wenne <b>oyage ma Google Drive</b> eke (oyage free 15GB eken). Link eka public wenawa anith ayata balanna. Drive eken delete kaloth Shorts eketh nathi wenawa.</p>
+      </div>`);
+    if(!ov)toast("Upload panel eka open karanna ba. Shorts aye open karala balanna.");
+    return ov;
+  }
+  function pickUploadFile(){
     const inp=document.createElement("input");
     inp.type="file";
     inp.accept=(typeof SV_UP_TYPES!=="undefined"?SV_UP_TYPES:["video/mp4","video/webm","image/jpeg","image/png","image/webp"]).join(",");
@@ -7073,11 +7091,14 @@ td,th{overflow-wrap:anywhere}
         <div class="tt-editrow" style="max-width:none;margin-top:14px">
           <input id="ttCaption" placeholder="Add a caption…" maxlength="300" aria-label="Caption">
           <div class="tt-progress" id="ttUpProg" style="display:none"><i></i></div>
-          <button type="button" class="tt-redbtn" data-full="upload-post">Post</button>
+          <button type="button" class="tt-redbtn" data-full="upload-drive">📁 Gmail Drive ekata upload</button>
+          <p style="color:#aaa;font-size:12px;line-height:1.5;margin:8px 2px">Video eka save wenne <b>oyage ma Google Drive</b> eke (oyage free 15GB eken). Link eka public wenawa anith ayata balanna. Drive eken delete kaloth Shorts eketh nathi wenawa.</p>
+          <button type="button" class="tt-greybtn" data-full="upload-post">Post (RESearch storage)</button>
         </div>`);
     });
     inp.click();
-  };
+  }
+  svPickFile=function(){openUploadPanel();};
   function postUpload(){
     if(!uploadFile)return;
     const f=uploadFile;
@@ -7111,6 +7132,127 @@ td,th{overflow-wrap:anywhere}
     };
     xhr.onerror=()=>toast("Upload වුණේ නැහැ (internet).");
     xhr.send(f);
+  }
+  // ---- Gmail Drive upload (RS_DRIVE1): file eka user ge OWN Google Drive
+  // ekata yanawa, Madusara ge storage eke newei. Access token eka browser
+  // memory eke witharai; register verify karanna witharak Worker ekata yanawa.
+  let driveToken=null,driveTokenExp=0,driveName="";
+  function loadGis(){
+    return new Promise((res,rej)=>{
+      if(window.google&&google.accounts&&google.accounts.oauth2)return res();
+      const s=document.createElement("script");
+      s.src="https://accounts.google.com/gsi/client";s.async=true;s.defer=true;
+      s.onload=()=>res();s.onerror=()=>rej(new Error("gis"));
+      document.head.appendChild(s);
+    });
+  }
+  async function driveAccessToken(){
+    if(driveToken&&Date.now()<driveTokenExp-60000)return driveToken;
+    const clientId=(window.RS_CONFIG||{}).googleClientId||"";
+    if(!clientId)throw new Error("Google login setup karala na.");
+    await loadGis();
+    return new Promise((res,rej)=>{
+      const tc=google.accounts.oauth2.initTokenClient({
+        client_id:clientId,
+        scope:"openid email profile https://www.googleapis.com/auth/drive.file",
+        callback:r=>{
+          if(r&&r.access_token){driveToken=r.access_token;driveTokenExp=Date.now()+(Number(r.expires_in)||3600)*1000;res(driveToken);}
+          else rej(new Error("Google login eka cancel una."));
+        },
+        error_callback:()=>rej(new Error("Google login eka wada kale na. Aye try karanna.")),
+      });
+      tc.requestAccessToken({prompt:driveToken?"":"consent"});
+    });
+  }
+  async function driveApi(tok,path,opts){
+    const r=await fetch("https://www.googleapis.com"+path,{...(opts||{}),headers:{Authorization:"Bearer "+tok,...((opts||{}).headers||{})}});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const msg=(d.error&&d.error.message)||"";
+      if(/has not been used|is disabled|SERVICE_DISABLED/i.test(msg))throw new Error("Google Drive API eka thama enable karala na. Admin ta kiyanna.");
+      throw new Error(msg||"Google Drive error ekak awa.");
+    }
+    return d;
+  }
+  async function postUploadDrive(){
+    if(!uploadFile)return;
+    const f=uploadFile;
+    if(typeof SV_UP_TYPES!=="undefined"&&!SV_UP_TYPES.includes(f.type)){toast("මෙම file type එක අනුමත නැහැ (mp4, webm, jpg, png, webp).");return;}
+    if(typeof SV_UP_MAX!=="undefined"&&f.size>SV_UP_MAX){toast("File එක 50MB ට වැඩියි.");return;}
+    const base=svWorkerBase();
+    if(!base){toast("Upload දැනට ලබාගත නොහැකියි.");return;}
+    const cap=(document.getElementById("ttCaption")||{}).value||"";
+    const prog=document.getElementById("ttUpProg");
+    const bar=prog?prog.querySelector("i"):null;
+    if(prog)prog.style.display="";
+    const setBar=p=>{if(bar)bar.style.width=Math.round(p)+"%";};
+    try{
+      setBar(2);toast("Gmail eken login wenna…");
+      const tok=await driveAccessToken();
+      try{
+        const me=await driveApi(tok,"/oauth2/v3/userinfo");
+        driveName=String(me.name||"").slice(0,60);
+      }catch(e){}
+      // App folder eka hoyanna / hadanna (drive.file = app hadapu files witharai)
+      const q=encodeURIComponent("name='RESearch Shorts' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+      const found=await driveApi(tok,`/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)`);
+      let folderId=found.files&&found.files[0]&&found.files[0].id;
+      if(!folderId){
+        const folder=await driveApi(tok,"/drive/v3/files?fields=id",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({name:"RESearch Shorts",mimeType:"application/vnd.google-apps.folder"}),
+        });
+        folderId=folder.id;
+      }
+      setBar(5);toast("Oyge Drive ekata upload wenawa…");
+      // Resumable upload: session ekak aran file eka direct Google ekata
+      const sess=await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size",{
+        method:"POST",
+        headers:{Authorization:"Bearer "+tok,"Content-Type":"application/json","X-Upload-Content-Type":f.type,"X-Upload-Content-Length":String(f.size)},
+        body:JSON.stringify({name:(cap||f.name||"RESearch Short").slice(0,120),parents:[folderId],description:cap.slice(0,300),mimeType:f.type}),
+      });
+      if(!sess.ok)throw new Error("Drive upload session eka hadanna ba.");
+      const sessionUrl=sess.headers.get("Location");
+      if(!sessionUrl)throw new Error("Drive upload session eka hadanna ba.");
+      const file=await new Promise((res,rej)=>{
+        const xhr=new XMLHttpRequest();
+        xhr.open("PUT",sessionUrl);
+        xhr.setRequestHeader("Content-Type",f.type);
+        xhr.upload.onprogress=e=>{if(e.lengthComputable)setBar(5+e.loaded/e.total*85);};
+        xhr.onload=()=>{
+          let d={};try{d=JSON.parse(xhr.responseText||"{}");}catch(e){}
+          if(xhr.status>=200&&xhr.status<300&&d.id)res(d);
+          else rej(new Error("Drive upload eka iwara une na. Aye try karanna."));
+        };
+        xhr.onerror=()=>rej(new Error("Upload වුණේ නැහැ (internet)."));
+        xhr.send(f);
+      });
+      setBar(92);
+      // Anith ayata balanna public link permission
+      await driveApi(tok,`/drive/v3/files/${encodeURIComponent(file.id)}/permissions`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({type:"anyone",role:"reader",allowFileDiscovery:false}),
+      });
+      setBar(96);
+      const reg=await fetch(base+"/shorts/drive/register",{
+        method:"POST",
+        headers:{"Content-Type":"application/json",Authorization:"Bearer "+tok},
+        body:JSON.stringify({fileId:file.id,caption:cap.slice(0,300),type:f.type,size:f.size,channel:driveName}),
+      });
+      const rd=await reg.json().catch(()=>({}));
+      if(!reg.ok)throw new Error(rd.error||"Shorts ekata danna ba una. Video eka oyge Drive eke thiyanawa.");
+      setBar(100);
+      uploadFile=null;
+      window.SV_SHARED_LOADED=false;
+      if(window.TT_SIDE)window.TT_SIDE.mode="foryou";
+      window.TT_TAB="foryou";
+      activity("Your video was uploaded to your Google Drive and is now visible to everyone");
+      closeOverlay();
+      renderSV("Upload කළා ✓ Oyge Drive eke save wela, dan hamotama pene.");
+    }catch(e){
+      if(prog)prog.style.display="none";
+      toast(e&&e.message?e.message:"Drive upload eka wada kale na.");
+    }
   }
   // ---- Video options / music ----
   function currentItem(){
@@ -7225,6 +7367,9 @@ td,th{overflow-wrap:anywhere}
       if(act==="options"){const sl=e.target.closest(".tt-slide");const it=sl?svLoad().find(x=>igKey(x)===sl.dataset.ttKey):currentItem();openOptions(it);return;}
       if(act==="comment-post"){postComment();return;}
       if(act==="upload-post"){postUpload();return;}
+      if(act==="upload-drive"){postUploadDrive();return;}
+      if(act==="upload-choose"){pickUploadFile();return;}
+      if(act==="upload-drive-first"){toast("Mulin video eka thoranna, ita passe Gmail Drive button eka obanna.");pickUploadFile();return;}
       if(act==="profile-save"){
         const prof={name:(document.getElementById("ttProfName")||{}).value||"",bio:(document.getElementById("ttProfBio")||{}).value||""};
         lsSet("rs_profile",prof);toast("Profile එක save කළා ✓");openProfile();return;
