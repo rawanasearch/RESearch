@@ -1701,6 +1701,33 @@ export function lkExamSuggestions(q) {
   const base = m[1] + " results";
   return [base + " sri lanka", base + " doenets.lk", base + " online sri lanka", base + " release date sri lanka"];
 }
+/* LK teacher brands typed as one token: "rwphysics" led with bare "physics"
+   2nd and "echem" with echemistry/ecchymosis above echem.lk. Google predicts
+   the brand the user typed (navigational), so curated brand rows lead and
+   rankSuggestions drops rows that are not that brand. */
+const BRAND_SUGGESTIONS = {
+  rwphysics: ["rwphysics.com", "rw physics classes", "rw physics youtube", "rw physics facebook"],
+  echem: ["echem.lk", "echem lk login", "amila dasanayake chemistry", "echem lk classes"],
+};
+export function brandSuggestions(q) {
+  const query = String(q || "").trim().toLowerCase();
+  if (BRAND_SUGGESTIONS[query]) return [...BRAND_SUGGESTIONS[query]];
+  if (query.length >= 5) for (const b of Object.keys(BRAND_SUGGESTIONS))
+    if (b.startsWith(query)) return [...BRAND_SUGGESTIONS[b]];
+  return [];
+}
+export function isBrandQuery(q) { return !!BRAND_SUGGESTIONS[String(q || "").trim().toLowerCase()]; }
+/* LK utility intent typed without a place ("electricity bill chek") predicted
+   KSA/Oman/Pakistan rows. Location: the Sri Lankan service is the prediction. */
+export function lkUtilitySuggestions(q) {
+  const query = suggestVariantFix(q);
+  if (/electricity bill|විදුලි බිල/.test(query)) return ["electricity bill check online sri lanka", "ceb electricity bill check", "electricity bill check sri lanka"];
+  if (/water bill/.test(query)) return ["water bill check online sri lanka", "waterboard bill check sri lanka"];
+  if (/train timetable|train time table|දුම්රිය කාලසටහන/.test(query) && !/sri lanka|colombo|kandy|galle|jaffna/.test(query))
+    return ["train timetable sri lanka", "railway timetable sri lanka"];
+  if (/lotter/.test(query) && !/sri lanka/.test(query)) return ["lottery results sri lanka", "nlb lottery results", "dlb lottery results"];
+  return [];
+}
 const WORD_COMPLETIONS = [["cric", "cricket"], ["weath", "weather"], ["resul", "results"], ["schol", "scholarship"], ["phys", "physics"], ["chem", "chemistry"], ["biol", "biology"], ["tuition", "tuition"], ["univer", "university"], ["sinhal", "sinhala"], ["colomb", "colombo"], ["exam", "exam"], ["gold", "gold"], ["news", "news"]];
 export function wordCompletionSuggestions(q) {
   const query = suggestVariantFix(q);
@@ -1759,6 +1786,22 @@ export function rankSuggestions(q, lists) {
       if (query && !query.includes(" ") && !t.includes(" ") && t !== query && query.endsWith(t)) s -= 3.5;
       if (query && !query.includes(" ") && t.replace(/[^a-z0-9]/g, "").startsWith(query)) s += 2.0; // keeps whole typed token (rwphysics.com, rw physics)
       if (/\b(physical therapy|physiotherapy|physiotherapist)\b/.test(t) && !/therap|physio/.test(query)) s -= 1.5;
+      // Exact LK brand: keep only that brand / its teacher, drop lookalike
+      // words ("echemistry", "ecchymosis", bare "physics" for rwphysics).
+      if (isBrandQuery(query)) {
+        const spaced = query === "rwphysics" ? "rw physics" : "\u0000";
+        const keep = new RegExp("(^|\\s)" + query + "(\\s|\\.|$|portal|login)").test(t)
+          || t.includes(spaced) || /roshan wickramaarachchi|amila dasanayake/.test(t);
+        if (!keep) return;
+        if (/\.lk\b|\.com\b/.test(t)) s += 2.0;
+      }
+      // Foreign place the user did not type ("electricity bill check ksa",
+      // "physics teacher sg"): location weighs predictions to Sri Lanka.
+      if (/\b(ksa|oman|pakistan|fesco|lesco|mepco|india|chennai|singapore|sg|dubai|qatar|kuwait|bangladesh|nepal|malaysia|uk|usa)\b/.test(t)
+          && !/\b(ksa|oman|pakistan|india|chennai|singapore|sg|dubai|qatar|kuwait|bangladesh|nepal|malaysia|uk|usa)\b/.test(query)) s -= 3.0;
+      // "amila dasanayake phys" -> physics, not "physical classes".
+      if (/\b(phys|physic)$/.test(query) && /\bphysical\b/.test(t)) s -= 3.0;
+      if (/\bteacher/.test(query) && /sri lanka/.test(t)) s += 1.0;
       if (qLang !== "en") s += suggestLang(t) === qLang ? 1.0 : -0.5; // answer in the language typed
       if (sing) s += (isSinglish(t) || /sri lanka|colombo|\.lk\b|sinhala|derana|hiru/.test(t)) ? 1.0 : -0.8; // Singlish typed -> Singlish/LK predictions, not foreign junk
       if (tang) s += /sun tv|india|chennai|tamil nadu/.test(t) ? -1.2 : (isTanglish(t) || /sri lanka|colombo|\.lk\b|tamil|thinakaran|virakesari|tamilwin|doenets/.test(t)) ? 1.0 : -0.8; // Tanglish typed -> LK Tamil predictions, not Indian channels
@@ -1781,8 +1824,27 @@ export function rankTrending(list) {
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score += 3;
     if (lk.test(s)) score += 2;
     if (foreign.test(s)) score -= 2;
+    if (/\bvs\b/.test(s) && !lk.test(s) && !/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(s)) score -= 1.5; // foreign fixture, not LK
     return { t, score };
   }).sort((a, b) => b.score - a.score).map((x) => x.t);
+}
+/* The LK Trends feed can still be foreign-heavy (live: arsenal, al-nassr,
+   nz vs aus, a South African cricketer in the top 8, only 3 LK rows).
+   Google's empty box is location-first, so guarantee at least 4 Sri Lankan
+   rows in the top 8 with evergreen LK searches; real feed rows keep order. */
+const LK_TRENDING_FILL = ["sri lanka cricket live score", "ada derana news", "a level results sri lanka", "gold price sri lanka", "weather colombo", "usd to lkr"];
+export function lkTrendingFill(list) {
+  const ranked = rankTrending(list || []);
+  const isLk = (t) => /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(t)
+    || /sri lanka|colombo|kandy|galle|jaffna|\.lk\b|derana|hiru|doenets|lkr|rupee|a\/l|o\/l|sl w|sl vs|sinhala|tamilwin|virakesari|thinakaran/.test(t);
+  const top = ranked.slice(0, 8);
+  if (top.filter(isLk).length >= 4) return top;
+  const lkRows = ranked.filter(isLk);
+  const rest = ranked.filter((t) => !isLk(t));
+  const out = [...lkRows];
+  for (const f of LK_TRENDING_FILL) { if (out.length >= 4) break; if (!out.includes(f)) out.push(f); }
+  for (const t of rest) { if (out.length >= 8) break; out.push(t); }
+  return out.slice(0, 8);
 }
 export function parseTrendingRss(xml) {
   const out = [], seen = new Set();
@@ -1800,7 +1862,7 @@ async function trendingFor() {
   try {
     const r = await fetchT("https://trends.google.com/trending/rss?geo=LK", { headers: { "User-Agent": UA } }, 3000);
     if (r.ok) {
-      const list = rankTrending(parseTrendingRss(await r.text()).slice(0, 20)).slice(0, 8);
+      const list = lkTrendingFill(parseTrendingRss(await r.text()).slice(0, 20));
       if (list.length) { trendingCache = { at: Date.now(), list }; return list; }
     }
   } catch {}
@@ -1837,7 +1899,7 @@ async function suggestFor(q) {
         .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
     }
   }
-  const lists = [[...wordCompletionSuggestions(q), ...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
+  const lists = [[...brandSuggestions(q), ...lkUtilitySuggestions(q), ...wordCompletionSuggestions(q), ...singlishSuggestions(q), ...tanglishSuggestions(q), ...lkExamSuggestions(q)], ...(await Promise.all(jobs))];
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
@@ -2792,24 +2854,31 @@ export async function crawlOne(env, item, opts = {}) {
     return { url: doc.url, ...res, queued: 0, delay: robots.delay };
   }
   const visited = new Set([u.toString()]);
-  for (let hop = 0; hop <= 3; hop++) {
+  // Googlebot follows up to 10 redirect hops; LK sites commonly chain
+  // http->https + www + trailing-slash + language (4 hops), so the old
+  // 3-hop cap dropped real pages as redirectError (5/25 in one run).
+  // 5 hops balances that against the free subrequest budget.
+  let permanentRedirect = false;
+  for (let hop = 0; hop <= 5; hop++) {
     const cond = {};
     if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
     if (hop === 0 && opts.validators?.lastmod) cond["If-Modified-Since"] = opts.validators.lastmod;
     const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml", ...cond } }, 8000);
     if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if ([301, 302, 303, 307, 308].includes(r.status)) {
-      const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
+      const loc = r.headers.get("location");
+      if (!loc) return { url: item.url, skipped: "redirect", redirectHops: hops };
       const next = crawlableUrl(new URL(loc, u).toString());
-      if (!next) return { url: item.url, skipped: "redirect-blocked" };
-      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop" };
+      if (!next) return { url: item.url, skipped: "redirect-blocked", redirectHops: hops };
+      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop", redirectHops: hops };
+      if (r.status === 301 || r.status === 308) permanentRedirect = true;
       visited.add(next); hops++;
       u = new URL(next);
       // Google checks robots.txt for the redirect target too, not only
       // the original URL (a redirect must not smuggle us into /private/).
       const rNext = await getRobots(env, u.origin);
       if (rNext.error) return { url: item.url, skipped: "robots-unavailable", retry: true, status: rNext.status || 0, retryAfterMs: rNext.retryAfterMs || 0 };
-      if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect" };
+      if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect", redirectHops: hops };
       if (fileKind(u.toString())) return crawlOne(env, { ...item, url: u.toString() }, opts);
       continue;
     }
@@ -2902,16 +2971,19 @@ export async function crawlOne(env, item, opts = {}) {
       kind: "page", image: data.image || "", contentType: "text/html",
       lang: detectLang(text, st.htmlLang), published: st.published, structured: st.structured ? 1 : 0,
       etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "" };
-    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, delay: robots.delay, depth: item.depth || 0 };
+    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, delay: robots.delay, depth: item.depth || 0,
+      redirectHops: hops, permanentRedirect, redirectFrom: hops > 0 ? origUrl : "" };
     const res = await indexPage(env, doc);
     if (metaDocs.length) await indexPages(env, metaDocs).catch(() => {});
     let queued = await enqueueUrls(env, links, (item.depth || 0) + 1, "link");
     queued += await enqueueUrls(env, sitemapUrls, 1, "sitemap");
     queued += await enqueueUrls(env, feedUrls, 1, "feed");
     queued += await enqueueUrls(env, fileUrls, (item.depth || 0) + 1, "file");
-    return { url: doc.url, ...res, queued, delay: robots.delay };
+    return { url: doc.url, ...res, queued, delay: robots.delay, redirectHops: hops, permanentRedirect, redirectFrom: hops > 0 ? origUrl : "" };
   }
-  return { url: item.url, skipped: "too many redirects" };
+  return { url: item.url, skipped: "too many redirects", redirectHops: hops,
+    permanentRedirect, redirectFrom: origUrl,
+    links: u.toString() !== origUrl ? [{ url: u.toString(), anchor: "" }] : [], depth: item.depth || 0 };
 }
 
 /* Google Crawl Stats report, RESearchBot edition: per-run requests,
@@ -2926,6 +2998,9 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     serverError: 0, robotsBlocked: 0, robotsUnavailable: 0, fetchError: 0,
     redirectError: 0, hostPaused: 0 };
   const purpose = { discovery: 0, refresh: 0 };
+  const redirects = { followed: 0, chains: 0, permanent: 0, maxHops: 0,
+    reasons: { loop: 0, blocked: 0, tooMany: 0, noLocation: 0 } };
+  const redirectHosts = new Map();
   const slow = new Map();
   let fetched = 0, fetchMsTotal = 0, fetchMsMax = 0, lkFetched = 0, teacherFetched = 0;
   (results || []).forEach((r, i) => {
@@ -2942,6 +3017,16 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     if (isTeacherHost(host)) teacherFetched++;
     if (ms >= 4000 && host) slow.set(host, Math.max(slow.get(host) || 0, ms));
     const skipped = String(r.skipped || "");
+    const rh = Math.max(0, r.redirectHops || 0);
+    if (rh > 0) { redirects.followed += rh; if (rh >= 2) redirects.chains++;
+      redirects.maxHops = Math.max(redirects.maxHops, rh);
+      if (r.permanentRedirect) redirects.permanent++; }
+    if (skipped === "redirect-loop") redirects.reasons.loop++;
+    else if (skipped === "redirect-blocked") redirects.reasons.blocked++;
+    else if (skipped === "too many redirects") redirects.reasons.tooMany++;
+    else if (skipped === "redirect") redirects.reasons.noLocation++;
+    if (rh > 0 || skipped.startsWith("redirect") || skipped === "too many redirects") {
+      if (host) redirectHosts.set(host, (redirectHosts.get(host) || 0) + 1); }
     const http = /^http (\d+)$/.exec(skipped);
     if (r.notModified) byResponse.notModified++;
     else if (skipped === "robots" || skipped === "robots-redirect") byResponse.robotsBlocked++;
@@ -2960,6 +3045,9 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     byResponse, purpose, lkFetched, teacherFetched,
     slowHosts: [...slow.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([host, ms]) => ({ host, ms })),
+    redirects,
+    redirectHosts: [...redirectHosts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([host, count]) => ({ host, count })),
     indexed: extra.indexed || 0, newPages: extra.newPages || 0,
     metaIndexed: extra.metaIndexed || 0, removed: extra.removed || 0,
     retried: extra.retried || 0, queued: extra.queued || 0,
@@ -3047,7 +3135,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten"],
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
@@ -3062,10 +3150,11 @@ export const ROBOT_LIST = [
   { id:"bank3", name:"BANK Shorts robot 3", desc:"Winadi 15n 15ta Visa payout safety balanawa", every:"15m" },
   { id:"bank4", name:"BANK Shorts robot 4", desc:"Winadi 15n 15ta creator earnings hadanawa", every:"15m" },
   { id:"bank5", name:"BANK Shorts robot 5", desc:"Winadi 15n 15ta BANK+Shorts wada check karala danwanawa", every:"15m" },
+  { id:"javesdev", name:"JAVES development robot", desc:"Winadi 15n 15ta JAVES hakiyawan hadanawa", every:"15m" },
   { id:"stark", name:"STARK development robot", desc:"Winadi 15n 15ta STARK AI assistant hadanawa", every:"15m" },
 ];
 export function cleanRobotCommand(robot, command){
-  const alias={bank:"bank1",shorts:"bank2"};
+  const alias={bank:"bank1",shorts:"bank2",javes:"javesdev"};
   let r=String(robot||"crawl").toLowerCase().trim(); r=alias[r]||r;
   const c=String(command||"").replace(/\s+/g," ").trim().slice(0,500);
   if(!ROBOT_LIST.some(x=>x.id===r)) return null;
@@ -3209,6 +3298,11 @@ export async function runCrawl(env, opts = {}) {
   const removals = results.filter((r) => r.remove);
   for (const r of removals) { await removeFromIndex(env, r.url).catch(() => {});
     if (r.removeUrl && r.removeUrl !== r.url) await removeFromIndex(env, r.removeUrl).catch(() => {}); }
+  // Permanent (301/308) redirect = canonical signal (Google): the old URL
+  // leaves the index so only the final URL ranks, no duplicate pair.
+  for (const r of results)
+    if (r.doc && r.permanentRedirect && r.redirectFrom && r.redirectFrom !== r.doc.url)
+      await removeFromIndex(env, r.redirectFrom).catch(() => {});
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
@@ -3420,7 +3514,7 @@ export default {
     if (reqUrl.searchParams.get("type") === "suggest") {
       const sq = (reqUrl.searchParams.get("q") || "").slice(0, 100);
       const suggestions = await suggestFor(sq);
-      return new Response(JSON.stringify({ suggestions, trending: !sq.trim() }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
+      return new Response(JSON.stringify({ suggestions, trending: !sq.trim() }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
     }
 
     /* Username + password accounts (no Google needed). Tokens are sent in x-id-token. */

@@ -23,7 +23,7 @@ export function normalizeQuery(raw) {
     .toLowerCase()
     .replace(/\u0002/g, "OR")
     .replace(/zxaround(\d{1,2})zx/g, "AROUND($1)")
-    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".()]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
+    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".()*]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators + * wildcard
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
@@ -194,7 +194,7 @@ export const TEACHER_ENTITIES = [
    "sri lanka cricket" to only srilankacricket.lk pages, so panel entities
    skip the strict teacher/domain relevance gate. */
 export const NAME_ENTITIES = [
-  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"] },
+  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"], peers: ["Sri Lanka national cricket team", "ICC", "Lanka Premier League", "Bangladesh Cricket Board", "Pakistan Cricket Board"] },
   { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"] },
   { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
   { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
@@ -206,13 +206,13 @@ export const NAME_ENTITIES = [
   { dom: "ugc.ac.lk", name: "University Grants Commission", type: "Government · Sri Lanka", aliases: ["university grants commission"] },
   { dom: "doenets.lk", name: "Department of Examinations", type: "Government · Sri Lanka", aliases: ["department of examinations", "examinations department sri lanka", "doenets"] },
   { dom: "police.lk", name: "Sri Lanka Police", type: "Government · Sri Lanka", aliases: ["sri lanka police"] },
-  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"] },
-  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"] },
+  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"], peers: ["ikman", "Kapruka", "Keells Super", "AliExpress", "Amazon"] },
+  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"], peers: ["Daraz", "Kapruka", "Keells Super"] },
   { dom: "adaderana.lk", name: "Ada Derana", type: "News · Sri Lanka", aliases: ["ada derana"] },
   { dom: "hirunews.lk", name: "Hiru News", type: "News · Sri Lanka", aliases: ["hiru news"] },
-  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"] },
-  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
-  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
+  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"], peers: ["Daraz", "ikman", "Cargills Food City", "Arpico Supercentre"] },
+  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"], peers: ["Notes.lk", "Department of Examinations"] },
+  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"], peers: ["Past Paper LK", "Department of Examinations"] },
 ];
 
 /* Google knowledge panels end with "People also search for": related
@@ -229,8 +229,12 @@ export function peopleAlsoSearchFor(ent) {
   if (ent.name || ent.panel) {
     const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
     if (!me) return [];
-    return NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type)
-      .map((e) => e.name).slice(0, 6);
+    // Unique-type entities (Daraz, Sri Lanka Cricket) have no same-type
+    // sibling, so their panel ended without "People also search for"
+    // (live 2026-12-20: daraz/SLC peopleAlsoSearchFor []). Curated peers
+    // first, then same-type siblings, deduped.
+    const sameType = NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.name);
+    return [...new Set([...(me.peers || []), ...sameType])].slice(0, 6);
   }
   const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
   return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
@@ -250,10 +254,23 @@ export function isSiblingResult(ent, url, title = "") {
   if (base.length >= 4 && h.split(".")[0] === base) return true;
   return false;
 }
+/* Marketplace seller shops with gibberish slugs (daraz.lk/shop/pqnokyo2,
+   ln1mvc9w, qtpjrwuq — live in daraz top 10) are not what a brand query
+   means; Google shows the official site, categories and social channels.
+   Real shop names (british-cosmetics) stay. Deferred, never dropped. */
+export function isGibberishShop(url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  const m = u.pathname.match(/^\/shop\/([a-z0-9]+)\/?$/i);
+  if (!m) return false;
+  const slug = m[1].toLowerCase();
+  if (slug.length < 5) return false;
+  const vowels = (slug.match(/[aeiou]/g) || []).length;
+  return vowels / slug.length <= 0.15 || (/\d/.test(slug) && vowels / slug.length <= 0.25);
+}
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
   if (!ent?.panel || ranked.length <= 10) return ranked;
-  const isSib = (x) => x.source !== "official-site" && isSiblingResult(ent, x.url);
+  const isSib = (x) => x.source !== "official-site" && (isSiblingResult(ent, x.url) || isGibberishShop(x.url));
   const keep = ranked.filter((x) => !isSib(x));
   if (keep.length < 10) return ranked;
   return [...keep, ...ranked.filter(isSib)];
@@ -262,7 +279,8 @@ export function siblingEntityHosts(ent) {
   if (!ent?.dom) return new Set();
   const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
   if (!me) return new Set();
-  return new Set(NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom));
+  const peerDoms = NAME_ENTITIES.filter((e) => e.dom !== me.dom && (me.peers || []).includes(e.name)).map((e) => e.dom);
+  return new Set([...NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom), ...peerDoms]);
 }
 /* Official-site footers also link sponsors/partners (live: Sri Lanka
    Cricket's panel showed a sponsor energy-drink Facebook page as its own).
@@ -416,7 +434,8 @@ function damerau(a, b, cap) {
 }
 export function correctSpelling(rawQuery) {
   const q = normalizeQuery(rawQuery);
-  if (!q || q.includes('"') || /(^|\s)-?(site|filetype|intitle|inurl|after|before):/.test(q) || domainOfQuery(q)) return null;
+  if (!q || q.includes('"') || q.includes("*") || /\bAROUND\(|\d\.\.\d|\sOR\s/.test(q)
+    || /(^|\s)-?(site|filetype|intitle|inurl|after|before):/.test(q) || domainOfQuery(q)) return null; // operator query: never "correct" it (team->term broke sri lanka * team live)
   if (/[^\x00-\x7F]/.test(q)) return null; // Sinhala/Tamil script: never guess
   const words = q.split(" ");
   const out = [], changed = [];
@@ -579,6 +598,13 @@ export function queryVariants(query, page = 1) {
       const { lo, hi } = op.range;
       extra.push(`${op.rest} ${lo}..${hi}`, `${op.rest} between ${lo} and ${hi}`);
       if (hi <= 2100 && lo >= 1900) extra.push(`${op.rest} ${lo}`, `${op.rest} ${hi}`);
+    }
+    // Wildcard: fan out the fixed parts as quoted phrases so the pool holds
+    // pages with the pattern ("best" "in sri lanka" -> Best hotels in Sri
+    // Lanka); rest-topic variants alone returned dictionary junk live.
+    for (const ph of op.wildcardPhrases || []) {
+      const parts = ph.split(/\s*\*\s*/).filter(Boolean);
+      if (parts.length) extra.push(parts.map((p) => `"${p}"`).join(" "), `${parts.join(" ")} site:.lk`);
     }
     if (op.before !== null) extra.push(`${op.rest} ${new Date(op.before).getUTCFullYear() - 1}`, `${op.rest} history`);
     if (op.after !== null) extra.push(`${op.rest} ${new Date(op.after).getUTCFullYear()}`, `${op.rest} latest`);
@@ -1205,7 +1231,21 @@ export function parseOperators(query) {
   const after = operatorDate((q.match(/\bafter:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
-  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  const allPhrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase().replace(/\s+/g, " ").trim());
+  // Wildcard * (Google: substitutes for a whole word, best inside quotes —
+  // "best * in sri lanka", "sri lanka * team"). A quoted phrase holding a
+  // standalone * is a word-pattern, not an exact phrase: the exact-phrase
+  // hard filter dropped everything live (n=0). Unquoted standalone * works
+  // the same over the whole query. Partial-word stars (sculpt*) are not
+  // Google wildcards and stay literal topic text.
+  const isWild = (p) => p.split(" ").includes("*") && p.split(" ").some((w) => w !== "*");
+  const wildcardPhrases = allPhrases.filter(isWild);
+  const phrases = allPhrases.filter((p) => !isWild(p));
+  let wildcardLoose = false; // unquoted * = one OR MORE words (Google); quoted = exactly one
+  if (!wildcardPhrases.length) {
+    const bare = q.replace(/"[^"]+"/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
+    if (isWild(bare) && bare.split(" ").filter((w) => w !== "*").length >= 2) { wildcardPhrases.push(bare); wildcardLoose = true; }
+  }
   // Number range lo..hi (Google: "phone 40000..60000", "cricket 2011..2014",
   // "$50..$100" — no spaces around the dots) and proximity AROUND(n)
   // (uppercase only, terms within n words, either order).
@@ -1223,7 +1263,8 @@ export function parseOperators(query) {
   // matching ANY alternative counts. Operator tokens are stripped per side.
   const stripOps = (t) => t.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
     .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
-    .replace(/\d[\d,]*\.\.\d[\d,]*/g, " ").replace(/\bAROUND\(\d{1,2}\)/g, " ");
+    .replace(/\d[\d,]*\.\.\d[\d,]*/g, " ").replace(/\bAROUND\(\d{1,2}\)/g, " ")
+    .replace(/(?:^|\s)\*(?=\s|$)/g, " "); // wildcard token is not a topic word
   const sides = q.split(/\s+(?:OR|\|)\s+/);
   let orGroups = [];
   if (sides.length > 1) {
@@ -1236,9 +1277,9 @@ export function parseOperators(query) {
   }
   const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, range, around, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, wildcardPhrases, wildcardLoose, allin, orGroups, range, around, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
-      after !== null || before !== null || exclude.length || phrases.length || range || around ||
+      after !== null || before !== null || exclude.length || phrases.length || wildcardPhrases.length || range || around ||
       allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
 }
 export function applyOperators(items, query) {
@@ -1285,6 +1326,12 @@ export function applyOperators(items, query) {
     if (op.allin.text.some((w) => !hay.includes(w))) return false;
     if (op.orGroups.length && !op.orGroups.some((g) => g.every((w) => hay.includes(w)))) return false;
     if (op.exclude.some((w) => hay.includes(w))) return false;
+    // Wildcard phrase: * = exactly one whole word between the fixed words
+    // ("best * in sri lanka" matches "best phone in sri lanka", not
+    // "best in sri lanka" and not "best phones deals in sri lanka").
+    const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (op.wildcardPhrases?.some((ph) => !new RegExp(
+      ph.split(" ").map((w) => (w === "*" ? (op.wildcardLoose ? "\\S+(?:\\s+\\S+)*?" : "\\S+") : esc(w))).join("\\s+")).test(hay))) return false;
     if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
@@ -1933,7 +1980,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|texas|dallas|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|india|indian|bangladesh|dubai|london)\b/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|national-lottery|india|indian|bangladesh|dubai|london)\b/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0;
@@ -2007,6 +2054,14 @@ export function rankResults(items, query, brandTerms = []) {
       const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
       let host = ""; try { host = new URL(it.url).hostname; } catch {}
       if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
+      // General LK localisation (Google LK): on an LK utility lookup a
+      // result with no Sri Lanka signal at all is foreign filler (live:
+      // Saudi electric bill 2nd, lotterypost/national-lottery.co.uk 2nd/3rd,
+      // Durham/Carolina water, global gold spot charts). LK YouTube
+      // explainers and Wikipedia keep their place.
+      const lkSignal = /sri lanka|\blk\b|ceylon|colombo|sinhala|dialog|mobitel|ceb\b/i.test(hay)
+        || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
+      if (!lkSignal && !/\.lk$/i.test(host) && !/wikipedia\.org$/i.test(host)) score -= 90;
       // "lottery results" is not an exam: exam-results pages are junk here.
       if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
       if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
@@ -2056,14 +2111,25 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   const pool = relevant; // relevant only — an honest short page beats unrelated junk
   let ranked = rankResults(pool, query, brandTerms);
   const rankEnt = entityOfQuery(query);
-  if (rankEnt && !rankEnt.panel) {
-    const intentFirst = entityIntent(query) ? ranked.filter((x) => isIntentPage(x, query)) : [];
+  if (rankEnt) {
+    // Google entity order: official site, its pages (sitelinks), YouTube
+    // channel/videos, then Facebook/Instagram/social, then the rest.
+    // Panel entities (university of colombo, sri lanka cricket, daraz)
+    // skipped this, so social rows interleaved above official pages.
+    // Intent queries ("echem login") keep score order after the intent
+    // page: social/videos already sink there.
+    const intent = entityIntent(query);
+    const intentFirst = intent ? ranked.filter((x) => isIntentPage(x, query)) : [];
     const rest = ranked.filter((x) => !intentFirst.includes(x));
-    const grp = (src) => rest.filter((x) => x.source === src);
-    const pages = grp("official-page");
-    ranked = [...intentFirst, ...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
-      ...grp("youtube"), ...pages.slice(6),
-      ...rest.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
+    if (intent && rankEnt.panel) {
+      ranked = [...intentFirst, ...rest];
+    } else {
+      const grp = (src) => rest.filter((x) => x.source === src);
+      const pages = grp("official-page");
+      ranked = [...intentFirst, ...grp("official-site"), ...pages.slice(0, 6),
+        ...grp("youtube"), ...grp("official-social"), ...pages.slice(6),
+        ...rest.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
+    }
   }
   ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
   // Sitelinks: other pages from the top result's host, Google-style.
@@ -2354,7 +2420,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v28/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v31/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2377,7 +2443,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v37:lk:${query}`;
+  return `web_search:v40:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

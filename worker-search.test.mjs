@@ -343,7 +343,7 @@ t("lk utility token-alias + gold/lottery/cbsl (run7)",()=>{
 console.log("lk-run7 "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions, suggestVariantFix, wordCompletionSuggestions, tanglishSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions, lkExamSuggestions, suggestVariantFix, wordCompletionSuggestions, tanglishSuggestions, brandSuggestions, lkUtilitySuggestions, lkTrendingFill } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -386,8 +386,8 @@ t("suggest run8: newsday junk out, LK exam first, teacher prefix kept",()=>{
   assert.deepEqual(lkExamSuggestions("best phone"),[]);
   const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rw physical therapy","rw physics classes"],[]]);
   assert.equal(rw[0],"rw physics", rw.join("|"));
-  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
-  assert.ok(rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|"));
+  assert.ok(!rw.includes("physics")||rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: bare suffix dropped
+  assert.ok(!rw.includes("rw physical therapy")||rw.indexOf("rw physical therapy")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: non-brand dropped
   const bp=rankSuggestions("best phone",[[],["best phone plans","best phones 2026","best phone in sri lanka"],[]]);
   assert.equal(bp[bp.length-1],"best phone plans", bp.join("|"));
 });
@@ -404,10 +404,32 @@ t("suggest run9: Singlish variants, word completion, exact token",()=>{
   assert.deepEqual(wordCompletionSuggestions("cricket"),[]);
   assert.deepEqual(wordCompletionSuggestions("best phone"),[]);
   const rw=rankSuggestions("rwphysics",[[],["rw physics","physics","rwphysics.com login","rw physics classes","roshan wickramaarachchi physics classes"],[]]);
-  assert.ok(rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|"));
-  assert.ok(rw.indexOf("rwphysics.com login")<rw.indexOf("physics"), rw.join("|"));
+  assert.ok(!rw.includes("physics")||rw.indexOf("physics")>rw.indexOf("rw physics classes"), rw.join("|")); // run10: bare suffix dropped
+  assert.ok(!rw.includes("physics")||rw.indexOf("rwphysics.com login")<rw.indexOf("physics"), rw.join("|"));
   const tr=rankTrending(["avengers doomsday movie","sri lanka icc odi ranking","දිවයින"]);
   assert.equal(tr[tr.length-1],"avengers doomsday movie", tr.join("|"));
+});
+t("suggest run10: brand rows lead, lookalikes dropped, foreign places sink, LK trending fill",()=>{
+  const rw=rankSuggestions("rwphysics",[brandSuggestions("rwphysics"),["rw physics","physics","roshan wickramaarachchi physics classes","rw physics classes","rwphysics.com login"],[]]);
+  assert.ok(!rw.includes("physics"), rw.join("|"));
+  assert.ok(/rwphysics|rw physics/.test(rw[0]), rw.join("|"));
+  const ec=rankSuggestions("echem",[brandSuggestions("echem"),["echemportal","echem lk login","echemistry","echem lk","echem login","echem supplies","ecchymosis"],[]]);
+  assert.ok(!ec.some(x=>/echemistry|ecchymosis/.test(x)), ec.join("|"));
+  assert.ok(/echem\.lk|echem lk/.test(ec[0]), ec.join("|"));
+  const eb=rankSuggestions("electricity bill chek",[lkUtilitySuggestions("electricity bill chek"),["electricity bill check","electricity bill check online in sri lanka","electricity bill check ksa","electricity bill check oman","electricity bill check fesco","electricity bill check online pakistan"],[]]);
+  assert.ok(/sri lanka|ceb/.test(eb[0]), eb.join("|"));
+  assert.ok(eb.indexOf("electricity bill check ksa")>eb.indexOf("electricity bill check online in sri lanka"), eb.join("|"));
+  const pt=rankSuggestions("physic teacher",[[],["physics teacher","physics teacher sg","physics teachers in sri lanka"],[]]);
+  assert.ok(pt.indexOf("physics teachers in sri lanka")<pt.indexOf("physics teacher sg"), pt.join("|"));
+  const am=rankSuggestions("amila dasanayake phys",[wordCompletionSuggestions("amila dasanayake phys"),["amila dasanayake physics","amila dasanayake physical classes","amila dasanayake physical chemistry"],[]]);
+  assert.equal(am[0],"amila dasanayake physics", am.join("|"));
+  assert.ok(am.indexOf("amila dasanayake physical classes")>0, am.join("|"));
+  const tr=lkTrendingFill(["දිවයින","sl w vs aus w","sri lanka icc odi ranking","lhuan-dre pretorius","u19 women asia cup 2026","new zealand national cricket team vs australia national cricket team","arsenal vs man utd","al-nassr vs al kholood"]);
+  assert.equal(tr.length,8);
+  assert.ok(tr.slice(0,4).every(x=>/දිවයින|sri lanka|sl w|ada derana|a level|gold price|weather colombo|usd to lkr/.test(x)), tr.join("|"));
+  assert.ok(tr.indexOf("arsenal vs man utd")>=4, tr.join("|"));
+  assert.deepEqual(brandSuggestions("best phone"),[]);
+  assert.deepEqual(lkUtilitySuggestions("best phone"),[]);
 });
 console.log("autocomplete "+n+" passed");
 
@@ -741,6 +763,32 @@ t("operators range + around + date-year",()=>{
   assert.ok(cur.length && cur[0].title.includes("40,000 - 60,000") && !/under Rs 40/.test(cur[0].title));
 });
 console.log("operators-range-around "+n+" passed");
+// Overall robot run 10: wildcard * = one whole word (Google exact-phrase wildcard)
+t("operators wildcard",()=>{
+  const items=[
+    {title:"Best phone in Sri Lanka 2026",url:"https://daraz.lk/best-phone",snippet:"top picks"},
+    {title:"Best in Sri Lanka awards",url:"https://news.lk/best",snippet:"winners"},
+    {title:"Best phones deals in Sri Lanka",url:"https://ikman.lk/deals",snippet:"offers"},
+    {title:"Sri Lanka cricket team news",url:"https://srilankacricket.lk/",snippet:"fixtures"},
+    {title:"Sri Lanka team wins",url:"https://news.lk/team",snippet:"match"}];
+  assert.equal(nq2('"Best * in Sri Lanka"'),'"best * in sri lanka"'); // * survives normalize
+  assert.deepEqual(parseOperators('"best * in sri lanka"').wildcardPhrases,["best * in sri lanka"]);
+  assert.deepEqual(parseOperators('"best * in sri lanka"').phrases,[]); // not exact-phrase filter
+  assert.equal(parseOperators('"best * in sri lanka"').rest,"best in sri lanka"); // fan-out topic, no *
+  assert.deepEqual(applyOperators(items,'"best * in sri lanka"').map(x=>x.url),
+    ["https://daraz.lk/best-phone"]); // one word only: not zero, not two
+  assert.deepEqual(applyOperators(items,"sri lanka * team").map(x=>x.url),
+    ["https://srilankacricket.lk/"]); // unquoted wildcard too
+  assert.equal(parseOperators("*").has,false); // bare * = no operator, no crash
+  assert.deepEqual(parseOperators("sculpt*").wildcardPhrases,[]); // partial-word star not wildcard
+  assert.ok(qvOps('"best * in sri lanka"').every(x=>!x.includes("*"))); // Bing fan-out clean
+  assert.ok(qvOps('"best * in sri lanka"').includes('"best" "in sri lanka"')); // quoted-parts pool
+  assert.equal(parseOperators("sri lanka * team").wildcardLoose,true);
+  assert.ok(applyOperators([{title:"Sri Lanka national cricket team",url:"https://en.wikipedia.org/x",snippet:""}],
+    "sri lanka * team").length===1); // unquoted * = one or more words
+  assert.equal(correctSpelling("sri lanka * team"),null); // operator query never corrected
+});
+console.log("operators-wildcard "+n+" passed");
 
 // ai-overview6: meta bullets + question follow-ups without duplication
 t("extractive drops meta sentences",()=>{
@@ -816,6 +864,31 @@ t("entity5 panel image junk dropped",()=>{
   assert.deepEqual(imgs.map(i=>i.thumb),["https://srilankacricket.lk/team-photo.jpg"]);
 });
 console.log("entity5 "+n+" passed");
+// Entity robot run 6: PASF peers, gibberish shop deferral, Google-order blocks
+const { isGibberishShop } = await import("./searchEntireWeb.js");
+t("entity6 people also search for peers",()=>{
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("daraz")).some(x=>/ikman/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("sri lanka cricket")).length>=3);
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("ikman")).some(x=>/daraz/i.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("university of colombo")).some(x=>/Peradeniya/.test(x)));
+  assert.ok(isSiblingResult(entityOfQuery("daraz"),"https://ikman.lk/"));
+  assert.ok(!isSiblingResult(entityOfQuery("daraz"),"https://daraz.lk/shop/british-cosmetics"));
+});
+t("entity6 gibberish shop deferral",()=>{
+  assert.ok(isGibberishShop("https://daraz.lk/shop/pqnokyo2"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/ln1mvc9w"));
+  assert.ok(isGibberishShop("https://daraz.lk/shop/qtpjrwuq"));
+  assert.ok(!isGibberishShop("https://daraz.lk/shop/british-cosmetics"));
+  assert.ok(!isGibberishShop("https://daraz.lk/"));
+  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"official-page"});
+  const ranked=[mk("https://daraz.lk/",0),mk("https://daraz.lk/shop/pqnokyo2",1),
+    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/pqnokyo2/.test(x.url)));
+  assert.equal(out.length,ranked.length);
+});
+console.log("entity6 "+n+" passed");
+
 
 // ai-overview7: canonical duplicate + cited-card reconciliation + meta labels
 {
@@ -1213,6 +1286,25 @@ t("lk9b teacher curated beats generic youtube in rank",()=>{
   assert.ok(lkOfficialResults("cut off marks sri lanka")[0].url.includes("ugc.ac.lk"));
 });
 console.log("lk-run9b "+n+" passed");
+
+// ranking6b: no-LK-signal foreign filler sinks on LK utility lookups
+t("ranking6b saudi/lotterypost/durham junk sinks, LK youtube kept",()=>{
+  const r=rankResults([
+    {title:"How To Check Saudi Electric Bill",url:"https://youtube.com/watch?v=s",snippet:"saudi electric bill check",source:"youtube"},
+    {title:"Ceylon Electricity Board | CEB Sri Lanka",url:"https://www.ceb.lk/",snippet:"electricity bill sri lanka",source:"curated-lk"},
+    {title:"How to check electricity bill online Sri Lanka CEB",url:"https://youtube.com/watch?v=l",snippet:"ceb electricity bill sri lanka sinhala",source:"youtube"},
+  ],"electricity bill check");
+  assert.equal(r[0].url,"https://www.ceb.lk/");
+  assert.ok(r.findIndex(x=>x.url.includes("v=l"))<r.findIndex(x=>x.url.includes("v=s")), r.map(x=>x.url).join("|"));
+  const lot=rankResults([
+    {title:"Lottery Post",url:"https://lotterypost.com/",snippet:"lottery results",source:"web"},
+    {title:"National Lotteries Board Sri Lanka | Lottery Results",url:"https://www.nlb.lk/results",snippet:"lottery results sri lanka",source:"curated-lk"},
+    {title:"Sri Lanka lottery results today Ada Derana",url:"https://adaderana.lk/lottery",snippet:"sri lanka lottery results",source:"web"},
+  ],"lottery results sri lanka");
+  assert.equal(lot[0].url,"https://www.nlb.lk/results");
+  assert.equal(lot[lot.length-1].url,"https://lotterypost.com/");
+});
+console.log("ranking6b "+n+" passed");
 
 // AI Overview run 12: asked-facet lead/passage/fan-out + follow-up
 // grammar + geo gate. Live before: "dengue prevention" and "kiribath
