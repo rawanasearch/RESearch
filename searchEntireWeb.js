@@ -257,7 +257,7 @@ export function parseYouTubeFeed(xml, channelName = "") {
     const title = stripTags((e.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "");
     if (!id || !title) continue;
     out.push({ title, url: `https://www.youtube.com/watch?v=${id}`,
-      snippet: channelName ? `${channelName} · YouTube` : "YouTube",
+      snippet: channelName ? `${channelName} · YouTube` : "YouTube", channel: channelName || "YouTube",
       source: "youtube", thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
       date: (e.match(/<published>([^<]+)<\/published>/) || [])[1] || "" });
     if (out.length >= 6) break;
@@ -430,7 +430,7 @@ export function relevantOnly(items, query) {
   return items.filter((x) => {
     if (ent) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
     if (!terms.length) return true;
-    const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""}`.toLowerCase();
+    const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""} ${x.snippet || ""}`.toLowerCase();
     const hits = terms.filter((t) => hay.includes(t)).length;
     return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
   });
@@ -448,6 +448,40 @@ export async function fetchBingImages(query) {
 }
 export async function fetchBingVideos(query) {
   try { return await fetchBingMedia("/videos/search", parseBingVideos, query); } catch { return []; }
+}
+/* YouTube results without an API key. Bing's /videos/search page returns
+   nothing parseable from the Worker (no YOUTUBE_API_KEY configured either),
+   so the Videos tab was always empty. Sources that do work keyless:
+   1. entity/teacher queries -> official channel RSS (fetchDomainSite)
+   2. Bing web search restricted to youtube.com watch pages (thumbs from id)
+   3. Bing videos page (kept as a bonus source) */
+export function youtubeIdOf(url) {
+  const m = String(url || "").match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m ? m[1] : "";
+}
+export async function fetchYouTubeVideos(query) {
+  const ent = entityOfQuery(query);
+  const personQ = ent?.person?.length ? ent.person.join(" ") : "";
+  const variants = [...new Set([personQ, query].filter(Boolean))].flatMap((q) => [`${q} site:youtube.com`, `${q} youtube`]);
+  const [site, bingVid, ...web] = await Promise.allSettled([
+    ent ? fetchDomainSite(query) : Promise.resolve(null),
+    fetchBingVideos(query),
+    ...variants.map((v) => fetchBingWeb(v)),
+  ]);
+  const out = [], seen = new Set();
+  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k || seen.has(k)) return; seen.add(k); out.push(v); };
+  // Official channel videos are trusted (Sinhala titles may not match the query text).
+  if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
+  const found = [];
+  for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
+    const id = youtubeIdOf(r.url); if (!id) continue;
+    found.push({ title: String(r.title || "").replace(/\s*-\s*YouTube\s*$/i, ""), url: `https://www.youtube.com/watch?v=${id}`,
+      snippet: r.snippet || "YouTube", channel: "YouTube", source: "youtube", date: r.date || "",
+      thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
+  }
+  relevantOnly(found, query).forEach(push);
+  if (bingVid.status === "fulfilled") bingVid.value.forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
+  return out.slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query, brandTerms = []) {

@@ -103,3 +103,30 @@ t("entity passthrough in web response + D1 config",()=>{
   assert.ok(/"d1_databases":\s*\[\s*\{\s*"binding":\s*"DB",\s*"database_name":\s*"research-index",\s*"database_id":\s*"[0-9a-f-]{36}"/.test(wrangler),"D1 binding missing from wrangler.jsonc");
 });
 console.log("v175 entity-passthrough "+n+" passed");
+
+// v176: YouTube videos keyless (Videos tab was empty: no YOUTUBE_API_KEY,
+// Bing /videos/search unparseable from Worker)
+const { fetchYouTubeVideos, youtubeIdOf } = await import("./searchEntireWeb.js");
+t("youtube id parse",()=>{assert.equal(youtubeIdOf("https://www.youtube.com/watch?v=8e7Uyj97tNI"),"8e7Uyj97tNI");assert.equal(youtubeIdOf("https://youtu.be/7XrbdDzD7V8"),"7XrbdDzD7V8");assert.equal(youtubeIdOf("https://www.youtube.com/@AmilaDasanayake"),"")});
+{
+  const realFetch=globalThis.fetch;
+  globalThis.fetch=async(url)=>{
+    const u=String(url);
+    const body=u.includes("/videos/search")?"<html>no parseable videos</html>"
+      :`<li class="b_algo"><h2><a href="https://www.youtube.com/watch?v=abc123XYZ_-">Sri Lanka Cricket Highlights - YouTube</a></h2><div class="b_caption"><p>Sri Lanka Cricket channel</p></div></li><li class="b_algo"><h2><a href="https://www.youtube.com/watch?v=junkjunk123">Sarungal Movie</a></h2><div class="b_caption"><p>film</p></div></li>`;
+    return {ok:true,status:200,url:u,text:async()=>body};
+  };
+  try{
+    const vids=await fetchYouTubeVideos("sri lanka cricket");
+    assert.equal(vids.length,1,JSON.stringify(vids));
+    assert.equal(vids[0].thumb,"https://i.ytimg.com/vi/abc123XYZ_-/hqdefault.jpg");
+    assert.equal(vids[0].title,"Sri Lanka Cricket Highlights");
+    n++;console.log("ok youtube videos via bing web, junk dropped");
+  }finally{globalThis.fetch=realFetch}
+}
+t("worker video endpoint uses keyless youtube",()=>{
+  const worker=readFileSync(new URL("./worker.js",import.meta.url),"utf8");
+  assert.ok(worker.includes("fetchYouTubeVideos(query)"));
+  assert.ok(worker.includes('type === "videos"'));
+});
+console.log("v176 youtube "+n+" passed");
