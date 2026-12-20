@@ -4602,7 +4602,11 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== v135: cricket panel — national teams (official boards) and live score links; no scores are invented ===== */
+/* ===== RS_CRICKET_LIVE1: cricket tab — real live world matches inside RESearch =====
+   Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
+   no key). Sri Lanka matches first in every section; auto-refresh 60s while
+   the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
+   is invented: everything shown comes from the feed, or the panel says so. */
 const CRICKET_TEAMS=[
   ["🇱🇰 Sri Lanka","https://www.srilankacricket.lk"],
   ["🇮🇳 India","https://www.bcci.tv"],
@@ -4611,20 +4615,125 @@ const CRICKET_TEAMS=[
   ["🇵🇰 Pakistan","https://www.pcb.com.pk"],
   ["🇿🇦 South Africa","https://www.cricket.co.za"],
   ["🇳🇿 New Zealand","https://www.nzc.nz"],
-  ["🌴 West Indies","https://www.windiescricket.com"]
+  ["🌴 West Indies","https://www.windiescricket.com"],
+  ["🇧🇩 Bangladesh","https://www.tigercricket.com.bd"],
+  ["🇦🇫 Afghanistan","https://cricket.af"],
+  ["🇿🇼 Zimbabwe","https://www.zimcricket.org"],
+  ["🇮🇪 Ireland","https://www.cricketireland.ie"]
 ];
+const RS_CRICKET_URL="https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=cricket";
+function rsCricketMatches(data){
+  const leagues=(data&&data.sports&&data.sports[0]&&data.sports[0].leagues)||[];
+  const out=[];
+  for(const lg of leagues){
+    for(const e of (lg.events||[])){
+      const teams=(e.competitors||[]).map(c=>({
+        name:String(c.displayName||c.name||""),
+        abbr:String(c.abbreviation||""),
+        score:String(c.score||""),
+        winner:!!c.winner,
+        logo:/^https:\/\//.test(c.logo||"")?c.logo:"",
+        sl:/sri lanka/i.test(c.displayName||"")
+      })).filter(t=>t.name);
+      if(teams.length<2)continue;
+      const st=["in","pre","post"].includes(e.status)?e.status:"pre";
+      out.push({
+        id:String(e.id||""),series:String(lg.name||""),
+        name:String(e.name||teams.map(t=>t.name).join(" v ")),
+        desc:String(e.description||""),status:st,
+        summary:String(e.summary||""),
+        note:String((e.fullStatus&&e.fullStatus.summary)||""),
+        date:String(e.date||""),
+        link:/^https:\/\/(www\.)?(espn|cricinfo)/.test(e.link||"")?e.link:"https://www.espncricinfo.com/live-cricket-score",
+        teams,sl:teams.some(t=>t.sl)
+      });
+    }
+  }
+  const rank={in:0,pre:1,post:2};
+  out.sort((a,b)=>
+    rank[a.status]-rank[b.status]||
+    (b.sl-a.sl)||
+    (a.status==="post"?String(b.date).localeCompare(String(a.date)):String(a.date).localeCompare(String(b.date))));
+  return out;
+}
+function rsCricketWhen(iso){
+  const d=new Date(iso);if(isNaN(d))return "";
+  try{return d.toLocaleString("en-GB",{timeZone:"Asia/Colombo",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hour12:true});}
+  catch(e){return d.toLocaleString();}
+}
+let rsCricketData=null,rsCricketFilter="all",rsCricketTimer=null;
+function rsCricketCard(m){
+  const pill=m.status==="in"?'<span style="color:#e11;font-weight:800">🔴 LIVE</span>'
+    :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date))+"</span>"
+    :'<span class="mu" style="font-weight:700">✅ Result</span>';
+  const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
+      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="18" height="18" loading="lazy" style="vertical-align:-3px;border-radius:50%"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
+      <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
+  const note=m.note&&m.note!==m.summary?m.note:"";
+  return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
+    <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="mu">${esc(m.series)}</span>${pill}</div>
+    <div style="font-size:14px;margin-top:4px">${rows}</div>
+    ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
+    ${m.desc?`<div class="mu" style="font-size:12px">${esc(m.desc)}</div>`:""}
+  </a>`;
+}
+function rsCricketRender(){
+  const box=document.getElementById("ck-matches");if(!box)return;
+  if(!rsCricketData){box.innerHTML='<p class="mu" style="font-size:13px">⏳ Live matches load වෙනවා…</p>';return;}
+  let ms=rsCricketData;
+  if(rsCricketFilter==="sl")ms=ms.filter(m=>m.sl);
+  if(rsCricketFilter==="live")ms=ms.filter(m=>m.status==="in");
+  const sec=(title,list,cap)=>list.length?`<h4 style="margin:14px 0 2px;font-size:15px">${title} (${list.length})</h4>`+list.slice(0,cap).map(rsCricketCard).join(""):"";
+  const html=
+    sec("🔴 Live now",ms.filter(m=>m.status==="in"),20)+
+    sec("🕒 Upcoming",ms.filter(m=>m.status==="pre"),12)+
+    sec("✅ Results",ms.filter(m=>m.status==="post"),20);
+  box.innerHTML=html||'<p class="mu" style="font-size:13px">මේ වෙලාවේ matches නැහැ. පහළ links වලින් බලන්න.</p>';
+  document.querySelectorAll("[data-ck-filter]").forEach(b=>{
+    b.classList.toggle("pri",b.dataset.ckFilter===rsCricketFilter);
+  });
+}
+async function rsCricketLoad(){
+  const st=document.getElementById("ck-status");
+  try{
+    const r=await fetch(RS_CRICKET_URL,{headers:{Accept:"application/json"}});
+    if(!r.ok)throw new Error("http "+r.status);
+    rsCricketData=rsCricketMatches(await r.json());
+    if(st)st.textContent="Updated "+new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",second:"2-digit"})+" · auto-refresh 60s · data: ESPNcricinfo";
+  }catch(e){
+    if(st)st.textContent=rsCricketData?"Refresh බැරි වුණා — පරණ scores පෙන්වනවා.":"Live scores load කරන්න බැරි වුණා — පහළ links වලින් බලන්න.";
+  }
+  rsCricketRender();
+}
 function openCricket(){
   const rows=CRICKET_TEAMS.map(([n,u])=>`<tr${n.includes("Sri Lanka")?' style="font-weight:700"':""}><td style="padding:6px;border-bottom:1px solid var(--bd)">${esc(n)}</td><td style="padding:6px;border-bottom:1px solid var(--bd);text-align:right"><a href="${esc(u)}" target="_blank" rel="noopener">Official site ↗</a></td></tr>`).join("");
   openM("🏏 Live cricket",`
-    <h4 style="margin:4px 0 6px;font-size:15px">🔴 Live matches</h4>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn pri" data-ck-filter="all">🌍 World</button>
+      <button type="button" class="btn" data-ck-filter="sl">🇱🇰 Sri Lanka</button>
+      <button type="button" class="btn" data-ck-filter="live">🔴 Live only</button>
+      <button type="button" class="btn" id="ck-refresh" aria-label="Refresh scores">↻ Refresh</button>
+    </div>
+    <p class="mu" id="ck-status" style="font-size:12px;margin:6px 0 0">⏳ Live matches load වෙනවා…</p>
+    <div id="ck-matches"></div>
+    <h4 style="margin:16px 0 6px;font-size:15px">🔗 Full scorecards</h4>
     <div style="display:grid;gap:8px">
       <a class="btn pri" target="_blank" rel="noopener" href="https://www.espncricinfo.com/live-cricket-score" style="text-decoration:none;display:block">ESPNcricinfo — Live scores ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="https://www.cricbuzz.com/cricket-match/live-scores" style="text-decoration:none;display:block">Cricbuzz — Live scores ↗</a>
     </div>
     <h4 style="margin:14px 0 6px;font-size:15px">🏆 ජාතික කණ්ඩායම්</h4>
     <table style="width:100%;border-collapse:collapse;font-size:14px"><tbody>${rows}</tbody></table>
-    <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>
-    <p class="mu" style="font-size:12px">Score සහ ශ්‍රේණි දත්ත ඒ වෙබ් අඩවිවලින් බලන්න. RESearch එකේ ඒවා cache කරන්නේ නැහැ.</p>`);
+    <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>`,
+  ()=>{
+    document.querySelectorAll("[data-ck-filter]").forEach(b=>b.onclick=()=>{rsCricketFilter=b.dataset.ckFilter;rsCricketRender();});
+    const rb=document.getElementById("ck-refresh");if(rb)rb.onclick=rsCricketLoad;
+    rsCricketRender();rsCricketLoad();
+    if(rsCricketTimer)clearInterval(rsCricketTimer);
+    rsCricketTimer=setInterval(()=>{
+      if(!document.getElementById("ck-matches")){clearInterval(rsCricketTimer);rsCricketTimer=null;return;}
+      rsCricketLoad();
+    },60000);
+  });
 }
 
 
