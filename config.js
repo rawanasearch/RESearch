@@ -10,8 +10,19 @@ window.RS_CONFIG = {
   supportEmail:    "support@research.lk",                          // feedback / report links
   // Affiliate: paste your program's search URL with {q} where the product word goes (empty = plain Daraz search)
   affiliate:       { darazBase: "" },
-  // Ads: your AdSense publisher id (ca-pub-...). Empty = no ads shown.
-  adsenseClient:   "",
+  // Ads: ONLY Cricket + BANK tabs have ad slots. Empty IDs = placeholder boxes, no Google script loads.
+  // Web/PWA ads = AdSense. AdMob works only inside a native Android/iOS app (no web SDK):
+  // its IDs are kept here ready for that app; the website never loads them.
+  adsenseClient:   "", // legacy spot, ads.adsenseClient below wins
+  ads: {
+    adsenseClient: "", // AdSense publisher id: ca-pub-XXXXXXXXXXXXXXXX
+    adsenseSlots: {    // AdSense > Ads > By ad unit > Display ads: numeric slot id per box
+      cricketTop: "", cricketBottom: "", bankTop: "", bankBottom: ""
+    },
+    admob: {           // AdMob app ids ca-app-pub-XXXXXXXXXXXXXXXX~NNNN, banner units ca-app-pub-XXXXXXXXXXXXXXXX/NNNN
+      androidAppId: "", iosAppId: "", cricketBanner: "", bankBanner: ""
+    }
+  },
   // Posts (monthly subscription). postsApi = your Worker route for posts (empty = posts not connected yet)
   postsApi:        "https://research.amindamadusara93.workers.dev",
   subscriptionLKR: 800,
