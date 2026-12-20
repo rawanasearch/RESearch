@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, recrawlTier, recrawlHours } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -338,6 +338,35 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
     <item><link>https://a.lk/new</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`);
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
   assert.ok(crawlPriority("https://a.lk/x", 1, "feed") > crawlPriority("https://a.lk/x", 1, "link"));
+});
+await t("crawl4 freshness2: recrawl tiers + feed pubDate + news sitemap", async () => {
+  // News home: changing -> 6h floor, unchanged backs off 12/24/48 cap,
+  // never the old flat >=24h park. Static inner: 30d cap kept.
+  assert.equal(recrawlHours("https://adaderana.lk/", 12, true), 6, "news home changed floor 6h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 6, false), 12, "news home unchanged x2 from 6h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 48, false), 48, "news home cap 48h");
+  assert.equal(recrawlHours("https://rwphysics.com/", 24, true), 12, "teacher home changed floor 12h");
+  assert.equal(recrawlHours("https://rwphysics.com/", 168, false), 168, "home cap 7d");
+  assert.equal(recrawlHours("https://example.lk/about/history", 360, false), 720, "static inner cap 30d");
+  assert.equal(recrawlHours("https://example.lk/about/history", 720, true), 360, "static changed halves");
+  assert.equal(recrawlHours("https://news.lk/story-1", 24, true), 12, "news inner floor 12h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 0, true, true), 12, "new news home fresh 12h");
+  assert.equal(recrawlTier("https://a.lk/news/latest").floor, 12, "fast path tier");
+  const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
+    <entry><link><![CDATA[https://a.lk/story-2]]></link><dc:date>2025-01-01T00:00:00Z</dc:date></entry></feed>`);
+  assert.equal(atom[0].url, "https://a.lk/story-1", "atom alternate link, not rel=self feed");
+  assert.ok(atom.some((x) => x.url === "https://a.lk/story-2" && x.at > 0), "CDATA link + dc:date parsed");
+  const kv = fakeKV(), today = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
+  await enqueueUrls({ POSTS_KV: kv }, [
+    { url: "https://news.lk/week-old", lastmod: week },
+    { url: "https://news.lk/today-story", lastmod: today }], 1, "feed");
+  const q = JSON.parse(await kv.get("crawl:queue"));
+  assert.ok(q.find((x) => x.url.endsWith("today-story")).lastmodAt > 0, "feed date stored as lastmod");
+  assert.equal(selectBatch(q, 2)[0].url, "https://news.lk/today-story", "freshest feed story first");
+  const kids = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/news-sitemap.xml", lastmod: "2026-12-01" }], 2);
+  assert.equal(kids[0].url, "https://a.lk/news-sitemap.xml", "news child sitemap not crowded out");
 });
 await t("crawl4 freshness: feed pubDate + news sitemap first", async () => {
   const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
