@@ -253,6 +253,15 @@ t("exam curated many + junk dropped",()=>{
   assert.equal(isRelevant({title:"Chemistry Highest Results",url:"https://echem.lk/images/banner.png",snippet:"2024 a/l results"},"2024 a/l results"),false);
 });
 
+// ranking: wikipedia pool cap (site diversity at the source)
+const _fs = await import("node:fs");
+t("wikipedia fetch capped per language", () => {
+  const src = _fs.readFileSync(new URL("./searchEntireWeb.js", import.meta.url), "utf8");
+  assert.ok(src.includes("srlimit=4"));
+  assert.ok(src.includes("topHosts.size <= 3"));
+});
+console.log("wiki-cap " + n + " passed");
+
 // autocomplete: LK-localised ranking + trending (Google-style)
 const { rankSuggestions, parseTrendingRss } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
