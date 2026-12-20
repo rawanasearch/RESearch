@@ -492,9 +492,15 @@ td,th{overflow-wrap:anywhere}
 }
 </style>
 <style>
-/* ===== Mobile top row: gear visible (Settings tab removed from bottom bar), login at the right ===== */
+/* ===== Mobile top row: profile icon + apps grid pinned to top-right corner (rs-profilecorner1) ===== */
 @media(max-width:720px){
-  #authB{order:99;margin-left:auto}
+  .top{flex-wrap:nowrap;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;gap:6px}
+  .top>.row{flex-wrap:nowrap;padding:0;min-width:0}
+  .top>.row:first-child{flex:1 1 auto;overflow:hidden}
+  .top>.row:last-child{flex:none;margin-left:auto;flex-wrap:nowrap}
+  #wx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0!important;flex:0 1 auto}
+  #authB{order:0;margin-left:0;flex:none;min-height:44px}
+  #ab{width:48px;height:48px;min-width:48px;min-height:48px;flex:none}
 }
 </style>
 <style>
