@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="description" content="J.A.V.E.S. + Tony — Madusara ge ekama AI assistant. JAVES ge voice/personas/HUD ha Tony ge knowledge documents, searchable memory, tool agents, routing ekathu wela. Command dila accounts walata gihin wada karawanna, Deep Research, Canvas, Gems, page/link kiyawanna, internet search, weather, file, photo, image edit. API key ekak one na (optional Gemini key ekak connect karannath puluwan).">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23faf9f6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%231287b8'/%3E%3Ccircle cx='26' cy='26' r='6' fill='%23bfe9f7'/%3E%3C/svg%3E">
 <title>J.A.V.E.S. + Tony — Madusara ge ekama AI assistant</title>
@@ -656,6 +656,53 @@
     .bubble table{font-size:.86rem}
     .bubble th,.bubble td{padding:6px 7px}
   }
+
+  /* ===== Gemini-in-Chrome style (Madusara screenshot): dark clean chat ===== */
+  :root{color-scheme:dark;--bg:#131314;--side-bg:#1b1c1d;--panel:#1e1f20;--panel2:#282a2c;
+    --ink:#e3e3e3;--muted:#9aa0a6;--line:#333537;--cyan:#8ab4f8;--cyan2:#a8c7fa;--accent-ink:#062e6f;
+    --user-bg:#2a2b2c;--bot-bg:transparent;--code-bg:#1e1f20;
+    --shadow:0 1px 3px rgba(0,0,0,.4);--shadow-lg:0 4px 24px rgba(0,0,0,.5)}
+  body{background:#131314}
+  .head{border-bottom:0;padding:10px 16px;gap:8px}
+  .head .title{font-size:1rem;font-weight:600}
+  .head .title .sub{display:none}
+  .head .status{font-size:.78rem}
+  .clock{display:none}
+  .orb-wrap{width:34px;height:34px}
+  .icon-btn{border:0;background:transparent;box-shadow:none;min-width:40px;min-height:40px;padding:0 10px}
+  .icon-btn:hover{background:#282a2c;color:var(--ink)}
+  .new-head span{display:none}
+  /* clean chat: clutter rows hidden, features via + and ⋮ menus */
+  .voice-row,.quick,.tools-row,.mode-toggle,.search-bar{display:none!important}
+  .personas{display:none}
+  .personas.open{display:grid}
+  .messages{gap:26px;padding-top:18px}
+  .msg.bot .who{display:none}
+  .msg.user .bubble{background:#2a2b2c;border-radius:24px;border-bottom-right-radius:24px;padding:12px 18px;max-width:85%}
+  .bubble{font-size:1.02rem;line-height:1.65}
+  .bubble ol{padding-left:26px}.bubble li{margin:8px 0}
+  .home-hero h1{background:linear-gradient(90deg,#4285f4,#9b72cb,#d96570);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .suggest-card,.sys-item{background:#1e1f20;border-color:#333537}
+  .composer-row{background:#1e1f20;border:1px solid #3c4043;border-radius:28px;flex-wrap:wrap;padding:8px}
+  .ctx-bar{flex:1 1 100%;display:flex;align-items:center;gap:8px;padding:2px 6px 6px;flex-wrap:wrap}
+  .ctx-chip{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:#c4c7c5;
+    font-size:.86rem;font-weight:600;min-height:36px;padding:5px 10px;border-radius:999px}
+  .ctx-chip:hover{background:#282a2c}
+  .ctx-chip.on{color:#a8c7fa}
+  .ctx-chip .ctx-x{color:#9aa0a6;font-weight:800}
+  .model-auto{flex:none;border:0;background:transparent;color:#c4c7c5;font-weight:600;font-size:.92rem;
+    min-height:44px;padding:6px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px}
+  .model-auto:hover{background:#282a2c}
+  .send{background:#a8c7fa;color:#062e6f}
+  .tool-btn{color:#c4c7c5}.tool-btn:hover{background:#282a2c;color:#fff}
+  .pop-menu{position:fixed;z-index:90;background:#282a2c;border:1px solid #3c4043;border-radius:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,.6);padding:8px;min-width:240px;max-width:min(320px,92vw)}
+  .pop-menu button{display:flex;width:100%;align-items:center;gap:10px;border:0;background:transparent;color:#e3e3e3;
+    text-align:left;font-weight:600;font-size:.95rem;min-height:46px;padding:9px 12px;border-radius:12px}
+  .pop-menu button:hover{background:#3c4043}
+  .pop-menu .pm-sub{display:block;color:#9aa0a6;font-size:.78rem;font-weight:500}
+  .side{background:#1b1c1d}
+  .meta{color:#80868b}
 </style>
 </head>
 <body>
@@ -1054,7 +1101,7 @@
         <input type="file" id="docInput" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" hidden>
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
         <label for="input" style="position:absolute;left:-9999px">Obage prashnaya</label>
-        <textarea id="input" rows="1" maxlength="4000" placeholder="JAVES ta command ekak ho prashnayak kiyanna..." autocomplete="off"></textarea>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="JAVES ta kiyanna...  (@ = link / file / photo danna)" autocomplete="off"></textarea>
         <button class="tool-btn" id="micBtn" type="button" aria-label="Katha karala type karanna" title="Katha karala type karanna">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
         </button>
@@ -7436,6 +7483,154 @@
     syncGeminiChip();
   }
 
+
+  /* ---------- Gemini-style: ⋮ menu, + attach menu, @ sources, Sharing context, Auto model ---------- */
+  function geminiStyleInit(){
+    var head = document.querySelector(".head");
+    var title = $("headTitle");
+    if (title) title.innerHTML = "✨ JAVES";
+    /* ⋮ + ✕ (RESearch ekata) top bar ekata */
+    var dots = document.createElement("button");
+    dots.type="button"; dots.className="icon-btn"; dots.id="dotsBtn";
+    dots.setAttribute("aria-label","Thawa features"); dots.title="Thawa features";
+    dots.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+    var close = document.createElement("a");
+    close.className="icon-btn"; close.href="../"; close.id="closeBtn";
+    close.setAttribute("aria-label","RESearch ekata yanna"); close.title="RESearch ekata yanna";
+    close.style.textDecoration="none"; close.style.color="inherit";
+    close.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    if (head) { head.appendChild(dots); head.appendChild(close); }
+
+    var openMenu = null;
+    function closeMenu(){ if (openMenu) { openMenu.remove(); openMenu=null; } }
+    document.addEventListener("click", function(e){
+      if (openMenu && !openMenu.contains(e.target)) closeMenu();
+    });
+    function showMenu(anchor, items){
+      closeMenu();
+      var m = document.createElement("div"); m.className="pop-menu"; m.setAttribute("role","menu");
+      items.forEach(function(it){
+        var b=document.createElement("button"); b.type="button";
+        b.innerHTML = "<span>" + it.label + (it.sub ? '<span class="pm-sub">'+it.sub+"</span>" : "") + "</span>";
+        b.addEventListener("click", function(){ closeMenu(); it.fn(); });
+        m.appendChild(b);
+      });
+      document.body.appendChild(m);
+      var r = anchor.getBoundingClientRect();
+      m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + "px";
+      var top = r.top - m.offsetHeight - 8;
+      m.style.top = (top > 8 ? top : r.bottom + 8) + "px";
+      openMenu = m;
+    }
+    function clickId(id){ var el=$(id); if (el) el.click(); }
+    function prefill(text){ input.value=text; charCountEl.textContent=String(text.length); autoGrow(); input.focus(); }
+
+    dots.addEventListener("click", function(e){
+      e.stopPropagation();
+      showMenu(dots, [
+        {label:"✨ JAVES Live — katha karanna", sub:"Voice conversation", fn:function(){ clickId("voiceModeBtn"); }},
+        {label:"🔬 Deep Research", sub:"Gaburu report ekak sources ekka", fn:function(){ clickId("deepChip"); input.focus(); }},
+        {label:"📝 Canvas", sub:"Document liyanna, AI edit", fn:function(){ clickId("canvasChip"); }},
+        {label:"💎 Gems (Agents)", sub:"Persona / agent thoranna", fn:function(){ clickId("modeToggle"); }},
+        {label:"🌐 Internet search " + (searchOn ? "ON" : "OFF"), sub:"Obala on/off karanna", fn:function(){ clickId("searchToggle"); }},
+        {label:"🐙 GitHub", fn:function(){ clickId("ghChip"); }},
+        {label:"🔐 Mage Accounts", sub:"Agent mode ekkama", fn:function(){ clickId("accChip"); }},
+        {label:"✨ Gemini (optional key)", sub:"Default API key ona na", fn:function(){ clickId("geminiChip"); }},
+        {label:"🔗 Page ekak kiyawanna", fn:function(){ clickId("pageChip"); }},
+        {label:"⬇️ Chat eka download", fn:function(){ var b=document.querySelector(".export-chat"); if(b) b.click(); }}
+      ]);
+    });
+
+    /* + attach menu (@ sources wage) */
+    var attachBtn = $("attachBtn");
+    function attachItems(){
+      return [
+        {label:"🖼️ Photo ekak danna", sub:"Photo eka gana ahanna", fn:function(){ fileInput.click(); }},
+        {label:"📷 Camera eken photo ekak", fn:function(){ $("cameraInput").click(); }},
+        {label:"📄 File ekak danna", sub:".txt .md .csv .json", fn:function(){ $("docInput").click(); }},
+        {label:"🔗 Link / page ekak danna", sub:"@ tab ekak wage — page eka kiyawanawa", fn:function(){ prefill("me page eka kiyawanna: "); }},
+        {label:"✨ Image ekak hadanna", fn:function(){ if(!imageMode) imageBtn.click(); input.focus(); }},
+        {label:"🔍 RESearch context share karanna", sub:"RESearch page eka context ekata danna", fn:function(){ shareResearch(true); }}
+      ];
+    }
+    if (attachBtn) attachBtn.addEventListener("click", function(e){
+      e.stopPropagation(); e.stopImmediatePropagation(); showMenu(attachBtn, attachItems());
+    }, true);
+    input.addEventListener("input", function(){
+      if (/(^|\s)@$/.test(input.value)) {
+        input.value = input.value.replace(/@$/, "");
+        showMenu(attachBtn || input, attachItems());
+      }
+    });
+
+    /* Composer: Sharing context chip + Auto model selector */
+    var row = document.querySelector(".composer-row");
+    var ctxBar = document.createElement("div"); ctxBar.className="ctx-bar";
+    var shareChip = document.createElement("button");
+    shareChip.type="button"; shareChip.className="ctx-chip"; shareChip.id="shareChip";
+    shareChip.setAttribute("aria-pressed","false");
+    function paintShare(on){
+      shareChip.classList.toggle("on", !!on);
+      shareChip.setAttribute("aria-pressed", on ? "true" : "false");
+      shareChip.innerHTML = on
+        ? '🔍 Sharing: RESearch <span class="ctx-x" aria-hidden="true">✕</span>'
+        : '🔍 Sharing: na — RESearch context danna obanna';
+    }
+    paintShare(false);
+    var sharing = false;
+    function shareResearch(forceOn){
+      if (sharing && !forceOn) {
+        sharing=false; paintShare(false);
+        if (activeChat().pageContext && /rawanasearch\.github\.io\/RESearch\/?$/.test(activeChat().pageContext.url||"")) {
+          activeChat().pageContext=null; saveChats();
+        }
+        setStatus("Sharing off kala — RESearch context eka ain kala");
+        return;
+      }
+      sharing=true; paintShare(true);
+      setStatus("🔍 RESearch page eka context ekata danawa...");
+      postJson("/read", { url:"https://rawanasearch.github.io/RESearch/" }, 60000).then(function(data){
+        var text = String((data && data.text) || "").trim();
+        activeChat().pageContext = {
+          title:String((data && data.title) || "RESearch").slice(0,160),
+          url:"https://rawanasearch.github.io/RESearch/",
+          text:(text || "RESearch — Madusara ge search app eka: Google wage search, Shorts, JAVES AI button.").slice(0,6000),
+          at:Date.now()
+        };
+        saveChats();
+        setStatus("🔍 Sharing: RESearch — dan prashna walata me context eka use karanawa");
+      }).catch(function(){
+        activeChat().pageContext = { title:"RESearch", url:"https://rawanasearch.github.io/RESearch/",
+          text:"RESearch — Madusara ge search app eka (rawanasearch.github.io/RESearch): Google wage search, TikTok wage Shorts, JAVES AI button, RESearchBot crawler.", at:Date.now() };
+        saveChats();
+        setStatus("🔍 Sharing: RESearch context eka damma");
+      });
+    }
+    shareChip.addEventListener("click", function(){ shareResearch(false); });
+    ctxBar.appendChild(shareChip);
+    if (row) row.insertBefore(ctxBar, row.firstChild);
+
+    var autoBtn = document.createElement("button");
+    autoBtn.type="button"; autoBtn.className="model-auto"; autoBtn.id="modelAutoBtn";
+    autoBtn.setAttribute("aria-label","Model thoranna (Auto / Fast / Normal / Smart / Think / Gemini)");
+    var AUTO_LABELS = { normal:"Auto", fast:"Fast", smart:"Smart", think:"Think", gemini:"✨ Gemini" };
+    function paintAuto(){ autoBtn.innerHTML = (AUTO_LABELS[aiMode] || "Auto") +
+      ' <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'; }
+    paintAuto();
+    autoBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      showMenu(autoBtn, [
+        {label:"Auto", sub:"Tony routing — prashnaya anuwa mode eka auto · API key ona na", fn:function(){ setAiMode("normal"); paintAuto(); setStatus("Auto mode — Tony routing, API key ona na"); }},
+        {label:"⚡ Fast", sub:"Ikman uththara", fn:function(){ setAiMode("fast"); paintAuto(); }},
+        {label:"🚀 Smart", sub:"Amaru prashna walata", fn:function(){ setAiMode("smart"); paintAuto(); }},
+        {label:"🤔 Think", sub:"Hithala step by step", fn:function(){ setAiMode("think"); paintAuto(); }},
+        {label:"✨ Gemini", sub:"Optional key — real Gemini model", fn:function(){ setAiMode("gemini"); paintAuto(); }}
+      ]);
+    });
+    if (row && micBtn) row.insertBefore(autoBtn, micBtn);
+    setInterval(paintAuto, 1500);
+  }
+
   /* ---------- Init ---------- */
   if (aiMode === "gemini" && !geminiConnected()) {
     aiMode = "normal";
@@ -7456,6 +7651,7 @@
   canvasInit();
   geminiInit();
   pageInit();
+  geminiStyleInit();
   updateAboutStatus(false);
   checkReminders();
   setInterval(checkReminders, 5000);
