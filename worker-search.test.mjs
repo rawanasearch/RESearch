@@ -92,3 +92,14 @@ t("site images: og first, logo/icon dropped",()=>{
   assert.equal(imgs[1].title,"Amila Dasanayake class");
 });
 console.log("v174 entity "+n+" passed");
+
+// v175: web response must pass entity blocks through (frontend renders
+// site/channel/videos/images/social from it); D1 binding stays in config
+import { readFileSync } from "node:fs";
+t("entity passthrough in web response + D1 config",()=>{
+  const worker=readFileSync(new URL("./worker.js",import.meta.url),"utf8");
+  assert.ok(worker.includes("entity: web.entity || null"),"web response drops entity");
+  const wrangler=readFileSync(new URL("./wrangler.jsonc",import.meta.url),"utf8");
+  assert.ok(/"d1_databases":\s*\[\s*\{\s*"binding":\s*"DB",\s*"database_name":\s*"research-index",\s*"database_id":\s*"[0-9a-f-]{36}"/.test(wrangler),"D1 binding missing from wrangler.jsonc");
+});
+console.log("v175 entity-passthrough "+n+" passed");
