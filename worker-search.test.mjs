@@ -622,3 +622,28 @@ t("operators date inurl exclude-site",()=>{
   assert.ok(qvOps("sri lanka cricket -site:wikipedia.org").length>=3);
 });
 console.log("operators2 "+n+" passed");
+
+t("exclude word backtrack: -site: is not -sit",()=>{
+  assert.deepEqual(parseOperators("sri lanka cricket -site:wikipedia.org").exclude,[]);
+  assert.deepEqual(parseOperators("cricket -wikipedia").exclude,["wikipedia"]);
+  const items=[{title:"Sri Lanka Cricket official website",url:"https://srilankacricket.lk/",snippet:"official website"},
+               {title:"Sri Lanka Cricket Wikipedia",url:"https://en.wikipedia.org/wiki/Sri_Lanka_cricket",snippet:"team"}];
+  assert.deepEqual(applyOperators(items,"sri lanka cricket -site:wikipedia.org").map(x=>x.url),["https://srilankacricket.lk/"]);
+});
+console.log("operators3 "+n+" passed");
+
+// ai-overview6: meta bullets + question follow-ups without duplication
+t("extractive drops meta sentences",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.com/x",snippet:"Learn about photosynthesis with a definition, diagram, and glossary today."},
+    {title:"B",url:"https://b.com/y",snippet:"Photosynthesis turns sunlight water and carbon dioxide into sugar and oxygen."},
+  ],6,"photosynthesis");
+  const out=extractiveOverview(src);
+  assert.ok(!out.includes("Learn about")&&out.includes("sugar and oxygen"),out);
+});
+t("followups are questions without duplication",()=>{
+  assert.ok(overviewFollowups("photosynthesis").filter(x=>x.endsWith("?")).length>=3);
+  assert.ok(!overviewFollowups("best phone in sri lanka").some(x=>/in sri lanka.*in sri lanka/i.test(x)));
+  assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
+});
+console.log("ai-overview6 "+n+" passed");
