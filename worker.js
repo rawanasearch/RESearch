@@ -1295,6 +1295,7 @@ export function extractReadable(html, baseUrl) {
   const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i")) || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
   const description = meta("description") || meta("og:description");
   const image = abs(meta("og:image"));
+  const fullDoc = doc; // nav/header links + img alt: crawler discovery needs them
   doc = doc.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<(nav|header|footer|aside|form|noscript|svg|iframe|table)[\s\S]*?<\/\1>/gi, " ");
   const candidates = [...doc.matchAll(/<article[\s\S]*?<\/article>/gi), ...doc.matchAll(/<main[\s\S]*?<\/main>/gi)].map((m) => m[0]);
@@ -1317,13 +1318,24 @@ export function extractReadable(html, baseUrl) {
     blocks.push({ t: m[1].startsWith("h") ? "h" : m[1] === "li" ? "li" : "p", text: text.slice(0, 2000) });
   }
   const links = [], lseen = new Set();
-  for (const m of main.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    const url = abs(m[1]), text = decodeEnt(m[2]);
-    if (!/^https?:/i.test(url) || !text || text.length < 3 || lseen.has(url) || url === baseUrl) continue;
+  for (const m of fullDoc.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const url = abs(m[1]), text = decodeEnt(m[2].replace(/<[^>]+>/g, " "));
+    if (!/^https?:/i.test(url) || lseen.has(url) || url === baseUrl) continue;
+    if (text.length < 3 && !/\.(pdf|docx?|xlsx?|pptx?|odt|txt)($|\?)/i.test(url)) continue;
     lseen.add(url); links.push({ text: text.slice(0, 120), url });
-    if (links.length >= 30) break;
+    if (links.length >= 60) break;
   }
-  return { title: title || baseUrl, description, image, blocks, links };
+  const images = [], iseen = new Set();
+  for (const m of fullDoc.matchAll(/<img[^>]+>/gi)) {
+    const tag = m[0];
+    const src = abs((tag.match(/\bsrc=["']([^"']+)["']/i) || [])[1] || "");
+    const alt = decodeEnt((tag.match(/\balt=["']([^"']*)["']/i) || [])[1] || "");
+    if (!/^https?:/i.test(src) || iseen.has(src) || /\.svg($|\?)/i.test(src)) continue;
+    if (/logo|icon|favicon|sprite|pixel|tracking/i.test(src) && alt.length < 8) continue;
+    iseen.add(src); images.push({ src, alt: alt.slice(0, 160) });
+    if (images.length >= 12) break;
+  }
+  return { title: title || baseUrl, description, image, blocks, links, images };
 }
 async function readPage(rawUrl) {
   let u = readerUrlAllowed(rawUrl);
@@ -1440,11 +1452,26 @@ export function normalizeCrawlUrl(raw) {
   if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
   return u.toString();
 }
+export const FILE_KINDS = { pdf: "pdf", doc: "doc", docx: "doc", xls: "sheet", xlsx: "sheet",
+  ppt: "slides", pptx: "slides", odt: "doc", ods: "sheet", odp: "slides", rtf: "doc", txt: "text", csv: "sheet" };
+export function fileKind(raw) {
+  try { const m = new URL(raw).pathname.match(/\.([a-z0-9]+)$/i);
+    return m ? (FILE_KINDS[m[1].toLowerCase()] || null) : null; } catch { return null; }
+}
+export function imageKind(raw) {
+  try { return /\.(jpe?g|png|webp|gif|avif)$/i.test(new URL(raw).pathname); } catch { return false; }
+}
+export function fileTitle(raw) {
+  try { return decodeURIComponent(new URL(raw).pathname.split("/").pop() || "")
+    .replace(/\.[a-z0-9]+$/i, "").replace(/[-_+.]+/g, " ").replace(/\s+/g, " ").trim(); } catch { return ""; }
+}
 export function crawlableUrl(raw) {
   const norm = normalizeCrawlUrl(raw);
   if (!norm) return null;
   const u = new URL(norm);
-  if (/\.(pdf|zip|rar|apk|exe|dmg|mp3|mp4|mov|avi|jpg|jpeg|png|gif|webp|svg|css|js|json|xml|ico|woff2?)$/i.test(u.pathname)) return null;
+  // Documents (pdf/doc/sheet/slides/text) ARE indexable metadata; media,
+  // archives and assets are not queued (images are indexed from page alt/og).
+  if (/\.(zip|rar|7z|apk|exe|dmg|mp3|mp4|mov|avi|mkv|jpg|jpeg|png|gif|webp|avif|svg|css|js|json|xml|ico|woff2?)$/i.test(u.pathname)) return null;
   if (/\/(login|logout|signin|signup|register|cart|checkout|admin|wp-admin|wp-login|account|profile\/edit|search)(\/|$|\?)/i.test(u.pathname)) return null;
   if (norm.length > 300) return null;
   return norm;
@@ -1486,11 +1513,13 @@ async function getRobots(env, origin) {
     if (kv) { const hit = await kv.get("robots:" + host, "json").catch(() => null); if (hit) return hit; }
     let parsed = { rules: [], delay: 0, sitemaps: [] };
     try {
-      const r = await fetchT(origin + "/robots.txt", { headers: { "User-Agent": BOT_UA } }, 4000);
+      const r = await fetchT(origin + "/robots.txt", { headers: { "User-Agent": BOT_UA } }, 6000);
       if (r.ok) parsed = parseRobots((await r.text()).slice(0, 200000));
-      else if (r.status >= 500) parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] };
-    } catch { parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; }
-    if (kv) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
+      // 5xx/network: temporary — retry the page later, do NOT cache a
+      // disallow-all for 24h (that silently banned slow LK sites for a day).
+      else if (r.status >= 500 || r.status === 429) parsed = { rules: [], delay: 0, sitemaps: [], error: true };
+    } catch { parsed = { rules: [], delay: 0, sitemaps: [], error: true }; }
+    if (kv && !parsed.error) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
     return parsed;
   })();
   robotsCache.set(host, job);
@@ -1498,7 +1527,8 @@ async function getRobots(env, origin) {
 }
 function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 export function crawlPriority(url, depth = 0, src = "link") {
-  let p = { submit: 100, seed: 90, teacher: 88, sitemap: 70, commoncrawl: 65, search: 60, read: 50, recrawl: 30, link: 40 }[src] ?? 40;
+  let p = { submit: 100, seed: 90, teacher: 88, sitemap: 70, commoncrawl: 65, search: 60, recrawl: 55, read: 50, link: 40, file: 35 }[src] ?? 40;
+  if (fileKind(url)) p -= 5; // pages first, documents right behind
   p -= (depth || 0) * 10;
   try {
     const h = new URL(url).hostname;
@@ -1513,24 +1543,37 @@ const d1Ready = new WeakSet();
 export async function ensureD1(env) {
   if (!env.DB || d1Ready.has(env.DB)) return !!env.DB;
   const stmts = [
-    "CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, url TEXT, title TEXT, desc TEXT, snippet TEXT, host TEXT, hash TEXT, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, url TEXT, title TEXT, desc TEXT, snippet TEXT, host TEXT, hash TEXT, at INTEGER, kind TEXT DEFAULT 'page', image TEXT, content_type TEXT)",
     "CREATE TABLE IF NOT EXISTS postings (term TEXT, page_id TEXT, score INTEGER, PRIMARY KEY (term, page_id))",
     "CREATE INDEX IF NOT EXISTS postings_term ON postings (term, score DESC)",
-    "CREATE TABLE IF NOT EXISTS crawl_queue (url TEXT PRIMARY KEY, depth INTEGER, src TEXT, priority INTEGER, at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS crawl_queue (url TEXT PRIMARY KEY, depth INTEGER, src TEXT, priority INTEGER, at INTEGER, tries INTEGER DEFAULT 0, next_at INTEGER DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS pages_at ON pages (at)",
+    "CREATE INDEX IF NOT EXISTS pages_host ON pages (host)",
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
+  // Additive migrations for the live DB (duplicate-column errors ignored).
+  for (const s of [
+    "ALTER TABLE pages ADD COLUMN kind TEXT DEFAULT 'page'",
+    "ALTER TABLE pages ADD COLUMN image TEXT",
+    "ALTER TABLE pages ADD COLUMN content_type TEXT",
+    "ALTER TABLE crawl_queue ADD COLUMN tries INTEGER DEFAULT 0",
+    "ALTER TABLE crawl_queue ADD COLUMN next_at INTEGER DEFAULT 0",
+  ]) { try { await env.DB.prepare(s).run(); } catch {} }
   d1Ready.add(env.DB);
   return true;
 }
-function pageRecord(env, { url, title, description, text }) {
-  const terms = termWeights(title, description, text, parseInt(env.CRAWL_TERMS_PER_PAGE || "30", 10) || 30);
+function pageRecord(env, { url, title, description, text, kind = "page", image = "", contentType = "" }) {
+  const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "30", 10) || 30) : 10;
+  const terms = termWeights(title, description, text, limit);
   return { id: pageId(url), url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
     snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
-    at: new Date().toISOString(), hash: contentHash(title + "|" + text), terms };
+    at: new Date().toISOString(), hash: contentHash(title + "|" + text), terms,
+    kind, image: image || null, contentType: contentType || null };
 }
 /* Batch-index many pages at once: the write-cost win. Returns per-doc results. */
 export async function indexPages(env, docs) {
-  const recs = docs.map((d) => pageRecord(env, d));
+  const seenIds = new Set();
+  const recs = docs.map((d) => pageRecord(env, d)).filter((r) => !seenIds.has(r.id) && seenIds.add(r.id));
   if (env.DB) {
     await ensureD1(env);
     const ids = recs.map((r) => r.id);
@@ -1542,13 +1585,18 @@ export async function indexPages(env, docs) {
     }
     const stmts = [], out = [];
     for (const r of recs) {
-      if (existing.get(r.id) === r.hash) { out.push({ indexed: false, reason: "unchanged", id: r.id }); continue; }
-      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at")
-        .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at)));
+      if (existing.get(r.id) === r.hash) {
+        // Touch recrawled pages so the stalest-first recrawl queue moves on
+        // (metadata docs skip the write to protect the D1 write budget).
+        if (r.kind === "page") stmts.push(env.DB.prepare("UPDATE pages SET at = ? WHERE id = ?").bind(Date.parse(r.at), r.id));
+        out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
+      }
+      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type")
+        .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
       for (const [term, score] of r.terms)
         stmts.push(env.DB.prepare("INSERT OR REPLACE INTO postings (term,page_id,score) VALUES (?,?,?)").bind(term, r.id, score));
-      out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !existing.has(r.id) });
+      out.push({ indexed: true, id: r.id, terms: r.terms.length, isNew: !existing.has(r.id), kind: r.kind });
     }
     if (stmts.length) await env.DB.batch(stmts);
     return out;
@@ -1585,11 +1633,12 @@ async function loadQueue(env) {
   if (env.DB) {
     await ensureD1(env);
     const { results } = await env.DB.prepare(
-      "SELECT url, depth, src, priority, at FROM crawl_queue ORDER BY priority DESC, at ASC LIMIT 5000").all();
-    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at }));
+      "SELECT url, depth, src, priority, at, tries FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 5000").bind(Date.now()).all();
+    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0 }));
   }
   const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
-  return q.sort((a, b) => (b.pri ?? crawlPriority(b.url, b.depth, b.src)) - (a.pri ?? crawlPriority(a.url, a.depth, a.src)) || (a.at || 0) - (b.at || 0));
+  return q.filter((x) => !x.nextAt || x.nextAt <= Date.now())
+    .sort((a, b) => (b.pri ?? crawlPriority(b.url, b.depth, b.src)) - (a.pri ?? crawlPriority(a.url, a.depth, a.src)) || (a.at || 0) - (b.at || 0));
 }
 export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   const items = [];
@@ -1604,7 +1653,9 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   if (env.DB) {
     await ensureD1(env);
     const res = await env.DB.batch(items.map((it) =>
-      env.DB.prepare("INSERT OR IGNORE INTO crawl_queue (url,depth,src,priority,at) VALUES (?,?,?,?,?)")
+      env.DB.prepare(`INSERT INTO crawl_queue (url,depth,src,priority,at) VALUES (?,?,?,?,?)
+        ON CONFLICT(url) DO UPDATE SET priority=excluded.priority, depth=MIN(depth,excluded.depth), src=excluded.src, next_at=0
+        WHERE excluded.priority > crawl_queue.priority`)
         .bind(it.url, it.depth, it.src, it.pri, it.at)));
     return (res || []).reduce((n, r) => n + (r.meta?.changes || 0), 0);
   }
@@ -1613,38 +1664,64 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   const have = new Set(queue.map((q) => q.url));
   let added = 0;
   for (const it of items) {
-    if (have.has(it.url) || queue.length >= 5000) continue;
+    if (have.has(it.url)) { // priority upgrade (e.g. submit of a queued link)
+      const ex = queue.find((q) => q.url === it.url);
+      if (ex && it.pri > (ex.pri ?? 0)) { ex.pri = it.pri; ex.src = it.src; ex.nextAt = 0; added++; }
+      continue;
+    }
+    if (queue.length >= 5000) continue;
     have.add(it.url); queue.push(it); added++;
   }
   if (added) await kv.put("crawl:queue", JSON.stringify(queue));
   return added;
 }
+export function parseSitemap(xml, cap = 60) {
+  const entries = [];
+  for (const m of String(xml || "").matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+    const loc = (m[1].match(/<loc>\s*([^<\s]+)\s*<\/loc>/i) || [])[1];
+    if (!loc) continue;
+    const lastmod = (m[1].match(/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i) || [])[1] || "";
+    entries.push({ url: decodeEnt(loc), lastmod });
+  }
+  if (!entries.length) // sitemap index or bare loc list
+    for (const m of String(xml || "").matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi))
+      entries.push({ url: decodeEnt(m[1]), lastmod: "" });
+  const seen = new Set();
+  return entries.filter((e) => !seen.has(e.url) && seen.add(e.url))
+    .sort((a, b) => String(b.lastmod).localeCompare(String(a.lastmod))).slice(0, cap);
+}
+async function fetchSitemapText(sm) {
+  const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
+  if (!r.ok) return "";
+  if (/\.gz($|\?)/i.test(sm) && typeof DecompressionStream !== "undefined" && r.body) {
+    const text = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text();
+    return text.slice(0, 1000000);
+  }
+  return (await r.text()).slice(0, 1000000);
+}
 async function discoverSitemap(env, origin, robots) {
-  const candidates = [...(robots.sitemaps || []), origin + "/sitemap.xml"].slice(0, 3);
-  const urls = [], subSitemaps = [];
+  // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
+  // runCrawl only allows a few hosts per run to spend it.
+  const candidates = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])].slice(0, 2);
+  let urls = [], subSitemaps = [];
   for (const sm of candidates) {
     try {
-      const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
-      if (!r.ok) continue;
-      const xml = (await r.text()).slice(0, 1000000);
-      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
-        if (/sitemap[^/]*\.xml($|\?)/i.test(m[1])) subSitemaps.push(m[1]);
-        else urls.push(m[1]);
-        if (urls.length >= 100) break;
-      }
-      if (urls.length) break;
+      const xml = await fetchSitemapText(sm); if (!xml) continue;
+      const entries = parseSitemap(xml, 200);
+      subSitemaps = entries.map((e) => e.url).filter((u) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(u));
+      urls = entries.map((e) => e.url).filter((u) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(u));
+      if (urls.length || subSitemaps.length) break;
     } catch {}
   }
-  for (const sm of subSitemaps.slice(0, 3)) { // sitemap index: one level down
-    if (urls.length >= 100) break;
+  for (const sm of subSitemaps.slice(0, 2)) {
+    if (urls.length >= 60) break;
     try {
-      const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
-      if (!r.ok) continue;
-      const xml = (await r.text()).slice(0, 1000000);
-      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) { urls.push(m[1]); if (urls.length >= 100) break; }
+      const xml = await fetchSitemapText(sm); if (!xml) continue;
+      urls.push(...parseSitemap(xml, 60).map((e) => e.url)
+        .filter((u) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(u)));
     } catch {}
   }
-  return urls.filter((u) => !/sitemap.*\.xml($|\?)/i.test(u)).slice(0, 100);
+  return [...new Set(urls)].slice(0, 60);
 }
 /* Common Crawl index: discover *.lk URLs at scale (one rotating page per
    discovery run; host-diverse, max 2 URLs/host, robots still checked at
@@ -1709,36 +1786,108 @@ export function selectBatch(queue, perRun) {
   }
   return batch;
 }
+function metaDocsFor(data, pageUrl, pageTitle) {
+  // File + image metadata from the page itself: searchable in D1 without
+  // downloading the files. Files are also queued for a HEAD verification.
+  const docs = [], fileUrls = [];
+  let pageHost = ""; try { pageHost = new URL(pageUrl).hostname; } catch {}
+  const lkPage = isLkHost(pageHost) || isTeacherHost(pageHost);
+  for (const l of data.links || []) {
+    if (docs.length >= 8) break;
+    const kind = fileKind(l.url); if (!kind) continue;
+    const url = crawlableUrl(l.url); if (!url) continue;
+    const title = (l.text && l.text.length >= 3 ? l.text : fileTitle(url)) || url;
+    docs.push({ url, title, kind, description: `${kind.toUpperCase()} file on ${pageHost}`,
+      text: `${title} ${fileTitle(url)} ${pageTitle || ""}`.slice(0, 500) });
+    fileUrls.push(url);
+  }
+  const imgs = [...(data.image ? [{ src: data.image, alt: pageTitle || "" }] : []), ...(data.images || [])];
+  const seenImg = new Set();
+  for (const im of imgs) {
+    if (docs.length >= 14) break;
+    if (!imageKind(im.src) || seenImg.has(im.src)) continue;
+    let ih = ""; try { ih = new URL(im.src).hostname; } catch { continue; }
+    if (!lkPage && ih !== pageHost) continue; // CDN images only for LK/teacher pages
+    seenImg.add(im.src);
+    const title = (im.alt && im.alt.length >= 3 ? im.alt : fileTitle(im.src)) || pageTitle || im.src;
+    docs.push({ url: im.src, title, kind: "image", image: im.src,
+      description: `Image on ${pageHost}`, text: `${title} ${fileTitle(im.src)} ${pageTitle || ""}`.slice(0, 500) });
+  }
+  return { docs, fileUrls };
+}
 export async function crawlOne(env, item, opts = {}) {
   let u = new URL(item.url);
   const robots = await getRobots(env, u.origin);
+  if (robots.error) return { url: item.url, skipped: "robots-unavailable", retry: true };
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
+  const kind = fileKind(u.toString());
+  if (kind) { // document: HEAD metadata only, never download the body
+    let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA } }, 8000);
+    if (r.status === 405 || r.status === 501)
+      r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0" } }, 8000);
+    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
+    if (!r.ok && r.status !== 206) return { url: item.url, skipped: "http " + r.status };
+    const size = parseInt(r.headers.get("content-length") || "0", 10) || 0;
+    const title = fileTitle(u.toString()) || u.toString();
+    const doc = { url: u.toString(), title, kind,
+      contentType: r.headers.get("content-type") || "",
+      description: `${kind.toUpperCase()} file${size ? " • " + Math.round(size / 1024) + " KB" : ""} • ${u.hostname}`,
+      text: `${title} ${u.hostname}` };
+    if (opts.deferIndex) return { url: doc.url, doc, links: [], sitemapUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
+    const res = await indexPage(env, doc);
+    return { url: doc.url, ...res, queued: 0, delay: robots.delay };
+  }
   for (let hop = 0; hop <= 3; hop++) {
     const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml" } }, 8000);
     if ([301, 302, 303, 307, 308].includes(r.status)) {
       const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
       const next = crawlableUrl(new URL(loc, u).toString());
       if (!next) return { url: item.url, skipped: "redirect-blocked" };
-      u = new URL(next); continue;
+      u = new URL(next);
+      if (fileKind(u.toString())) return crawlOne(env, { ...item, url: u.toString() }, opts);
+      continue;
     }
+    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
     if (!r.ok) return { url: item.url, skipped: "http " + r.status };
-    if (!/text\/html|application\/xhtml/i.test(r.headers.get("content-type") || "")) return { url: item.url, skipped: "not html" };
+    const ct = r.headers.get("content-type") || "";
+    if (/application\/pdf|application\/msword|officedocument|application\/rtf/i.test(ct)) {
+      const title = fileTitle(u.toString()) || u.hostname;
+      const doc = { url: u.toString(), title, kind: "pdf", contentType: ct,
+        description: `Document • ${u.hostname}`, text: `${title} ${u.hostname}` };
+      if (opts.deferIndex) return { url: doc.url, doc, links: [], sitemapUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
+      const res = await indexPage(env, doc);
+      return { url: doc.url, ...res, queued: 0, delay: robots.delay };
+    }
+    if (!/text\/html|application\/xhtml/i.test(ct)) return { url: item.url, skipped: "not html" };
     const html = (await r.text()).slice(0, 1500000);
     if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html)) return { url: item.url, skipped: "noindex" };
     const data = extractReadable(html, u.toString());
-    const text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
-    if (text.length < 80) return { url: item.url, skipped: "too little text" };
-    const doc = { url: u.toString(), title: data.title, description: data.description, text };
+    let text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
+    // JS-heavy homepages: index title/description/nav text instead of
+    // dropping the site entirely (many LK homepages are like this).
+    if (text.length < 80)
+      text = [data.title, data.description, ...(data.links || []).map((l) => l.text)].join(" ").slice(0, 2000);
     const links = (item.depth || 0) < 3
       ? data.links.map((l) => l.url).filter((l) => { try { const h = new URL(l).hostname;
-          return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } }).slice(0, 25)
+          return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } })
+        .sort((a, b) => crawlPriority(b, 1, "link") - crawlPriority(a, 1, "link")).slice(0, 15)
       : [];
-    const sitemapUrls = (item.depth || 0) === 0 && ["seed", "submit", "teacher"].includes(item.src)
-      ? await discoverSitemap(env, u.origin, robots) : [];
-    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, delay: robots.delay, depth: item.depth || 0 };
+    const isHome = u.pathname === "/" || u.pathname === "";
+    const wantSitemap = (isHome || (item.depth || 0) === 0) && !fileKind(u.toString())
+      && (!opts.sitemapBudget || opts.sitemapBudget.left > 0);
+    if (wantSitemap && opts.sitemapBudget) opts.sitemapBudget.left--;
+    const sitemapUrls = wantSitemap ? await discoverSitemap(env, u.origin, robots) : [];
+    const { docs: metaDocs, fileUrls } = metaDocsFor(data, u.toString(), data.title);
+    if (text.length < 40)
+      return { url: item.url, skipped: "too little text", links, sitemapUrls, metaDocs, fileUrls, depth: item.depth || 0 };
+    const doc = { url: u.toString(), title: data.title, description: data.description, text,
+      kind: "page", image: data.image || "", contentType: "text/html" };
+    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, metaDocs, fileUrls, delay: robots.delay, depth: item.depth || 0 };
     const res = await indexPage(env, doc);
+    if (metaDocs.length) await indexPages(env, metaDocs).catch(() => {});
     let queued = await enqueueUrls(env, links, (item.depth || 0) + 1, "link");
     queued += await enqueueUrls(env, sitemapUrls, 1, "sitemap");
+    queued += await enqueueUrls(env, fileUrls, (item.depth || 0) + 1, "file");
     return { url: doc.url, ...res, queued, delay: robots.delay };
   }
   return { url: item.url, skipped: "too many redirects" };
@@ -1747,6 +1896,7 @@ export async function crawlStats(env) {
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
+  let filePages = null, imagePages = null, domains = null, stalePages = null;
   if (env.DB) {
     try {
       await ensureD1(env);
@@ -1758,6 +1908,15 @@ export async function crawlStats(env) {
       const args = LK_TEACHER_HOSTS.map((h) => "%" + h);
       const tp = await env.DB.prepare(`SELECT COUNT(*) AS n FROM pages WHERE ${like}`).bind(...args).first();
       const td = await env.DB.prepare(`SELECT COUNT(DISTINCT host) AS n FROM pages WHERE ${like}`).bind(...args).first();
+      const kinds = await env.DB.prepare("SELECT kind, COUNT(*) AS n FROM pages GROUP BY kind").all().catch(() => ({ results: [] }));
+      filePages = 0; imagePages = 0;
+      for (const r of kinds.results || []) {
+        if (r.kind === "image") imagePages = r.n;
+        else if (r.kind && r.kind !== "page") filePages += r.n;
+      }
+      domains = (await env.DB.prepare("SELECT COUNT(DISTINCT host) AS n FROM pages").first().catch(() => null))?.n ?? null;
+      stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
+        .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
       pages = p?.n || 0; queueSize = q?.n || 0;
       lkPages = lp?.n ?? null; lkDomains = ld?.n ?? null;
       teacherPages = tp?.n ?? null; teacherDomains = td?.n ?? null;
@@ -1771,7 +1930,8 @@ export async function crawlStats(env) {
     robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
-    lastDiscovery: stats.lastDiscovery || null };
+    filePages, imagePages, domains, stalePages,
+    lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
@@ -1782,20 +1942,30 @@ export async function runCrawl(env, opts = {}) {
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
   const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
   let queue = await loadQueue(env);
-  if (queue.length < perRun) {
+  // Seeds/teachers re-queued weekly (or when starved), not only when the
+  // queue is empty — otherwise crawled seeds never come back.
+  if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 7 * 86400000) {
     await enqueueUrls(env, CRAWL_SEEDS, 0, "seed");
     await enqueueUrls(env, LK_TEACHER_SEEDS, 0, "teacher");
-    if (env.DB) { // recrawl the stalest indexed pages to keep the index fresh
-      try {
-        const { results } = await env.DB.prepare("SELECT url FROM pages ORDER BY at ASC LIMIT 20").all();
-        await enqueueUrls(env, (results || []).map((r) => r.url), 1, "recrawl");
-      } catch {}
-    }
+    stats.lastSeed = new Date().toISOString();
     queue = await loadQueue(env);
+  }
+  if (env.DB) { // recrawl stale pages EVERY run (was: only when queue empty,
+    // i.e. never). ~5/run = 240/day reserved for freshness.
+    try {
+      await ensureD1(env);
+      const { results } = await env.DB.prepare(
+        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND at < ? ORDER BY at ASC LIMIT 5")
+        .bind(Date.now() - 86400000).all();
+      if (results?.length) { await enqueueUrls(env, results.map((r) => r.url), 1, "recrawl"); queue = await loadQueue(env); }
+      if (queue.length > 6000) // prune lowest-priority tail, keep queue bounded
+        await env.DB.prepare(`DELETE FROM crawl_queue WHERE url IN
+          (SELECT url FROM crawl_queue ORDER BY priority ASC, at DESC LIMIT 1000)`).run().catch(() => {});
+    } catch {}
   }
   // Widen LK coverage: Common Crawl *.lk + teacher discovery, at most
   // every 12h and only while the queue is not already huge.
-  if (queue.length < 1000 && (!stats.lastDiscovery || Date.now() - Date.parse(stats.lastDiscovery) > 12 * 3600000)) {
+  if (queue.length < 5000 && (!stats.lastDiscovery || Date.now() - Date.parse(stats.lastDiscovery) > 12 * 3600000)) {
     await discoverLkSites(env, stats).catch(() => 0);
     queue = await loadQueue(env);
   }
@@ -1804,6 +1974,7 @@ export async function runCrawl(env, opts = {}) {
   const concurrency = Math.min(16, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8));
   const results = new Array(batch.length);
   const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map();
+  const sitemapBudget = { left: 3 }; // protect the 50-subrequest free limit
   let next = 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function worker() {
@@ -1815,9 +1986,9 @@ export async function runCrawl(env, opts = {}) {
         const delay = Math.min(5, hostDelay.get(host) || 0);
         const since = Date.now() - (hostLast.get(host) || 0);
         if (delay && since < delay * 1000) await sleep(delay * 1000 - since);
-        results[i] = await crawlOne(env, item, { deferIndex: true });
+        results[i] = await crawlOne(env, item, { deferIndex: true, sitemapBudget });
         if (results[i].delay) hostDelay.set(host, results[i].delay);
-      } catch (e) { results[i] = { url: item.url, skipped: "error " + (e?.name || "") }; }
+      } catch (e) { results[i] = { url: item.url, skipped: "error " + (e?.name || ""), retry: true }; }
       hostLast.set(host, Date.now());
       hostBusy.delete(host);
     }
@@ -1827,28 +1998,44 @@ export async function runCrawl(env, opts = {}) {
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
-  const doneUrls = batch.map((b) => b.url);
+  // File/image metadata: files first, capped 40/run (D1 write budget).
+  const metaDocs = results.flatMap((r) => r.metaDocs || [])
+    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 40);
+  const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
+  const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
+  // Transient failures retry with backoff (max 3 tries); permanent skips drop.
+  const retryItems = batch.filter((b, i) => results[i]?.retry && (b.tries || 0) < 3);
+  const retryUrls = new Set(retryItems.map((b) => b.url));
+  const doneUrls = batch.map((b) => b.url).filter((u) => !retryUrls.has(u));
   if (env.DB) {
-    await env.DB.batch(doneUrls.map((u) => env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u)));
+    const stmts = doneUrls.map((u) => env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u));
+    for (const b of retryItems)
+      stmts.push(env.DB.prepare("UPDATE crawl_queue SET tries = COALESCE(tries,0)+1, next_at = ? WHERE url = ?")
+        .bind(Date.now() + ((b.tries || 0) + 1) * 6 * 3600000, b.url));
+    if (stmts.length) await env.DB.batch(stmts);
   } else if (kv) {
-    const rest = (await loadQueue(env)).filter((q) => !doneUrls.includes(q.url));
+    const all = (await kv.get("crawl:queue", "json").catch(() => null)) || [];
+    const rest = all.filter((q) => !doneUrls.includes(q.url)).map((q) =>
+      retryUrls.has(q.url) ? { ...q, tries: (q.tries || 0) + 1, nextAt: Date.now() + ((q.tries || 0) + 1) * 6 * 3600000 } : q);
     await kv.put("crawl:queue", JSON.stringify(rest.slice(0, 5000)));
   }
   let queued = 0;
   for (const r of results) {
     if (r.links?.length) queued += await enqueueUrls(env, r.links, (r.depth || 0) + 1, "link");
     if (r.sitemapUrls?.length) queued += await enqueueUrls(env, r.sitemapUrls, 1, "sitemap");
+    if (r.fileUrls?.length) queued += await enqueueUrls(env, r.fileUrls, (r.depth || 0) + 1, "file");
   }
   const ok = results.filter((r) => r.indexed);
   const today = new Date().toISOString().slice(0, 10);
   if (stats.day !== today) { stats.day = today; stats.pagesToday = 0; }
-  stats.pages += ok.filter((r) => r.isNew).length;
+  stats.pages += ok.filter((r) => r.isNew).length + metaNew;
   stats.pagesToday = (stats.pagesToday || 0) + ok.length;
   stats.runs += 1; stats.lastRun = new Date().toISOString();
   stats.lastResults = results.map((r) => r.url + (r.indexed ? " ✓" : " (" + (r.skipped || r.reason || "?") + ")")).slice(0, 10);
   if (kv) await kv.put("crawl:stats", JSON.stringify(stats));
   const after = await crawlStats(env).catch(() => ({}));
-  return { ...stats, ...after, crawled: results.length, indexed: ok.length, queued, concurrency };
+  return { ...stats, ...after, crawled: results.length, indexed: ok.length,
+    metaIndexed: metaIndexed.filter((r) => r.indexed).length, retried: retryItems.length, queued, concurrency };
 }
 let opportunisticCount = 0, opportunisticWindow = 0, lastSearchEnqueue = 0;
 async function opportunisticIndex(env, data) {
@@ -1948,7 +2135,7 @@ export default {
     if (reqUrl.pathname === "/crawl/submit" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const url = crawlableUrl(body.url || "");
-      if (!url) return new Response(JSON.stringify({ error: "That URL cannot be crawled (public http/https page needed)." }),
+      if (!url) return new Response(JSON.stringify({ error: "That URL cannot be crawled (public http/https page or document needed)." }),
         { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),

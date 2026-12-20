@@ -1,10 +1,12 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
 function fakeKV() {
   const m = new Map(); let writes = 0;
+  m.set("crawl:stats", JSON.stringify({ pages: 0, runs: 0,
+    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString() }));
   return { m, get writes() { return writes; },
     async get(k, type) { const v = m.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; },
     async put(k, v) { writes++; m.set(k, v); } };
@@ -25,7 +27,10 @@ await t("url normalization + crawlable filter + SSRF", () => {
   assert.equal(normalizeCrawlUrl("https://Example.com/a/?utm_source=x&b=1#frag"), "https://example.com/a?b=1");
   assert.equal(crawlableUrl("http://127.0.0.1/admin"), null);
   assert.equal(crawlableUrl("https://example.com/login"), null);
-  assert.equal(crawlableUrl("https://example.com/file.pdf"), null);
+  assert.ok(crawlableUrl("https://example.com/file.pdf"), "documents are indexable metadata");
+  assert.equal(fileKind("https://example.com/past-paper.PDF"), "pdf");
+  assert.equal(crawlableUrl("https://example.com/photo.jpg"), null);
+  assert.equal(crawlableUrl("https://example.com/archive.zip"), null);
   assert.ok(crawlableUrl("https://adaderana.lk/news.php?id=1"));
 });
 await t("term weights: title beats body, stopwords out", () => {
@@ -47,8 +52,11 @@ await t("index + own-index search finds page, unchanged skipped", async () => {
 });
 await t("queue dedupe", async () => {
   const kv = fakeKV(); const env = { POSTS_KV: kv };
-  assert.equal(await enqueueUrls(env, ["https://a.example/", "https://a.example/", "https://b.example/x.pdf"]), 1);
+  assert.equal(await enqueueUrls(env, ["https://a.example/", "https://a.example/", "https://b.example/x.pdf", "https://b.example/y.zip"]), 2);
   assert.equal(await enqueueUrls(env, ["https://a.example/"]), 0);
+  assert.equal(await enqueueUrls(env, ["https://a.example/"], 0, "submit"), 1, "priority upgrade counts");
+  const q = JSON.parse(kv.m.get("crawl:queue"));
+  assert.equal(q.find((x) => x.url === "https://a.example/").src, "submit");
 });
 await t("crawl run: robots respected, politeness cap, links queued, stats", async () => {
   const kv = fakeKV(); const env = { POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "4" };
@@ -88,29 +96,39 @@ function fakeD1() {
   const pages = new Map(), postings = [], queue = new Map();
   const exec = (sql, a) => {
     if (sql.startsWith("CREATE")) return { meta: { changes: 0 } };
-    if (sql.startsWith("INSERT INTO pages")) { pages.set(a[0], { id: a[0], url: a[1], title: a[2], desc: a[3], snippet: a[4], host: a[5], hash: a[6], at: a[7] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO pages")) { pages.set(a[0], { id: a[0], url: a[1], title: a[2], desc: a[3], snippet: a[4], host: a[5], hash: a[6], at: a[7], kind: a[8], image: a[9], content_type: a[10] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("UPDATE pages SET at")) { const pg = pages.get(a[1]); if (pg) pg.at = a[0]; return { meta: { changes: pg ? 1 : 0 } }; }
+    if (sql.startsWith("UPDATE crawl_queue")) { const q = queue.get(a[1]); if (q) { q.tries = (q.tries || 0) + 1; q.next_at = a[0]; } return { meta: { changes: q ? 1 : 0 } }; }
     if (sql.startsWith("DELETE FROM postings")) { for (let i = postings.length - 1; i >= 0; i--) if (postings[i].page_id === a[0]) postings.splice(i, 1); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT OR REPLACE INTO postings")) { postings.push({ term: a[0], page_id: a[1], score: a[2] }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("INSERT OR IGNORE INTO crawl_queue")) { if (queue.has(a[0])) return { meta: { changes: 0 } }; queue.set(a[0], { url: a[0], depth: a[1], src: a[2], priority: a[3], at: a[4] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO crawl_queue")) { const ex = queue.get(a[0]);
+      if (ex) { if (a[3] > ex.priority) { ex.priority = a[3]; ex.src = a[2]; ex.next_at = 0; return { meta: { changes: 1 } }; } return { meta: { changes: 0 } }; }
+      queue.set(a[0], { url: a[0], depth: a[1], src: a[2], priority: a[3], at: a[4], tries: 0, next_at: 0 }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("DELETE FROM crawl_queue")) { queue.delete(a[0]); return { meta: { changes: 1 } }; }
     return { meta: { changes: 0 } };
   };
   const all = (sql, a) => {
     if (sql.includes("SELECT id, hash FROM pages")) return { results: a.map((id) => pages.get(id)).filter(Boolean).map((p) => ({ id: p.id, hash: p.hash })) };
-    if (sql.includes("FROM crawl_queue")) return { results: [...queue.values()].sort((x, y) => y.priority - x.priority || x.at - y.at) };
+    if (sql.includes("GROUP BY kind")) { const m = new Map();
+      for (const pg of pages.values()) m.set(pg.kind || "page", (m.get(pg.kind || "page") || 0) + 1);
+      return { results: [...m.entries()].map(([kind, n]) => ({ kind, n })) }; }
+    if (sql.includes("FROM crawl_queue")) return { results: [...queue.values()].filter((q) => !q.next_at || q.next_at <= Date.now()).sort((x, y) => y.priority - x.priority || x.at - y.at) };
     if (sql.includes("JOIN pages")) {
       const scores = new Map();
       for (const po of postings) if (a.includes(po.term)) scores.set(po.page_id, (scores.get(po.page_id) || 0) + po.score);
       return { results: [...scores.entries()].sort((x, y) => y[1] - x[1]).slice(0, 10).map(([id, s]) => ({ ...pages.get(id), s })) };
     }
-    if (sql.includes("SELECT url FROM pages")) return { results: [...pages.values()].sort((x, y) => x.at - y.at).slice(0, 20).map((p) => ({ url: p.url })) };
+    if (sql.includes("SELECT url FROM pages")) return { results: [...pages.values()]
+      .filter((p) => (p.kind || "page") === "page" && p.at < a[0]).sort((x, y) => x.at - y.at).slice(0, 5).map((p) => ({ url: p.url })) };
     return { results: [] };
   };
   return { pages, postings, queue,
     prepare(sql) { const st = { args: [], bind(...a) { st.args = a; return st; },
       async run() { return exec(sql, st.args); }, async all() { return all(sql, st.args); },
-      async first() { if (sql.includes("COUNT(*)") && sql.includes("pages")) return { n: pages.size };
-        if (sql.includes("COUNT(*)")) return { n: queue.size }; return null; } }; return st; },
+      async first() { if (sql.includes("DISTINCT host")) return { n: new Set([...pages.values()].map((p) => p.host)).size };
+        if (sql.includes("at <")) return { n: [...pages.values()].filter((p) => p.at < st.args[0]).length };
+        if (sql.includes("COUNT(*") && sql.includes("pages")) return { n: pages.size };
+        if (sql.includes("COUNT(*")) return { n: queue.size }; return null; } }; return st; },
     async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; } };
 }
 await t("D1 index + search + queue priority + stats", async () => {
@@ -161,7 +179,7 @@ await t("Common Crawl *.lk parse: host-diverse, non-LK dropped", () => {
     { url: "https://b.com.lk/x" }, { url: "https://example.com/y" }, { url: "https://c.lk/file.pdf" },
   ].map((o) => JSON.stringify(o)).join("\n") + "\nnot json";
   const urls = parseCommonCrawl(lines);
-  assert.deepEqual(urls.sort(), ["https://a.lk/1", "https://a.lk/2", "https://b.com.lk/x"]);
+  assert.deepEqual(urls.sort(), ["https://a.lk/1", "https://a.lk/2", "https://b.com.lk/x", "https://c.lk/file.pdf"]);
 });
 await t("host-diverse batch: many sites before deep pages", () => {
   const q = [
@@ -170,5 +188,84 @@ await t("host-diverse batch: many sites before deep pages", () => {
   ];
   const batch = selectBatch(q, 3).map((b) => b.url);
   assert.deepEqual(batch, ["https://big.lk/p1", "https://small.lk/", "https://rwphysics.com/"]);
+});
+await t("sitemap parse: lastmod newest first, entities decoded", () => {
+  const xml = `<urlset><url><loc>https://a.lk/old?x=1&amp;y=2</loc><lastmod>2024-01-01</lastmod></url>
+    <url><loc>https://a.lk/new</loc><lastmod>2026-12-01</lastmod></url></urlset>`;
+  const entries = parseSitemap(xml);
+  assert.equal(entries[0].url, "https://a.lk/new");
+  assert.equal(entries[1].url, "https://a.lk/old?x=1&y=2");
+});
+await t("file + image metadata indexed from page, searchable, file queued", async () => {
+  const db = fakeD1(), kv = fakeKV(); const env = { DB: db, POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "1" };
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (opts?.method === "HEAD") return new Response(null, { status: 200, headers: { "content-type": "application/pdf", "content-length": "204800" } });
+    return new Response(`<html><head><title>Physics Past Papers</title>
+      <meta property="og:image" content="https://school.lk/img/physics-lab.jpg"></head><body><article>
+      <h1>Physics Past Papers</h1><p>${"advanced level physics past paper questions answers marking scheme ".repeat(4)}</p>
+      <p><a href="/files/2024-physics-past-paper.pdf">2024 Physics Past Paper PDF</a></p>
+      <img src="/img/students-lab.jpg" alt="Students in physics laboratory">
+      </article></body></html>`, { status: 200, headers: { "content-type": "text/html" } });
+  };
+  await enqueueUrls(env, ["https://school.lk/papers"], 0, "seed");
+  const stats = await runCrawl(env);
+  const kinds = [...db.pages.values()].map((p) => p.kind);
+  assert.ok(kinds.includes("pdf"), "pdf metadata in D1: " + kinds);
+  assert.ok(kinds.includes("image"), "image metadata in D1: " + kinds);
+  assert.ok([...db.queue.keys()].some((u) => u.endsWith(".pdf")), "pdf queued for HEAD verify");
+  assert.ok(stats.filePages >= 1 && stats.imagePages >= 1, JSON.stringify(stats));
+  const found = await searchEntireWeb("physics past paper", env);
+  assert.ok(found.results.some((r) => r.url.endsWith(".pdf")), "pdf findable in search");
+});
+await t("robots 5xx + http 500 retry with backoff, not dropped/banned", async () => {
+  const db = fakeD1(), kv = fakeKV(); const env = { DB: db, POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "2" };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("slow.lk")) return new Response("err", { status: 503 });
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    return new Response("err", { status: 500 });
+  };
+  await enqueueUrls(env, ["https://slow.lk/", "https://broken.example/x"], 0, "seed");
+  const stats = await runCrawl(env);
+  assert.equal(stats.retried, 2);
+  assert.equal(db.queue.size, 2, "both stay queued for retry");
+  assert.ok([...db.queue.values()].every((q) => q.tries === 1 && q.next_at > Date.now()));
+  assert.ok(![...kv.m.keys()].some((k) => k === "robots:slow.lk"), "robots error not KV-cached");
+});
+await t("stale page recrawled even with a full queue; unchanged touches at", async () => {
+  const db = fakeD1(), kv = fakeKV(); const env = { DB: db, POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "3" };
+  await indexPage(env, { url: "https://news.lk/story", title: "Old Cricket Story",
+    description: "", text: "cricket match report stadium crowd wickets runs ".repeat(4) });
+  const pg = [...db.pages.values()][0]; pg.at = Date.now() - 3 * 86400000;
+  await enqueueUrls(env, Array.from({ length: 10 }, (_, i) => `https://filler${i}.example/x`), 2, "link");
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (u.includes("news.lk")) return new Response(page("Old Cricket Story", "cricket match report stadium crowd wickets runs "),
+      { status: 200, headers: { "content-type": "text/html" } });
+    return new Response(page("Filler", "filler content words here now "), { status: 200, headers: { "content-type": "text/html" } });
+  };
+  await runCrawl(env);
+  assert.ok([...db.pages.values()][0].at > Date.now() - 3600000, "stale page recrawled + touched");
+});
+await t("JS homepage with little text still indexed from title/nav", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    return new Response(`<html><head><title>Gampaha Tuition Institute</title>
+      <meta name="description" content="A/L classes Gampaha"></head><body><nav>
+      <a href="/physics">Physics classes</a><a href="/chemistry">Chemistry classes</a>
+      <a href="/maths">Combined maths</a></nav><div id="app"></div></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const r = await crawlOne(env, { url: "https://tuition.lk/", depth: 0, src: "teacher" }, { deferIndex: true });
+  assert.ok(r.doc, "homepage doc produced");
+  assert.ok(r.links.some((u) => u.endsWith("/physics")), "nav links discovered");
 });
 console.log(n + " passed");
