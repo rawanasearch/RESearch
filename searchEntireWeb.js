@@ -2760,7 +2760,7 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
       // Hungry Lankan.") describe a page, they are not claims.
       .filter((t) => t.length >= 25
         && !(!/\b(us|usa|united states|america)\b/i.test(query || "")
-          && /\b(united states|u\.s\.|americans?|us travell?ers?|travell?ers? (to|from) the (us|united states))\b/i.test(t))
+          && /\b(united states|u\.s\.|americans?|us travell?ers?|continental us|us states|travell?ers? (to|from) the (us|united states))\b/i.test(t))
         && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
         && !/^(in this|this) (primer|article|study|review|paper|guide|page|overview)\b/i.test(t)
         && !/\bet al\.?$/i.test(t) && !/\b(read|learn) more\b/i.test(t)
@@ -2927,7 +2927,8 @@ export function overviewPassage(text, query = "") {
     ? /convert|light energy|chlorophyll|absorb|carbon dioxide|glucose|oxygen|chemical energy/
     : null;
   const terms = relevanceTerms(query);
-  const sentences = (String(text || "").replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [])
+  const sentences = (String(text || "").replace(/\[(\d+|clarification needed|citation needed|edit)\]/gi, "")
+    .replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [])
     .map((x) => x.trim())
     .filter((t) => t.length >= 30 && t.length <= 320
       && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b|in this\b|this (article|page|guide)\b)/i.test(t)
