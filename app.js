@@ -645,14 +645,15 @@ $("#qClr").onclick=()=>{ $("#q").value="";$("#q").style.height="34px";syncClearB
 $("#q2Clr").onclick=()=>{ $("#q2").value="";syncClearBtns();$("#q2").focus(); };
 $("#q2").addEventListener("input",syncClearBtns);
 
-function acHL(t,v){if(!v)return`<b>${esc(t)}</b>`;const li=t.toLowerCase(),lv=v.toLowerCase();if(li.startsWith(lv))return`<b>${esc(t.slice(0,v.length))}</b><span>${esc(t.slice(v.length))}</span>`;return esc(t);}
+function acHL(t,v){if(!v)return esc(t);const li=t.toLowerCase(),lv=v.toLowerCase();if(li.startsWith(lv))return`<span>${esc(t.slice(0,v.length))}</span><b>${esc(t.slice(v.length))}</b>`;return esc(t);}
 function buildACHTML(items,val){
   const hasHist=items.some(x=>x[1]);
   const l=uiLang();
   const clrLbl=l==="si"?"සියල්ල මකන්න":l==="ta"?"அனைத்தையும் அழி":"Clear history";
   const recLbl=l==="si"?"මෑත සෙවුම්":l==="ta"?"சமீபத்தியவை":"Recent searches";
-  const rows=items.map(x=>`<div class="ac-row" data-v="${esc(x[0])}"><span class="ac-icon">${x[1]?"🕘":"🔍"}</span><span class="ac-text">${acHL(x[0],val)}</span>${x[1]?`<span class="ac-del" data-del="${esc(x[0])}" title="Delete from history">✕</span>`:""}<span class="ac-fill" data-fill="${esc(x[0])}" title="Fill">&#8599;</span></div>`).join("");
-  const foot=hasHist?`<div id="ac-foot"><span>${recLbl}</span><button type="button" id="ac-clear-all">🗑 ${clrLbl}</button></div>`:"";
+  const rows=items.map(x=>`<div class="ac-row" data-v="${esc(x[0])}"><span class="ac-icon">${x[1]===2?"📈":x[1]?"🕘":"🔍"}</span><span class="ac-text">${acHL(x[0],val)}</span>${x[1]===1?`<span class="ac-del" data-del="${esc(x[0])}" title="Delete from history">✕</span>`:""}<span class="ac-fill" data-fill="${esc(x[0])}" title="Fill">&#8599;</span></div>`).join("");
+  const trendLbl=l==="si"?"ශ්‍රී ලංකාවේ trending":l==="ta"?"இலங்கையில் trending":"Trending in Sri Lanka";
+  const foot=hasHist?`<div id="ac-foot"><span>${items.some(x=>x[1]===2)?trendLbl:recLbl}</span><button type="button" id="ac-clear-all">🗑 ${clrLbl}</button></div>`:(items.some(x=>x[1]===2)?`<div id="ac-foot"><span>📈 ${trendLbl}</span></div>`:"");
   return'<div id="ac-sep"></div>'+rows+foot;
 }
 function showAC(items,val){
@@ -7583,16 +7584,29 @@ td,th{overflow-wrap:anywhere}
   /* Real search suggestions (Google suggest via worker) + history */
   try{
     const origBuild=buildAC;
+    let acSeq=0,trendCache=null;
     buildAC=function(val){
-      if(!val.trim()){origBuild(val);return;}
+      const seq=++acSeq;
+      if(!val.trim()){
+        // Zero-query state like Google: recent searches first, then trending
+        // in Sri Lanka under them (or alone when there is no history yet).
+        const hs=H.slice(0,5).map(h=>[h,1]);
+        const showTrend=(list)=>{if(seq!==acSeq||$("#q").value.trim())return;
+          const tr=(list||[]).filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()===x.toLowerCase())).slice(0,8-hs.length).map(x=>[x,2]);
+          showAC([...hs,...tr],val);};
+        if(trendCache)showTrend(trendCache);
+        else{showAC(hs,val);gj(`${workerBase()}?type=suggest&q=`).then(d=>{trendCache=(d&&d.suggestions)||[];showTrend(trendCache);}).catch(()=>{});}
+        return;
+      }
       const hs=H.filter(h=>h.toLowerCase().includes(val.toLowerCase())).slice(0,3).map(h=>[h,1]);
       showAC(hs,val);clearTimeout(ti);
       ti=setTimeout(async()=>{
         try{
           const d=await gj(`${workerBase()}?type=suggest&q=${encodeURIComponent(val)}`);
+          if(seq!==acSeq)return; // a newer keystroke already asked; drop this stale list
           const sug=((d&&d.suggestions)||[]).filter(x=>!sugBlocked(x)).filter(x=>!hs.some(h=>h[0].toLowerCase()===x.toLowerCase())).slice(0,7).map(x=>[x,0]);
           if(sug.length)showAC([...hs,...sug],val);else origBuild(val);
-        }catch(e){origBuild(val);}
+        }catch(e){if(seq===acSeq)origBuild(val);}
       },180);
     };
   }catch(e){}
