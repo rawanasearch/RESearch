@@ -354,3 +354,16 @@ t("kb gate: domain query gets no hotel junk, real topic still hits",()=>{
   assert.ok(kbSearch("hotels in trincomalee").length>0);
 });
 console.log("ai-overview3 "+n+" passed");
+
+// crawling/indexing — web results are pages, not image files
+const { isImageFileUrl } = await import("./searchEntireWeb.js");
+t("image files are not web results",()=>{
+  assert.equal(isImageFileUrl("https://echem.lk/images/logo.png"),true);
+  assert.equal(isImageFileUrl("https://echem.lk/2026_revision/"),false);
+  assert.equal(isRelevant({title:"Echem.lk Amila Dasanayake",url:"https://echem.lk/images/logo.png",snippet:"",kind:"image",source:"research-index"},"amila dasanayake"),false);
+  assert.ok(isRelevant({title:"Physics past paper 2024 pdf",url:"https://pastpaper.lk/physics-2024.pdf",snippet:"physics past papers"},"physics past papers sri lanka"));
+});
+t("dictionary junk dropped for exam query",()=>{
+  assert.equal(isRelevant({title:"When to Use Past vs Passed",url:"https://grammarly.com/blog/commonly-confused-words/past-passed/",snippet:"past papers"},"past papers sri lanka"),false);
+});
+console.log("image-web "+n+" passed");
