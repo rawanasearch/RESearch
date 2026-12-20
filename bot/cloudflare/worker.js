@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 7, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 8, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -202,7 +202,24 @@ export default {
         return json(data, r.status, origin);
       }
 
-      return json({ error: "Not found. Use POST /chat, /image, /vision, /search, /weather or /cf" }, 404, origin);
+      if (url.pathname === "/read") {
+        let target;
+        try { target = new URL(String(body.url || "")); } catch { return json({ error: "Hari URL ekak danna." }, 400, origin); }
+        if (!["http:", "https:"].includes(target.protocol) || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(target.hostname)) {
+          return json({ error: "E URL eka kiyawanna ba." }, 400, origin);
+        }
+        const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 JAVES-Reader" }, redirect: "follow" });
+        const html = (await r.text()).slice(0, 400000);
+        const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]?.replace(/<[^>]+>/g, "").trim() || target.hostname;
+        const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+          .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
+          .replace(/\s+/g, " ").trim().slice(0, 7000);
+        if (!text) return json({ error: "Page eke text hoyaganna bari una." }, 502, origin);
+        return json({ title, url: target.toString(), text }, 200, origin);
+      }
+
+      return json({ error: "Not found. Use POST /chat, /image, /vision, /search, /weather, /cf or /read" }, 404, origin);
     } catch (err) {
       return aiError(err, origin);
     }
