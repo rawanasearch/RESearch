@@ -301,7 +301,7 @@ t("lk domain query drops same-brand foreign junk",()=>{
 console.log("lk-official "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, suggestLang } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -381,3 +381,12 @@ t("image junk + dims",()=>{
   assert.equal(pi.length,1); assert.equal(pi[0].w,800); assert.equal(pi[0].h,450);
 });
 console.log("media2 "+n+" passed");
+
+t("suggest language follows the script typed (si/ta/en)",()=>{
+  assert.equal(suggestLang("ක්‍රිකට්"),"si");
+  assert.equal(suggestLang("கிரிக்கெட்"),"ta");
+  assert.equal(suggestLang("cricket"),"en");
+  const r=rankSuggestions("ක්‍රිකට්",[["cricket live score","ක්‍රිකට් තොරතුරු"]]);
+  assert.equal(r[0],"ක්‍රිකට් තොරතුරු"); // same-language prediction first
+});
+console.log("autocomplete-lang "+n+" passed");
