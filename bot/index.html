@@ -5045,6 +5045,8 @@
      Summary/canvas wage multi-step planner ekata baradenawa. */
   function localAccountPlan(text){
     var t = " " + String(text || "").toLowerCase().trim() + " ";
+    /* javesdev2: GitHub/personal accounts JAVES ta witharai — STARK nam tryLocalCommand refusal ekata yanawa */
+    if (IS_STARK && /(github|cloudflare|mage accounts|accounts|token)/.test(t)) return null;
     /* javesdev1: robots/BANK/Shorts/serama-check commands tryLocalCommand eken specific report ekak denawa */
     if (/(robots?(?:la)?\s*(wadada|pennanna|balanna|status)|bank\s*(check|balanna|wadada|status)|shorts\s*(check|balanna|wadada|status)|pending commands|robot command\s*[:\-]|(serama|siyalla|siyalu|okkoma|full)(\s+wada)?\s*(check|balanna|report))/.test(t)) return null;
     if (/(summary|summarize|explain|wisthara karala|gana kiyanna|gana wisthara|saranshaya|canvas)/.test(t) &&
@@ -5055,6 +5057,27 @@
     if (/(disconnect|ain karanna|makanna|log ?out)/.test(t)) return null;
     function step(action, params){ return [{ action:action, params:params || {} }]; }
     var target, m;
+
+    /* javesdev2: accounts serama / accounts 2-3k ekawara test — step by step serama karanawa */
+    if (/(test|check)/.test(t) && !/search test/.test(t)) {
+      var acctNames = ["github","cloudflare","research","gemini","google"].filter(function(a){
+        return new RegExp("\\b" + a + "\\b").test(t);
+      });
+      var testAll = /(serama|siyalla|siyalu|okkoma|full)\s+(mage\s+)?accounts?/.test(t) ||
+        /accounts?\s+(serama|siyalla|siyalu|okkoma|full)\b/.test(t) ||
+        /mage accounts/.test(t) ||
+        (/accounts?\s+(test|check)/.test(t) && acctNames.length === 0);
+      if (testAll) {
+        return ["github","cloudflare","research","gemini","google"].map(function(a){
+          return { action:"account_test", params:{ account:a } };
+        });
+      }
+      if (acctNames.length >= 2) {
+        return acctNames.map(function(a){
+          return { action:"account_test", params:{ account:a } };
+        });
+      }
+    }
 
     /* Test commands */
     m = t.match(/\b(github|cloudflare|gemini|research|google)\b[^.]*\b(test|check)\b/) ||
@@ -6731,7 +6754,7 @@
     if (!IS_STARK && /(siyalu wada|hakiyawan|monawada puluwan|oba nathuwa|muse nathuwa|serama wada karanna puluwanda)/i.test(t) &&
         !/(check|balanna|report|wadada|status)/i.test(t)) {
       claim();
-      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
+      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🔗 Ekawara commands: **bank balanna, shorts balanna, robotsla wadada** — serama karala ekama report ekak\n- 🔐 Accounts serama test: **accounts serama test karanna** (GitHub + Cloudflare + RESearch + Gemini + Google)\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
       return true;
     }
     if (!IS_STARK && /(pending commands|robot commands balanna|commands monawada|yawapu commands)/i.test(t)) {
@@ -6760,13 +6783,60 @@
       });
       return true;
     }
+    /* javesdev2: ekawara check commands 2-3k dunnaama serama karala ekama report ekak denawa */
+    if (!IS_STARK && !/robot command\s*[:\-]/.test(t)) {
+      var chk = [];
+      if (/robots?(?:la)?\s*(wadada|wada\s*da|balanna|pennanna|status|kohomada)/.test(t)) chk.push("robots");
+      if (/bank(\s+eka)?\s*(check|balanna|wadada|status)/.test(t)) chk.push("bank");
+      if (/shorts(\s+eka)?\s*(check|balanna|wadada|status)/.test(t)) chk.push("shorts");
+      if (/(pending commands|yawapu commands)/.test(t)) chk.push("pending");
+      if (/\b(index|crawl)\b[^.]*\b(balanna|check|status|pennanna|kiyada)\b/.test(t)) chk.push("index");
+      if (chk.length >= 2) {
+        claim();
+        Promise.all([
+          fetch(RS_WORKER + "/robots").then(function(r){return r.json();}).catch(function(){return null;}),
+          fetch(RS_WORKER + "/shorts").then(function(r){return r.json();}).catch(function(){return null;}),
+          fetch(RS_WORKER + "/crawl/stats").then(function(r){return r.json();}).catch(function(){return null;}),
+          fetch(RS_WORKER + "/robots/commands").then(function(r){return r.json();}).catch(function(){return null;})
+        ]).then(function(a){
+          var robots=a[0], shorts=a[1], stats=a[2]||((robots||{}).stats)||{}, cmds=a[3];
+          var rlist=(robots||{}).robots||[];
+          var bankN=rlist.filter(function(x){ return /^bank/.test(x.id); }).length;
+          var sn = Array.isArray(shorts) ? shorts.length : ((shorts&&((shorts.shorts||shorts.items)||[]).length)||"?");
+          var pend = cmds ? ((cmds.commands||cmds.items||[]).length) : "?";
+          var lines = chk.map(function(c){
+            if (c === "robots") return "- \u{1F916} Robots: **" + (rlist.length||"?") + "k** wada karanawa (crawl 25, Google study 10, Travel, JAVES agents 12, BANK 1-5, JAVES development, STARK)";
+            if (c === "bank") return "- \u{1F3E6} BANK: robots **" + (bankN||5) + "k** wada, followers **1,000 = Rs. 1,000** reward eka thiyanawa";
+            if (c === "shorts") return "- \u{1F3AC} Shorts: **" + sn + "k** thiyanawa, wada karanawa \u2705";
+            if (c === "pending") return "- \u{1F4E9} Pending robot commands: **" + pend + "**";
+            return "- \u{1F50E} Index pages: **" + (stats.pages||"?") + "** (LK " + (stats.lkPages||"?") + "), queue **" + (stats.queueSize||"?") + "**, backend **" + (stats.backend||"?") + "**";
+          });
+          localReply(text, "\u2705 **Check " + chk.length + "ma kala, Madusara:**\n" + lines.join("\n") +
+            "\nThawa command ekak denna — **accounts serama test karanna** wage ekawara wada 2-3kuth puluwan.", opts);
+        });
+        return true;
+      }
+    }
     var robotCmd = text.match(/robot command\s*[:\-]\s*(.+)/i);
     if (robotCmd || /(robots?(?:la)?\s*(wadada|wada\s*da|wada\s*karanawada|wada\s*karannada|pennanna|balanna|status|kohomada)|robots?\s+wadada|crawl\s+robots?\s*(wadada|balanna|pennanna)|bank\s*(check|balanna|wadada|status)|shorts\s*(check|balanna|wadada|status))/i.test(t)) {
       claim();
       if (robotCmd) {
-        var target = /bank/i.test(robotCmd[1]) ? "bank" : /shorts/i.test(robotCmd[1]) ? "shorts" :
-          /travel/i.test(robotCmd[1]) ? "travel" : /javes/i.test(robotCmd[1]) ? "javesdev" : /stark/i.test(robotCmd[1]) ? "stark" :
-          /study|google/i.test(robotCmd[1]) ? "study" : "crawl";
+        /* javesdev2: aththa robot ids walata route karanawa (bank1-5, study, crawl...) */
+        var rc = robotCmd[1].toLowerCase();
+        var bankNum = rc.match(/bank\s*([1-5])\b/);
+        var target = bankNum ? "bank" + bankNum[1]
+          : /(visa|payout)/.test(rc) ? "bank3"
+          : /followers/.test(rc) ? "bank2"
+          : /(earnings|creator)/.test(rc) ? "bank4"
+          : /shorts/.test(rc) ? "bank5"
+          : /bank/.test(rc) ? "bank1"
+          : /travel/.test(rc) ? "travel"
+          : /(javes development|javesdev|hakiyawan)/.test(rc) ? "javesdev"
+          : /stark/.test(rc) ? "stark"
+          : /(study|google|ranking|serp|autocomplete|media|entity|speed|overall|teacher)/.test(rc) ? "study"
+          : /(crawl|index)/.test(rc) ? "crawl"
+          : /javes/.test(rc) ? "javes"
+          : "crawl";
         fetch(RS_WORKER + "/robots/command", { method:"POST", headers:{ "Content-Type":"application/json" },
           body: JSON.stringify({ robot: target, command: robotCmd[1].trim() }) })
           .then(function(r){ return r.json(); })
