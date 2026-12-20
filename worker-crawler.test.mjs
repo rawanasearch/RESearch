@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -376,5 +376,37 @@ await t("Retry-After honoured on 429/503 (Google crawl-rate)", async () => {
     : new Response("busy", { status: 503, headers: { "Retry-After": "900" } });
   const r = await crawlOne(env, { url: "https://busy.lk/page", depth: 1 }, { deferIndex: true });
   assert.equal(r.retry, true); assert.equal(r.retryAfterMs, 900000); assert.ok(!r.remove);
+});
+await t("host pause: 429/503 pauses whole hostname, paused urls burn no try", async () => {
+  assert.equal(hostPauseMs({ status: 503, retryAfterMs: 900000 }), 900000);
+  assert.equal(hostPauseMs({ status: 429 }), 3600000, "no header -> 1h host pause");
+  assert.equal(hostPauseMs({ status: 500 }, 1), 0, "lone 500 may be one broken page");
+  assert.equal(hostPauseMs({ status: 500 }, 2), 3600000, "2nd same-host 5xx pauses host");
+  assert.equal(hostPauseMs({ status: 404 }, 5), 0);
+  const batch = selectBatch([{ url: "https://busy.lk/a" }, { url: "https://ok.lk/a" }], 2, new Set(["busy.lk"]));
+  assert.deepEqual(batch.map((b) => b.url), ["https://ok.lk/a"], "paused host skipped, budget elsewhere");
+  const kv = fakeKV(); const env = { POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "4", CRAWL_CONCURRENCY: "1" };
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url); fetched.push(u);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.includes("busy.lk")) return new Response("busy", { status: 503, headers: { "Retry-After": "900" } });
+    return new Response(page("Ok Page", "sri lanka cricket news today match "), { status: 200, headers: { "content-type": "text/html" } });
+  };
+  await enqueueUrls(env, ["https://busy.lk/a", "https://busy.lk/b", "https://busy.lk/c", "https://ok.lk/a"], 0, "seed");
+  const stats = await runCrawl(env);
+  assert.equal(fetched.filter((u) => u.includes("busy.lk") && !u.endsWith("/robots.txt")).length, 1,
+    "only first busy.lk page fetched, rest host-paused: " + fetched);
+  assert.equal(stats.hostPausedUrls, 2); assert.equal(stats.hostPauses, 1);
+  const q = JSON.parse(kv.m.get("crawl:queue"));
+  assert.equal(q.find((x) => x.url === "https://busy.lk/a").tries, 1);
+  assert.equal(q.find((x) => x.url === "https://busy.lk/b").tries || 0, 0, "paused url burns no try");
+  assert.ok(JSON.parse(kv.m.get("crawl:hostPause"))["busy.lk"] > Date.now(), "pause persisted across runs");
+  // Next run: a fresh busy.lk URL is skipped at batch selection, ok.lk fills in.
+  fetched.length = 0;
+  await enqueueUrls(env, ["https://busy.lk/d", "https://ok.lk/b"], 0, "seed");
+  await runCrawl(env, { pages: 2 });
+  assert.ok(!fetched.some((u) => u.includes("busy.lk")), "paused host not fetched next run: " + fetched);
+  assert.ok(fetched.some((u) => u === "https://ok.lk/b"));
 });
 console.log(n + " passed");
