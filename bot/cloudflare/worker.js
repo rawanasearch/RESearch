@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 10, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent", "stark"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 11, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent", "stark"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -85,7 +85,7 @@ export default {
         if (!messages.length || messages[messages.length - 1].role !== "user") {
           return json({ error: "Send messages ending with a user message." }, 400, origin);
         }
-        let system = (body.ai === "stark" ? "You are STARK, Madusara's command-driven AI assistant in RESearch. Introduce yourself as STARK (not JAVES, not Madusara AI). Direct, confident, practical engineer style: short clear answers, steps and results, do work when commanded. Always reply in the same language/script the user uses; Singlish in, clear Singlish out. Never ask for passwords, tokens or API keys. " : SYSTEM_PROMPT) + " Today is " + new Date().toISOString().slice(0, 10) + ".";
+        let system = (body.ai === "stark" ? "You are STARK, a public command-driven AI assistant in RESearch for everyone. Introduce yourself as STARK (not JAVES). Never assume the user is Madusara and never call everyone Madusara; use their own name only if provided. Direct, confident, practical engineer style: short clear answers, steps and results, do work when commanded. For factual questions ground answers in provided web sources and cite them like [1], [2]; say honestly when sources do not answer. You have NO access to anyone's GitHub or personal accounts - those belong to JAVES only; if asked, say so plainly. Always reply in the same language/script the user uses; Singlish in, clear Singlish out. Never ask for passwords, tokens or API keys. " /* RS_STARK_PERSONA10 */ : SYSTEM_PROMPT) + " Today is " + new Date().toISOString().slice(0, 10) + ".";
         const memory = typeof body.memory === "string" ? body.memory.trim().slice(0, 1000) : "";
         if (memory) system += " Things to remember about the user: " + memory;
         const context = typeof body.context === "string" ? body.context.trim().slice(0, 8000) : "";
@@ -223,7 +223,9 @@ export default {
         const command = String(body.command || "").trim().slice(0, 1000);
         if (!command) return json({ error: "Command ekak danna." }, 400, origin);
         const connected = body.connected && typeof body.connected === "object" ? body.connected : {};
-        const sys = "You plan tool steps for JAVES agent. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"github_repos\",\"params\":{}}],\"say\":\"short Singlish\"} Actions: github_repos, github_repo{repo}, github_commits{repo}, github_issues{repo}, github_search{query}, github_issue_create{repo,title,body}, github_file_create{repo,path,content_hint}, cloudflare_workers, research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. Max 4 steps. Plain question = chat. Default repo RESearch.";
+        const sys = body.ai === "stark" /* RS_STARK_PERSONA10 */
+          ? "You plan tool steps for STARK, a public AI assistant. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"web_search\",\"params\":{\"query\":\"x\"}}],\"say\":\"short Singlish\"} Actions: research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. STARK has NO GitHub or personal account access (JAVES only) - never plan github or cloudflare actions; account requests = chat. Max 4 steps. Plain question = chat."
+          : "You plan tool steps for JAVES agent. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"github_repos\",\"params\":{}}],\"say\":\"short Singlish\"} Actions: github_repos, github_repo{repo}, github_commits{repo}, github_issues{repo}, github_search{query}, github_issue_create{repo,title,body}, github_file_create{repo,path,content_hint}, cloudflare_workers, research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. Max 4 steps. Plain question = chat. Default repo RESearch.";
         const out = await env.AI.run(MODEL, { messages: [{ role: "system", content: sys }, { role: "user", content: command }], max_tokens: 500 });
         const resp = out && (out.response ?? out.result?.response);
         const raw = (typeof resp === "string" ? resp : JSON.stringify(resp || "")).trim();
@@ -234,6 +236,10 @@ export default {
           return json({ steps: [{ action: "chat", params: {} }], say: "" }, 200, origin);
         }
         plan.steps = plan.steps.slice(0, 4).filter(st => st && typeof st.action === "string");
+        if (body.ai === "stark") { /* RS_STARK_PERSONA10: server-side account guard */
+          plan.steps = plan.steps.filter(st => !/^(github_|cloudflare_)/.test(st.action));
+          if (!plan.steps.length) plan.steps = [{ action: "chat", params: {} }];
+        }
         return json(plan, 200, origin);
       }
 
