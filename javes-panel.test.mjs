@@ -14,7 +14,7 @@ ok(html.includes("width:var(--javes-w,400px)"),"desktop 400");
 ok(html.includes("javesDrag"),"resize");
 ok(bot.includes('e.data.type !== "javes-context"'),"bot listener");
 ok(bot.includes('parent.postMessage({type:"javes-close"}'),"bot close");
-ok(/res-v15[4-9]|res-v1[6-9][0-9]/.test(sw),"sw >= v154");
+ok(/res-v15[6-9]|res-v1[6-9][0-9]/.test(sw),"sw >= v156");
 // panel script syntax
 const m=html.match(/<script>\n\(function\(\)\{\n var panel=[\s\S]*?\n<\/script>/);
 ok(m,"script found"); new Function(m[0].replace(/<\/?script>/g,"")); n++;
