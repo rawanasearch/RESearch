@@ -786,7 +786,10 @@ export const LK_OFFICIAL = [
     aliases: ["central bank sri lanka", "cbsl", "exchange rate sri lanka", "dollar rate sri lanka", "usd to lkr", "මහ බැංකුව", "ඩොලර් මිල"] },
   { url: "https://www.goldpricetoday.lk/", title: "Gold Price Today in Sri Lanka | 22K & 24K Rate",
     snippet: "Today's gold price in Sri Lanka — 22K and 24K rate per gram and per pawn (8g sovereign) in LKR, updated daily (goldpricetoday.lk).",
-    aliases: ["gold price sri lanka", "gold price today sri lanka", "gold rate sri lanka", "22k gold price sri lanka", "රත්තරන් මිල", "රන් මිල", "தங்க விலை"] },
+    aliases: ["gold price sri lanka", "gold price today sri lanka", "gold rate sri lanka", "22k gold price sri lanka", "gold price today", "gold price", "gold rate today", "gold rate", "රත්තරන් මිල", "රන් මිල", "தங்க விலை"] },
+  { url: "https://apps.findit.lk/Gold-Price-Today-Sri-Lanka", title: "Gold Price Today in Sri Lanka | Findit.lk",
+    snippet: "Today's gold price in Sri Lanka in LKR — 22K and 24K per gram and per pawn (8g sovereign), updated daily (findit.lk).",
+    aliases: ["gold price sri lanka", "gold price today sri lanka", "gold rate sri lanka", "22k gold price sri lanka", "gold price today", "gold price", "gold rate today", "gold rate", "රත්තරන් මිල", "රන් මිල", "தங்க விலை"] }, /* ranking8 */
   { url: "https://seatreservation.railway.gov.lk/", title: "Sri Lanka Railways | Seat Reservation",
     snippet: "Official Sri Lanka Railways seat reservation — book train tickets online (seatreservation.railway.gov.lk).",
     aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
@@ -2030,7 +2033,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london)\b|lottery\.(net|co\.uk)|travel\.state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|travel\.state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0;
@@ -2117,7 +2120,7 @@ export function rankResults(items, query, brandTerms = []) {
       if (!explicitForeign && !lkHay && !/\.lk$/i.test(host)
           && (FOREIGN_UTILITY_JUNK.test(hay)
               || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
-                  && /(^|\.)(visa\.com|visaonline\.com)$/i.test(host))
+                  && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host)) /* ranking8 */
               || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))))
         drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
@@ -2499,7 +2502,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v33/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v34/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2522,7 +2525,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v42:lk:${query}`;
+  return `web_search:v43:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
