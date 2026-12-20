@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -642,5 +642,15 @@ await t("sitemap lastmod: fresh first, build-stamp distrusted", async () => {
     { url: "https://a.lk/deep/page", src: "link", depth: 3, at: 2 },
   ], 2);
   assert.equal(mixed[0].url, "https://a.lk/deep/page", "lastmod boost never crosses LK tier");
+});
+await t("hostload: slow host spaced then paused, fast host untouched", () => {
+  assert.equal(hostloadDelaySec(500), 0, "fast host no extra spacing");
+  assert.equal(hostloadDelaySec(3999), 0);
+  assert.equal(hostloadDelaySec(4000), 2, "slow page -> 2s spacing this run");
+  assert.equal(hostloadPauseMs(500, 5), 0, "fast host never paused");
+  assert.equal(hostloadPauseMs(4000, 1), 0, "one slow page only spaces, no pause");
+  assert.equal(hostloadPauseMs(4500, 2), 1800000, "2nd slow page pauses host 30min");
+  assert.equal(hostloadPauseMs(8000, 1), 1800000, "very slow page pauses host 30min");
+  assert.equal(hostloadPauseMs(0, 0), 0);
 });
 console.log(n + " passed");

@@ -1915,6 +1915,23 @@ export function hostPauseMs(result, sameHostFailures = 1) {
   if (st >= 500 && sameHostFailures >= 2) return 3600000;
   return 0;
 }
+/* Hostload, Google-style: crawl capacity is tuned to how fast the host
+   answers, not just to errors. A slow response (>=4s for one page incl.
+   robots) means the server is struggling, so remaining URLs on that host
+   get extra spacing this run; a very slow page (>=8s) or a 2nd slow page
+   pauses the whole hostname for 30 minutes and the budget goes to other
+   (mostly LK) hosts instead. The pause expires on its own and the rate
+   recovers gradually, like Google raising crawl rate again when the host
+   speeds up. Fast hosts are never slowed. */
+export function hostloadPauseMs(durationMs, slowCount = 1) {
+  const ms = Math.max(0, durationMs || 0);
+  if (ms >= 8000) return 1800000;
+  if (ms >= 4000 && slowCount >= 2) return 1800000;
+  return 0;
+}
+export function hostloadDelaySec(durationMs) {
+  return (durationMs || 0) >= 4000 ? 2 : 0;
+}
 /* Page-level robots directives, Google-style: <meta name="robots"> (or
    name="researchbot" for us specifically) and the X-Robots-Tag header
    (the only way to noindex a PDF/file). none = noindex+nofollow; when
@@ -2700,8 +2717,15 @@ export async function crawlStats(env) {
         const qh = (await env.DB.prepare(`SELECT ${hostExpr} AS h, COUNT(*) AS n FROM crawl_queue GROUP BY h ORDER BY n DESC`).all()).results || [];
         const merged = new Map();
         for (const r of qh) merged.set(hostKey(r.h), (merged.get(hostKey(r.h)) || 0) + r.n);
+        const indexedByHost = new Map();
+        try {
+          const ph = (await env.DB.prepare("SELECT host, COUNT(*) AS n FROM pages GROUP BY host").all()).results || [];
+          for (const r of ph) indexedByHost.set(hostKey(r.host), (indexedByHost.get(hostKey(r.host)) || 0) + r.n);
+        } catch {}
         queueTopHosts = [...merged.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
-          .map(([host, queued]) => ({ host, queued }));
+          .map(([host, queued]) => { const indexed = indexedByHost.get(host) || 0;
+            return { host, queued, indexed,
+              queuedPerIndexed: indexed ? Math.round(queued / indexed * 10) / 10 : null }; });
         lkQueue = 0; lkQueueDomains = 0;
         for (const [h, n] of merged) if (isLkHost(h)) { lkQueue += n; lkQueueDomains++; }
         foreignQueue = Math.max(0, (q?.n || 0) - lkQueue);
@@ -2736,7 +2760,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 /* ---------- JAVES Robots command center ---------- */
@@ -2831,7 +2855,7 @@ export async function runCrawl(env, opts = {}) {
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
   const concurrency = Math.min(25, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25));
   const results = new Array(batch.length);
-  const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map(), hostFailures = new Map();
+  const hostBusy = new Set(), hostLast = new Map(), hostDelay = new Map(), hostFailures = new Map(), hostSlow = new Map();
   let newHostPauses = 0;
   const sitemapBudget = { left: 3 }; // protect the 50-subrequest free limit
   const feedBudget = { left: 2 };
@@ -2859,8 +2883,20 @@ export async function runCrawl(env, opts = {}) {
           const delay = Math.min(5, hostDelay.get(host) || 0);
           const since = Date.now() - (hostLast.get(host) || 0);
           if (delay && since < delay * 1000) await sleep(delay * 1000 - since);
+          const fetchStart = Date.now();
           results[i] = await crawlOne(env, item, { deferIndex: true, sitemapBudget, feedBudget, validators: validators.get(item.url) });
+          const fetchMs = Date.now() - fetchStart;
+          results[i].fetchMs = fetchMs;
           if (results[i].delay) hostDelay.set(host, results[i].delay);
+          const slowDelay = hostloadDelaySec(fetchMs);
+          if (slowDelay) {
+            const slow = (hostSlow.get(host) || 0) + 1; hostSlow.set(host, slow);
+            hostDelay.set(host, Math.max(hostDelay.get(host) || 0, slowDelay));
+            const slowPause = hostloadPauseMs(fetchMs, slow);
+            if (slowPause > 0 && (hostPause.get(host) || 0) < Date.now() + slowPause) {
+              hostPause.set(host, Date.now() + slowPause); newHostPauses++;
+            }
+          }
           if (results[i].status >= 500 || results[i].status === 429) {
             const fails = (hostFailures.get(host) || 0) + 1; hostFailures.set(host, fails);
             const pauseMs = hostPauseMs(results[i], fails);
