@@ -1232,3 +1232,81 @@ export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1) 
   }
   return startFresh(query, env, ctx, page);
 }
+
+/* ===== AI Overview grounding (Google-style) =====
+   Google AI Overviews start from the ranked results, may run related
+   "query fan-out" searches, write only from those pages, and link the
+   pages that support each claim (diverse source cards, inline citations).
+   Sensitive (health/money/legal) topics get a higher bar. These helpers
+   give RESearch the same shape with no API key: ranked results in,
+   cited extractive overview out when no model is available. */
+export function cleanSnippet(snippet) {
+  return String(snippet || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/\s+/g, " ").replace(/…/g, "").trim();
+}
+export function overviewSources(results, max = 6, query = "") {
+  const terms = query ? relevanceTerms(query) : [];
+  const perHost = new Map(), seen = new Set(), out = [];
+  for (const r of results || []) {
+    let host = "";
+    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
+    const key = r.url.replace(/\/$/, "");
+    if (seen.has(key)) continue;
+    const snippet = cleanSnippet(r.snippet);
+    if (snippet.length < 30) continue; // grounding needs real text, not a bare title
+    // The snippet itself must talk about the query (drops course-promo /
+    // navigation snippets that ranked on title alone).
+    if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
+    const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
+    if ((perHost.get(group) || 0) >= cap) continue;
+    perHost.set(group, (perHost.get(group) || 0) + 1); seen.add(key);
+    out.push({ n: out.length + 1, title: (r.title || host).trim(), url: r.url, host,
+      snippet: snippet.slice(0, 340), source: r.source || "web", date: r.date || "" });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+export function fanOutQueries(query) {
+  const q = normalizeQuery(query);
+  if (!q || entityOfQuery(q)) return [];
+  const vs = q.split(/\s+(?:vs\.?|versus)\s+/);
+  if (vs.length === 2 && vs.every((x) => x.length > 1))
+    return [`${vs[0]} pros and cons`, `${vs[1]} pros and cons`];
+  if (/^how\b/.test(q)) return [`${q} steps`, `${q} common mistakes`];
+  if (/^why\b/.test(q)) return [`${q} reasons`, `${q} effects`];
+  if (/^what (is|are)\b/.test(q)) return [`${q} examples`, `${q.replace(/^what (is|are)\s+/, "")} uses`];
+  if (/^best\b/.test(q)) return [`${q} reviews`, `${q} price sri lanka`];
+  if (q.split(" ").length >= 4) return [`${q} explained`];
+  return [];
+}
+export function isSensitiveQuery(query) {
+  return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
+}
+export function extractiveOverview(sources, maxBullets = 4) {
+  const seen = new Set(), bullets = [];
+  for (const src of sources || []) {
+    const sentences = cleanSnippet(src.snippet).match(/[^.!?]+[.!?]+/g) || [cleanSnippet(src.snippet)];
+    let text = "";
+    for (const sent of sentences) {
+      const t = sent.trim();
+      if (t.length < 25) continue;
+      if ((text + " " + t).length > 260) break;
+      text = text ? `${text} ${t}` : t;
+      if (text.length > 140) break;
+    }
+    if (!text) continue;
+    const key = text.toLowerCase().slice(0, 60);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    bullets.push(`• ${text} [${src.n}]`);
+    if (bullets.length >= maxBullets) break;
+  }
+  return bullets.join("\n");
+}
+export function validCitations(answer, sourceCount) {
+  const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
+  return found.filter((n) => n >= 1 && n <= sourceCount);
+}
