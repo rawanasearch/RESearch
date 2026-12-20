@@ -1392,44 +1392,6 @@ async function readPage(rawUrl, env) {
   }
   return { ...(last || { error: "Site eka load karanna bari una.", status: 502 }), url: start.toString(), site: start.hostname.replace(/^www\./, ""), embed: start.toString() };
 }
-
-/* Full original site inside RESearch: proxy HTML (SSRF-guarded), strip frame
-   blockers, base-tag relative assets, keep link clicks inside via /site. */
-export function siteHtml(html, finalUrl, proxyBase) {
-  let doc = String(html || "").slice(0, 2500000);
-  doc = doc.replace(/<meta[^>]+http-equiv=["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, "");
-  const base = `<base href="${finalUrl.replace(/"/g, "%22")}">`;
-  const hook = `<script>(function(){function send(m){try{parent.postMessage({rsSite:m},"*")}catch(e){}}send("loaded");document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var u;try{u=new URL(a.getAttribute("href"),document.baseURI)}catch(x){return}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();location.href="${proxyBase}/site?url="+encodeURIComponent(u.href);},true);})();</` + `script>`;
-  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + base);
-  else doc = base + doc;
-  if (/<\/body>/i.test(doc)) doc = doc.replace(/<\/body>/i, hook + "</body>");
-  else doc += hook;
-  return doc;
-}
-async function sitePage(rawUrl, proxyBase) {
-  let u = readerUrlAllowed(rawUrl);
-  if (!u) return new Response("This link cannot be opened inside RESearch.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-  const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-  for (let hop = 0; hop <= 4; hop++) {
-    let r;
-    try { r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "en-LK,en;q=0.9,si;q=0.8" } }, 12000); }
-    catch { break; }
-    if ([301,302,303,307,308].includes(r.status)) {
-      const loc = r.headers.get("location"); if (!loc) break;
-      u = readerUrlAllowed(new URL(loc, u).toString());
-      if (!u) break;
-      continue;
-    }
-    const ct = r.headers.get("content-type") || "";
-    if (r.ok && /text\/html|application\/xhtml/i.test(ct)) {
-      const html = siteHtml(await r.text(), u.toString(), proxyBase);
-      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" } });
-    }
-    break;
-  }
-  const err = `<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:24px"><h2>Site eka athulen pennanna bari una</h2><p>Reader button eka obala balanna.</p><script>parent.postMessage({rsSite:"error"},"*")</` + `script></body>`;
-  return new Response(err, { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Access-Control-Allow-Origin": "*" } });
-}
 /* Autocomplete, Google-style: predictions reflect real searches, weighed by
    language, location (Sri Lanka), trending interest and past searches (the
    client puts history first). Sources are asked for LK-localised lists and
@@ -2661,7 +2623,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, curatedFoodResults } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2752,9 +2714,6 @@ export default {
       const added = await enqueueUrls(env, [url], 0, "submit");
       return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-    }
-    if (reqUrl.pathname === "/site" && request.method === "GET") {
-      return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "", env);
@@ -3008,6 +2967,7 @@ export default {
       let pool = [...(web.results || [])];
       if (web.summary?.url && web.summary?.text)
         pool.unshift({ title: web.summary.title, url: web.summary.url, snippet: web.summary.text, source: web.summary.source });
+      pool = [...pool, ...curatedFoodResults(searchQ)]; // kiribath etc: recipe sources when pool is thin
       let sources = overviewSources(pool, 6, searchQ);
       if (sources.length < 4) {
         const fan = fanOutQueries(searchQ);
