@@ -481,6 +481,12 @@
   details.advanced-box{margin-top:14px;border:1px dashed var(--line);border-radius:16px;padding:4px 12px 10px}
   details.advanced-box>summary{min-height:46px;font-weight:800;color:var(--ink);font-size:.9rem}
   details.advanced-box .acc-row:first-of-type{border-top:0}
+  .token-badge{display:inline-flex;align-items:center;gap:6px;margin-top:12px;
+    border:1px solid var(--line);background:var(--panel);color:#56d364;
+    border-radius:999px;padding:6px 14px;font-weight:800;font-size:.86rem;box-shadow:var(--shadow)}
+  .adv-sub{margin:16px 0 4px;font-weight:800;font-size:.92rem;color:var(--ink)}
+  details.advanced-box .gh-actions{margin-top:10px}
+  .side-menu .token-badge{display:flex;width:fit-content;margin:5px 0 0;padding:2px 8px;font-size:.68rem;box-shadow:none;white-space:nowrap}
   /* ---------- Gemini-style touches ---------- */
   .home-hero h1 .grad{background:linear-gradient(92deg,#1a73e8 0%,#7b5cd6 55%,#b45cc4 100%);
     -webkit-background-clip:text;background-clip:text;color:transparent}
@@ -857,7 +863,7 @@
         <h2>☰ Menu</h2>
         <p class="hint">Serama methanin. Nathnam chat eke command ekak denna — mama thaniwa karannam.</p>
         <div class="side-menu">
-          <button type="button" data-menu="accPanel">🔐 Accounts</button>
+          <button type="button" data-menu="accPanel">🔐 Accounts <span class="token-badge">✅ Token ona na</span></button>
           <button type="button" data-menu="toolsPanel">🧰 Mage Tools</button>
           <button type="button" data-menu="goalsPanel">🎯 Goals</button>
           <button type="button" data-menu="kbPanel">📚 Knowledge</button>
@@ -984,7 +990,8 @@
 
       <section class="gh-panel" id="accPanel" aria-label="Mage Accounts">
         <h2>🔐 Mage Accounts</h2>
-        <p class="hint">Command ekak dunnama mama me accounts walata gihin wada karanawa. ✅ <strong>Connect nokalath JAVES serama wada karanawa</strong> — chat, search, voice, public repos, workers status. Connect karana eka <strong>kamathi nam witharai (optional)</strong> — private wisthara balanna ho wenasak karanna ona unoth witharai. Token/key save wenne <strong>me phone eke witharai</strong>, chat eke type karanna epa. Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.</p>
+        <div class="no-key-line">✅ <strong>Token ona na.</strong> Chat, search, voice, public GitHub repos / files / commits / issues / code search, Cloudflare public status, RESearch status — serama token nathuwa wada karanawa.</div>
+        <p class="hint">Command ekak dunnama mama gihin wada karanawa. Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.</p>
         <p class="gh-note" id="accPanelMsg" role="status"></p>
 
         <div class="acc-card" id="accCardGithub">
@@ -992,30 +999,16 @@
             <span class="acc-ico" aria-hidden="true">🐙</span>
             <div class="acc-who">
               <div class="acc-name">GitHub</div>
-              <div class="acc-state" id="accGhState">Connect karala na — public repos witharai penne</div>
+              <div class="acc-state" id="accGhState">✅ Token ona na — public repos penawa</div>
               <div class="acc-last" id="accGhLast">Anthima check eka: thama na</div>
             </div>
           </div>
           <div class="gh-actions">
-            <button class="gh-btn primary" id="accGhConnectBtn" type="button">Connect karanna</button>
+            <button class="gh-btn primary" id="accGhReposBtn" type="button">Mage repos pennanna</button>
             <button class="gh-btn" id="accGhTestBtn" type="button">Test karanna</button>
-            <button class="gh-btn" id="accGhReposBtn" type="button">Mage repos pennanna</button>
             <button class="gh-btn" id="accGhBtn" type="button">GitHub panel eka</button>
             <button class="gh-btn danger wide" id="accGhDisconnectBtn" type="button" hidden>Disconnect (token makanna)</button>
           </div>
-          <details>
-            <summary>Connect karanne kohomada? (JAVES walata witharai)</summary>
-            <ol class="gh-steps">
-              <li>Yata button eken GitHub token page eka open karala log wenna.</li>
-              <li>Token name ekata <code>JAVES</code> kiyala witharak danna. Expiration eka <strong>90 days</strong> wage danna.</li>
-              <li><strong>Repository access</strong>: <strong>Only select repositories</strong> thorala obage repo witharak thoranna.</li>
-              <li><strong>Permissions</strong>: <strong>Contents: Read and write</strong> saha <strong>Issues: Read and write</strong> witharak danna.</li>
-              <li><strong>Generate token</strong> obala copy karala, <strong>Connect karanna</strong> button eken yana panel ekata paste karanna.</li>
-            </ol>
-            <div class="gh-actions">
-              <a class="gh-btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub token page eka open karanna</a>
-            </div>
-          </details>
         </div>
 
         <div class="acc-card" id="accCardCloudflare">
@@ -1023,37 +1016,17 @@
             <span class="acc-ico" aria-hidden="true">☁️</span>
             <div class="acc-who">
               <div class="acc-name">Cloudflare</div>
-              <div class="acc-state" id="accCfState">Connect karala na (optional) — public status balanna puluwan</div>
+              <div class="acc-state" id="accCfState">✅ Token ona na — public status balanna puluwan</div>
               <div class="acc-last" id="accCfLast">Anthima check eka: thama na</div>
             </div>
           </div>
           <div class="gh-actions">
-            <button class="gh-btn accent" id="cfConnectToggle" type="button" aria-expanded="false">Connect karanna</button>
-            <button class="gh-btn" id="accCfTestBtn" type="button">Test karanna</button>
-            <button class="gh-btn" id="cfWorkersBtn" type="button">Mage workers pennanna</button>
+            <button class="gh-btn accent" id="cfWorkersBtn" type="button">Mage workers pennanna</button>
             <button class="gh-btn" id="cfStatusBtn" type="button">Cloudflare status</button>
+            <button class="gh-btn" id="accCfTestBtn" type="button">Test karanna</button>
             <button class="gh-btn danger wide" id="cfDisconnectBtn" type="button" hidden>Disconnect (token makanna)</button>
           </div>
           <p class="gh-note" id="cfPanelMsg" role="status"></p>
-          <div class="gh-connect" id="cfConnectBox" hidden>
-            <h2 style="font-size:.95rem;margin-top:12px">Connect karanne kohomada?</h2>
-            <ol class="gh-steps">
-              <li>Yata button eken Cloudflare API tokens page eka open karala, obage Cloudflare account ekata log wenna.</li>
-              <li><strong>Create Token</strong> obanna.</li>
-              <li><strong>Edit Cloudflare Workers</strong> template eka langa <strong>Use template</strong> obanna.</li>
-              <li>Account eka thorala, <strong>Continue to summary</strong> &rarr; <strong>Create Token</strong> obanna.</li>
-              <li>Ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna. (Token eka aye pennanne na, e nisa copy karaganna.)</li>
-            </ol>
-            <div class="gh-actions">
-              <a class="gh-btn primary wide" href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Cloudflare token page eka open karanna</a>
-            </div>
-            <label class="gh-label" for="cfTokenInput">Cloudflare token eka methana paste karanna</label>
-            <input id="cfTokenInput" type="password" placeholder="Token eka paste karanna" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <div class="gh-actions">
-              <button class="gh-btn accent wide" id="cfConnectBtn" type="button">Connect karanna</button>
-            </div>
-            <div class="gh-warn"><strong>⚠️ Wadagath:</strong> Token eka save wenne <strong>oyage phone eke witharai</strong>. Eka yanne obage Cloudflare account ekata witharai (JAVES Worker eke /cf proxy eka haraha — Cloudflare API ekata browser eken kelinma yanna bari nisa). <strong>Token eka kawadawath chat eke type karanna epa</strong>, kawuruwath ekka share karannath epa. Ona welawaka Disconnect obala makanna puluwan.</div>
-          </div>
         </div>
 
         <div class="acc-card" id="accCardGemini">
@@ -1061,26 +1034,14 @@
             <span class="acc-ico" aria-hidden="true">✨</span>
             <div class="acc-who">
               <div class="acc-name">Gemini (optional)</div>
-              <div class="acc-state" id="accGeminiState">Key ekak na — ona nath, default no-key AI eka wada</div>
+              <div class="acc-state" id="accGeminiState">✅ Token ona na — default AI eka wada</div>
               <div class="acc-last" id="accGeminiLast">Anthima check eka: thama na</div>
             </div>
           </div>
           <div class="gh-actions">
-            <button class="gh-btn accent" id="accGeminiConnectBtn" type="button">Connect karanna</button>
             <button class="gh-btn" id="accGeminiTestBtn" type="button">Test karanna</button>
             <button class="gh-btn danger wide" id="accGeminiDisconnectBtn" type="button" hidden>Disconnect (key makanna)</button>
           </div>
-          <details>
-            <summary>Connect karanne kohomada?</summary>
-            <ol class="gh-steps">
-              <li>Yata button eken Google AI Studio open karala log wenna.</li>
-              <li><strong>Create API key</strong> obala free key eka copy karanna.</li>
-              <li><strong>Connect karanna</strong> button eken yana panel ekata key eka paste karanna. Key eka phone eke witharai save wenne, yanne Google ekata witharai.</li>
-            </ol>
-            <div class="gh-actions">
-              <a class="gh-btn primary wide" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Free Gemini key eka ganna (AI Studio)</a>
-            </div>
-          </details>
         </div>
 
         <div class="acc-card" id="accCardResearch">
@@ -1106,12 +1067,11 @@
             <span class="acc-ico" aria-hidden="true">📧</span>
             <div class="acc-who">
               <div class="acc-name">Google</div>
-              <div class="acc-state" id="accGoogleState">Connect karala na — Gmail / Calendar / Drive full connect walata Google OAuth app ekak ona. Danata quick-open witharai, log wenne e site eke.</div>
+              <div class="acc-state" id="accGoogleState">Quick-open puluwan — log wenne e site eke</div>
               <div class="acc-last" id="accGoogleLast">Anthima check eka: thama na</div>
             </div>
           </div>
           <div class="gh-actions">
-            <button class="gh-btn" id="accGoogleConnectBtn" type="button">Connect karanna</button>
             <button class="gh-btn" id="accGoogleTestBtn" type="button">Test karanna</button>
             <a class="gh-btn" href="https://mail.google.com" target="_blank" rel="noopener">📧 Gmail</a>
             <a class="gh-btn" href="https://calendar.google.com" target="_blank" rel="noopener">📅 Calendar</a>
@@ -1126,7 +1086,7 @@
             <span class="acc-ico" aria-hidden="true">💬</span>
             <div class="acc-who">
               <div class="acc-name">WhatsApp / Telegram</div>
-              <div class="acc-state">Meewa JAVES athulata connect karanna ba — log wenne e site eke (QR code eka scan karala).</div>
+              <div class="acc-state">Log wenne e site eke (QR code eka scan karala).</div>
             </div>
           </div>
           <div class="gh-actions">
@@ -1135,27 +1095,93 @@
           </div>
         </div>
 
-        <p class="gh-note"><strong>🤖 Command denna:</strong> “mage repos pennanna”, “RESearch repo eke files pennanna”, “github code search login”, “Cloudflare zones balanna”, “madusara-ai-bot worker code eka balanna”, “RESearch search test karanna”, “Gmail open karanna”, “GitHub test karanna”. Connect karala nathnam mama connect guide eka open karala, connect kalama pending wada eka thaniwa karanawa.</p>
+        <details class="advanced-box" id="accAdvanced">
+          <summary>⚙️ Advanced (optional) — token nathuwa serama wada</summary>
+          <p class="gh-note">Private wisthara balanna ho issue/file danna wage wenasak karanna ona unoth witharai connect karanna ona. Token/key eka me phone eke witharai save wenne; chat eke type karanna epa.</p>
+
+          <div class="adv-sub">🐙 GitHub connect (JAVES walata witharai)</div>
+          <div class="gh-actions">
+            <button class="gh-btn primary" id="accGhConnectBtn" type="button">Connect karanna</button>
+          </div>
+          <details>
+            <summary>Connect karanne kohomada?</summary>
+            <ol class="gh-steps">
+              <li>Yata button eken GitHub token page eka open karala log wenna.</li>
+              <li>Token name ekata <code>JAVES</code> kiyala witharak danna. Expiration eka <strong>90 days</strong> wage danna.</li>
+              <li><strong>Repository access</strong>: <strong>Only select repositories</strong> thorala obage repo witharak thoranna.</li>
+              <li><strong>Permissions</strong>: <strong>Contents: Read and write</strong> saha <strong>Issues: Read and write</strong> witharak danna.</li>
+              <li><strong>Generate token</strong> obala copy karala, <strong>Connect karanna</strong> button eken yana panel ekata paste karanna.</li>
+            </ol>
+            <div class="gh-actions">
+              <a class="gh-btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub token page eka open karanna</a>
+            </div>
+          </details>
+
+          <div class="adv-sub">☁️ Cloudflare connect</div>
+          <div class="gh-actions">
+            <button class="gh-btn accent" id="cfConnectToggle" type="button" aria-expanded="false">Connect karanna</button>
+          </div>
+          <div class="gh-connect" id="cfConnectBox" hidden>
+            <ol class="gh-steps">
+              <li>Yata button eken Cloudflare API tokens page eka open karala, obage Cloudflare account ekata log wenna.</li>
+              <li><strong>Create Token</strong> obanna.</li>
+              <li><strong>Edit Cloudflare Workers</strong> template eka langa <strong>Use template</strong> obanna.</li>
+              <li>Account eka thorala, <strong>Continue to summary</strong> &rarr; <strong>Create Token</strong> obanna.</li>
+              <li>Ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna.</li>
+            </ol>
+            <div class="gh-actions">
+              <a class="gh-btn primary wide" href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Cloudflare token page eka open karanna</a>
+            </div>
+            <label class="gh-label" for="cfTokenInput">Cloudflare token eka methana paste karanna</label>
+            <input id="cfTokenInput" type="password" placeholder="Token eka paste karanna" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <div class="gh-actions">
+              <button class="gh-btn accent wide" id="cfConnectBtn" type="button">Connect karanna</button>
+            </div>
+          </div>
+
+          <div class="adv-sub">✨ Gemini key (optional)</div>
+          <div class="gh-actions">
+            <button class="gh-btn accent" id="accGeminiConnectBtn" type="button">Connect karanna</button>
+          </div>
+          <details>
+            <summary>Connect karanne kohomada?</summary>
+            <ol class="gh-steps">
+              <li>Yata button eken Google AI Studio open karala log wenna.</li>
+              <li><strong>Create API key</strong> obala free key eka copy karanna.</li>
+              <li><strong>Connect karanna</strong> button eken yana panel ekata key eka paste karanna.</li>
+            </ol>
+            <div class="gh-actions">
+              <a class="gh-btn primary wide" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Free Gemini key eka ganna (AI Studio)</a>
+            </div>
+          </details>
+
+          <div class="adv-sub">📧 Google full connect</div>
+          <p class="gh-note">Gmail / Calendar / Drive athulata yanna Google OAuth app ekak ona. Danata quick-open witharai.</p>
+          <div class="gh-actions">
+            <button class="gh-btn" id="accGoogleConnectBtn" type="button">Wisthara balanna</button>
+          </div>
+        </details>
+
+        <p class="gh-note"><strong>🤖 Command denna:</strong> “mage repos pennanna”, “RESearch repo eke files pennanna”, “github code search login”, “Cloudflare workers balanna”, “RESearch search test karanna”, “Gmail open karanna”, “GitHub test karanna”. ✅ Token ona na — serama me widiyatama wada.</p>
       </section>
 
       <section class="gh-panel" id="ghPanel" aria-label="GitHub">
         <h2>🐙 GitHub</h2>
-        <p class="hint">Repo balanna, search karanna, issues balanna — <strong>login nathuwa, API key nathuwa</strong> puluwan. Connect karana eka optional: private repos, issue danna, file hadanna/update karanna ona nam witharai.</p>
+        <p class="hint">✅ <strong>Token ona na.</strong> Repo, files, commits, issues/PRs, search, code search — serama public widiyata balanna puluwan.</p>
         <div class="gh-status">
           <img id="ghAvatar" alt="GitHub profile photo eka" hidden>
           <div class="gh-who">
             <div class="gh-login" id="ghLogin">rawanasearch</div>
-            <div class="gh-state" id="ghState">Connect karala na — public repos witharai penne</div>
+            <div class="gh-state" id="ghState">✅ Token ona na — public repos penawa</div>
           </div>
         </div>
         <label class="gh-label" for="ghUsername">GitHub username eka</label>
         <input id="ghUsername" type="text" value="rawanasearch" autocomplete="off" autocapitalize="none" spellcheck="false">
-        <label class="gh-label" for="ghDefaultRepo">Default repo eka (issue / file walata)</label>
+        <label class="gh-label" for="ghDefaultRepo">Default repo eka</label>
         <input id="ghDefaultRepo" type="text" value="rawanasearch/RESearch" autocomplete="off" autocapitalize="none" spellcheck="false">
         <div class="gh-actions">
           <button class="gh-btn primary" id="ghReposBtn" type="button">Mage repos pennanna</button>
           <button class="gh-btn" id="ghIssuesBtn" type="button">Issues / PRs balanna</button>
-          <button class="gh-btn accent wide" id="ghConnectToggle" type="button" aria-expanded="false">🔐 GitHub connect karanna (optional)</button>
           <button class="gh-btn danger wide gh-only-connected" id="ghDisconnectBtn" type="button" hidden>Disconnect karanna (token eka makanna)</button>
         </div>
         <p class="gh-note" id="ghPanelMsg" role="status"></p>
@@ -1164,26 +1190,31 @@
           <input id="ghSearchInput" type="text" placeholder="Udaharana: ai chatbot" autocomplete="off">
           <button class="gh-btn" id="ghSearchBtn" type="button">Hoyanna</button>
         </div>
-        <div class="gh-connect" id="ghConnectBox" hidden>
-          <h2 style="font-size:.95rem;margin-top:12px">Connect karanne kohomada?</h2>
-          <ol class="gh-steps">
-            <li>Yata button eken GitHub token page eka open karanna. GitHub ekata log wenna.</li>
-            <li>Token name ekata <code>JAVES</code> kiyala danna. Expiration eka <strong>90 days</strong> wage danna.</li>
-            <li><strong>Repository access</strong> walin <strong>Only select repositories</strong> thorala obage repo (RESearch wage) witharak thoranna.</li>
-            <li><strong>Permissions &rarr; Repository permissions</strong> walin <strong>Contents: Read and write</strong> saha <strong>Issues: Read and write</strong> danna. Anith ewa danna epa.</li>
-            <li><strong>Generate token</strong> obala, ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna.</li>
-          </ol>
+        <details class="advanced-box" id="ghAdvanced">
+          <summary>⚙️ Advanced (optional) — token nathuwa serama wada</summary>
+          <p class="gh-note">Private repo balanna ho issue/file danna ona unoth witharai connect karanna ona. Token eka me phone eke witharai save wenne; chat eke type karanna epa.</p>
           <div class="gh-actions">
-            <a class="gh-btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub token page eka open karanna</a>
+            <button class="gh-btn accent wide" id="ghConnectToggle" type="button" aria-expanded="false">🔐 GitHub connect karanna (optional)</button>
           </div>
-          <label class="gh-label" for="ghTokenInput">Token eka methana paste karanna</label>
-          <input id="ghTokenInput" type="password" placeholder="github_pat_..." autocomplete="off" autocapitalize="none" spellcheck="false">
-          <div class="gh-actions">
-            <button class="gh-btn accent wide" id="ghConnectBtn" type="button">Connect karanna</button>
+          <div class="gh-connect" id="ghConnectBox" hidden>
+            <ol class="gh-steps">
+              <li>Yata button eken GitHub token page eka open karanna. GitHub ekata log wenna.</li>
+              <li>Token name ekata <code>JAVES</code> kiyala danna. Expiration eka <strong>90 days</strong> wage danna.</li>
+              <li><strong>Repository access</strong> walin <strong>Only select repositories</strong> thorala obage repo (RESearch wage) witharak thoranna.</li>
+              <li><strong>Permissions &rarr; Repository permissions</strong> walin <strong>Contents: Read and write</strong> saha <strong>Issues: Read and write</strong> danna. Anith ewa danna epa.</li>
+              <li><strong>Generate token</strong> obala, ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna.</li>
+            </ol>
+            <div class="gh-actions">
+              <a class="gh-btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub token page eka open karanna</a>
+            </div>
+            <label class="gh-label" for="ghTokenInput">Token eka methana paste karanna</label>
+            <input id="ghTokenInput" type="password" placeholder="github_pat_..." autocomplete="off" autocapitalize="none" spellcheck="false">
+            <div class="gh-actions">
+              <button class="gh-btn accent wide" id="ghConnectBtn" type="button">Connect karanna</button>
+            </div>
           </div>
-          <div class="gh-warn"><strong>⚠️ Wadagath:</strong> Token eka save wenne <strong>oyage phone eke / me browser eke witharai</strong> (localStorage). Eka yanne GitHub ekata (api.github.com) witharai — AI server ekata kawadawath yanne na. <strong>Token eka kawadawath chat eke type karanna epa</strong>, kawuruwath ekka share karannath epa. Ona welawaka Disconnect obala makanna puluwan.</div>
-        </div>
-        <p class="gh-note">Chat ekenuth kiyanna puluwan: “mage repos pennanna”, “github eke RESearch repo eka balanna”, “github search ai chatbot”, “issue ekak danna …”.</p>
+        </details>
+        <p class="gh-note">Chat ekenuth kiyanna puluwan: “mage repos pennanna”, “github eke RESearch repo eka balanna”, “github search ai chatbot”, “github code search login”.</p>
       </section>
 
       <h2>Mata mathaka thiyaganna ona dewal</h2>
@@ -1403,7 +1434,7 @@
         <button type="button" class="primary" id="geminiSaveBtn">Save karala ✨ Gemini on karanna</button>
         <button type="button" class="danger" id="geminiDisconnectBtn" hidden>Disconnect (key eka makanna)</button>
       </div>
-      <div class="gh-warn"><strong>⚠️ Wadagath:</strong> Key eka save wenne <strong>oyage phone eke witharai</strong> (localStorage). Eka yanne <strong>Google ekata witharai</strong> (generativelanguage.googleapis.com) — JAVES server ekata kawadawath yanne na. <strong>Key eka kawadawath chat eke type karanna epa</strong>, kawuruwath ekka share karannath epa. Ona welawaka Disconnect obala makanna puluwan; ethakota aye no-key Normal mode eka wada karanawa.</div>
+      <p class="sheet-note">Key eka me phone eke witharai save wenne; chat eke type karanna epa.</p>
     </div>
   </div>
 </div>
@@ -2126,7 +2157,10 @@
     h1.appendChild(grad);
     var sub = document.createElement("p");
     sub.textContent = "Command ekak denna — mama karannam";
-    hero.appendChild(h1); hero.appendChild(sub);
+    var badge = document.createElement("div");
+    badge.className = "token-badge";
+    badge.textContent = "✅ Token ona na";
+    hero.appendChild(h1); hero.appendChild(sub); hero.appendChild(badge);
     messagesEl.appendChild(hero);
   }
 
@@ -3134,7 +3168,7 @@
       chipLabel.textContent = "🐙 GitHub: @" + profile.login;
     } else {
       loginEl.textContent = "@" + ghUsername();
-      stateEl.textContent = "Connect karala na (optional) — public repos penawa";
+      stateEl.textContent = "✅ Token ona na — public repos penawa";
       stateEl.className = "gh-state";
       avatarEl.hidden = true; avatarEl.removeAttribute("src");
       chipLabel.textContent = "🐙 GitHub";
@@ -3148,6 +3182,7 @@
     if (window.innerWidth <= 860 || document.body.classList.contains("is-home")) { sidebar.classList.add("open"); scrim.classList.add("show"); }
     var panel = $("ghPanel");
     if (showConnect) {
+      var adv = $("ghAdvanced"); if (adv) adv.open = true;
       $("ghConnectBox").hidden = false;
       $("ghConnectToggle").setAttribute("aria-expanded", "true");
     }
@@ -3194,10 +3229,12 @@
     if (status === 401) return "GitHub token eka waradi ho expire wela, Madusara. Disconnect karala aluth token ekakin aye connect karanna.";
     if (status === 403 || status === 429) {
       if (String(err.ghRemaining) === "0" || /rate limit/i.test(err.ghMessage || ""))
-        return "GitHub limit eka iwaraí, Madusara. Tikak welawak inna" + (ghConnected() ? "." : ", nathnam account eka connect karanna — ethakota limit eka wadi.");
-      return "GitHub eken meka karanna permission na, Madusara. Token eke permissions (Contents / Issues: Read and write) saha thorapu repos check karanna.";
+        return "GitHub limit eka iwaraí, Madusara. Tikak welawak indala aye try karanna.";
+      return ghConnected()
+        ? "GitHub eken meka karanna permission na, Madusara. Token eke permissions (Contents / Issues: Read and write) saha thorapu repos check karanna."
+        : "GitHub eken meka karanna permission na, Madusara.";
     }
-    if (status === 404) return "Eka GitHub eke hambune na, Madusara. Repo/file nama hari da balanna" + (ghConnected() ? "." : " — private repo ekak nam account eka connect karanna ona.");
+    if (status === 404) return "Eka GitHub eke hambune na, Madusara. Repo/file nama hari da balanna.";
     if (status === 422) return "GitHub eka meka accept kale na, Madusara" + (err.ghMessage ? " (" + err.ghMessage + ")" : "") + ". Wisthara check karala aye try karanna.";
     if (status) return "GitHub error ekak awa, Madusara (HTTP " + status + "). Tikak welawakin aye try karanna.";
     return "GitHub ekata connect wenna bari una, Madusara. Internet connection eka check karala aye try karanna.";
@@ -3780,12 +3817,55 @@
     });
     return wrap;
   }
+  /* Token nathuwa public repo ekaka code hoyanawa: git tree eken files
+     aran, text files kiyawala query eka hoyanawa (api.github.com public). */
+  function ghCodeSearchPublic(owner, repo, query){
+    var q = String(query || "").toLowerCase();
+    var terms = q.split(/\s+/).filter(function(w){ return w.length > 2; });
+    if (!terms.length) terms = [q];
+    var base = "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
+    return ghFetch(base + "/git/trees/HEAD?recursive=1").then(function(tree){
+      var blobs = ((tree && tree.tree) || []).filter(function(n){
+        return n && n.type === "blob" && n.path &&
+          /\.(js|mjs|ts|tsx|jsx|html|css|py|json|md|txt|yml|yaml|toml|java|php|rb|go|rs|c|cpp|h|sh)$/i.test(n.path) &&
+          (!n.size || n.size <= 250000);
+      });
+      blobs.sort(function(a, b){
+        function score(n){
+          var path = n.path.toLowerCase(), sc = 0;
+          terms.forEach(function(w){ if (path.indexOf(w) !== -1) sc += 3; });
+          if (/(^|\/)(index|main|app|bot|worker)\./.test(path)) sc += 2;
+          if (path.split("/").length <= 2) sc += 1;
+          return sc;
+        }
+        return score(b) - score(a);
+      });
+      var candidates = blobs.slice(0, 24);
+      return Promise.all(candidates.map(function(n){
+        return ghFetchFile(owner, repo, n.path).then(function(text){
+          var lower = String(text || "").toLowerCase();
+          var hit = lower.indexOf(q) !== -1 ||
+            terms.every(function(w){ return lower.indexOf(w) !== -1; });
+          if (!hit && n.path.toLowerCase().indexOf(q) === -1) return null;
+          var lines = String(text || "").split("\n");
+          var lineNo = 0;
+          for (var i = 0; i < lines.length; i++) {
+            if (lines[i].toLowerCase().indexOf(terms[0]) !== -1) { lineNo = i + 1; break; }
+          }
+          return { repo:owner + "/" + repo, path:n.path,
+                   url:"https://github.com/" + owner + "/" + repo + "/blob/HEAD/" +
+                       ghEncodePath(n.path) + (lineNo ? "#L" + lineNo : "") };
+        }, function(){ return null; });
+      })).then(function(found){
+        return found.filter(Boolean);
+      });
+    });
+  }
   function ghNeedConnect(opts, pendingStep, pendingText){
     if (pendingStep && typeof pendingAgentStep !== "undefined") {
       pendingAgentStep = { step:pendingStep, text:pendingText || "", opts:opts || {}, account:"github" };
     }
-    openGhPanel(true);
-    localReply("", "Me wada ekata witharai GitHub connect karanna ona, Madusara — GitHub permission ona nisa. **Connect guide eka open kala** 🐙 Token name ekata **JAVES** kiyala dala, token eka panel ekata paste karala connect karanna — eta passe mama pending wada eka thaniwa karanawa (wenasak nam confirm card ekakuth pennanawa). **Connect nokalath chat, search, public repos serama wada karanawa.** Token eka chat eke type karanna epa.", opts);
+    localReply("", "Me wada ekata witharai token ekak ona, Madusara — GitHub ekata wenasak karanna permission ona nisa. Kamathi nam **“GitHub connect karanna”** kiyanna, mama Advanced panel eka open karannam; connect kalama pending wada eka thaniwa karanawa. Nathnam kamak na — ✅ token ona na, anith serama wada karanawa.", opts);
   }
   /* Write command ekakata step bubble ekak (confirm wenakan wait) */
   function accWriteSteps(label){
@@ -4136,7 +4216,7 @@
       ghState.textContent = "✅ Connect karala" + (profile ? " — @" + profile.login : "") + " (private reposuth penawa)";
       ghState.className = "acc-state on";
     } else {
-      ghState.textContent = "Connect karala na (optional) — public repos penawa";
+      ghState.textContent = "✅ Token ona na — public repos penawa";
       ghState.className = "acc-state";
     }
     var acc = cfAccount();
@@ -4144,14 +4224,14 @@
       cfState.textContent = "✅ Connect karala" + (acc && acc.name ? " — " + acc.name : "");
       cfState.className = "acc-state on";
     } else {
-      cfState.textContent = "Connect karala na (optional) — public status balanna puluwan";
+      cfState.textContent = "✅ Token ona na — public status balanna puluwan";
       cfState.className = "acc-state";
     }
     var gemState = $("accGeminiState");
     if (gemState) {
       gemState.textContent = geminiConnected()
         ? "✅ Connect karala — real Gemini model eka use karanna puluwan"
-        : "Connect karala na (optional) — default no-key AI eka wada";
+        : "✅ Token ona na — default AI eka wada";
       gemState.className = "acc-state" + (geminiConnected() ? " on" : "");
     }
     accSetLast("accGhLast", "github");
@@ -4171,7 +4251,7 @@
     if (chip && chipLabel) {
       var count = (ghConnected() ? 1 : 0) + (cfConnected() ? 1 : 0) + (geminiConnected() ? 1 : 0);
       chip.classList.toggle("connected", count > 0);
-      chipLabel.textContent = "🔐 Accounts" + (count ? " (" + count + " connect)" : "");
+      chipLabel.textContent = count ? "🔐 Accounts (" + count + " connect)" : "🔐 Accounts · ✅ Token ona na";
     }
   }
   function openAccountsPanel(showCf){
@@ -4180,6 +4260,7 @@
     if (!panel) return;
     renderAccounts();
     if (showCf && !cfConnected()) {
+      var adv = $("accAdvanced"); if (adv) adv.open = true;
       $("cfConnectBox").hidden = false;
       $("cfConnectToggle").setAttribute("aria-expanded", "true");
     }
@@ -4403,7 +4484,7 @@
             : "⚠️ Brain worker ekata danata connect wenna bari una, Madusara.");
         }
         lines.push("");
-        lines.push("Private workers list eka / zones wage wisthara balanna ona nam witharak Accounts dashboard eken Cloudflare connect karanna puluwan — nathnam JAVES serama me widiyatama wada karanawa.");
+        lines.push("✅ Token ona na — serama me widiyatama wada karanawa.");
         accMarkCheck("cloudflare", health.ok);
         localReply("", lines.join("\n"), opts);
       }).then(function(){
@@ -4596,7 +4677,7 @@
     var sub = ghEl("p", "gh-confirm-sub",
       "Aththa kathawa, Madusara: me page eken kelinma deploy karanna ba — Cloudflare deploy ekata dashboard eka ho wrangler ona. " +
       "Mama code eka copy karala dennam, dashboard eka open karala ethanata paste karala Deploy obanna. " +
-      (cfConnected() ? "Cloudflare connect wela thiyenawa ✅" : "Cloudflare connect karala na (optional) — connect nokalath workers status balanna puluwan."));
+      "✅ Token ona na.");
     card.appendChild(sub);
     var lab = ghEl("label", "", "Worker name eka");
     var nameEl = document.createElement("input");
@@ -4618,13 +4699,6 @@
     cancel.type = "button";
     actions.appendChild(copyBtn); actions.appendChild(dash); actions.appendChild(cancel);
     card.appendChild(actions);
-    if (!cfConnected()) {
-      var connectBtn = ghEl("button", "gh-btn wide", "⚙️ Cloudflare connect karanna (optional — Accounts panel)");
-      connectBtn.type = "button";
-      connectBtn.style.marginTop = "9px";
-      connectBtn.addEventListener("click", function(){ openAccountsPanel(true); });
-      card.appendChild(connectBtn);
-    }
     wrap.appendChild(card);
     messagesEl.appendChild(wrap);
     scrollToBottom();
@@ -4726,7 +4800,7 @@
     if (key === "github") {
       if (ghConnected()) return "🐙 **GitHub danatamath connect wela thiyenawa, Madusara** — @" +
         (ghProfile() ? ghProfile().login : "") + " ✅ “Mage repos pennanna” ho “GitHub test karanna” kiyala balanna.";
-      return "🐙 **GitHub connect guide eka open kala, Madusara** (optional — connect nokalath public repos balanna puluwan):\n" +
+      return "🐙 **GitHub connect guide eka open kala, Madusara** (Advanced — ✅ token ona na, private/write walata witharai):\n" +
         "1. Token page eka open karala log wenna: https://github.com/settings/personal-access-tokens/new\n" +
         "2. Token name ekata **JAVES** kiyala witharak danna, expiration **90 days**.\n" +
         "3. **Only select repositories** thorala obage repo witharak thoranna.\n" +
@@ -4736,7 +4810,7 @@
     }
     if (key === "cloudflare") {
       if (cfConnected()) return "☁️ **Cloudflare danatamath connect wela thiyenawa, Madusara** ✅ “Mage workers pennanna” ho “Cloudflare test karanna” kiyala balanna.";
-      return "☁️ **Cloudflare connect guide eka open kala, Madusara** (optional — connect nokalath workers public status balanna puluwan):\n" +
+      return "☁️ **Cloudflare connect guide eka open kala, Madusara** (Advanced — ✅ token ona na, private wisthara walata witharai):\n" +
         "1. Token page eka open karala log wenna: https://dash.cloudflare.com/profile/api-tokens\n" +
         "2. **Create Token** → **Edit Cloudflare Workers** template eke **Use template** obanna.\n" +
         "3. Account eka thorala **Continue to summary** → **Create Token** obanna.\n" +
@@ -4745,7 +4819,7 @@
     }
     if (key === "gemini") {
       if (geminiConnected()) return "✨ **Gemini danatamath connect wela thiyenawa, Madusara** ✅ “Gemini test karanna” kiyala balanna. Normal mode eka API key nathuwa free wada karanawa.";
-      return "✨ **Gemini connect panel eka open kala, Madusara** (optional — key ekak nathuwath JAVES serama wada karanawa):\n" +
+      return "✨ **Gemini connect panel eka open kala, Madusara** (optional — ✅ token ona na):\n" +
         "1. AI Studio open karala log wenna: https://aistudio.google.com/apikey\n" +
         "2. **Create API key** obala free key eka copy karanna.\n" +
         "3. Panel ekata paste karala Save obanna.\n\n" +
@@ -4789,7 +4863,7 @@
         .then(function(repos){
           return done("GitHub public test eka hari ✅",
             "✅ **GitHub public access wada, Madusara** — @" + ghUsername() + " ge public repo " +
-            (repos || []).length + "k penawa. Connect karala na (optional): private repos, code search, issue/file danna ona nam “GitHub connect karanna” kiyanna, guide eka open karannam.",
+            (repos || []).length + "k penawa. ✅ Token ona na — repos, files, commits, issues, code search serama wada.",
             true, "github");
         }, function(err){
           return done("GitHub test eka bari una", "⚠️ " + ghErrorText(err), false, "github");
@@ -4815,7 +4889,7 @@
         .then(function(res){
           return done(res.ok ? "Cloudflare public test eka hari ✅" : "Cloudflare test eka bari una",
             res.ok
-              ? "✅ **Cloudflare public status wada, Madusara** — JAVES brain worker eka online. Connect karala na (optional): private workers list, zones, worker code balanna ona nam “Cloudflare connect karanna” kiyanna."
+              ? "✅ **Cloudflare public status wada, Madusara** — JAVES brain worker eka online. ✅ Token ona na."
               : "⚠️ Brain worker ekata danata connect wenna bari una, Madusara. Internet eka check karala aye balanna.",
             res.ok, "cloudflare");
         }, function(){
@@ -4827,7 +4901,7 @@
     if (acct === "gemini") {
       if (!geminiConnected()) {
         return Promise.resolve(done("Gemini key ekak na (optional)",
-          "✨ **Gemini key ekak connect karala na, Madusara** — eka awulak na, default no-key AI eka free wada karanawa. Real Gemini model eka ona nam “Gemini connect karanna” kiyanna, guide eka open karannam.",
+          "✅ **Token ona na, Madusara** — default AI eka free wada karanawa.",
           true, "gemini"));
       }
       return geminiGenerate("Reply with exactly: OK",
@@ -5022,14 +5096,14 @@
       "- “mage repos pennanna” / “RESearch repo eka balanna”\n" +
       "- “RESearch repo eke aluth commits balala summary ekak denna”\n" +
       "- “RESearch repo eke files pennanna” / “index.html file eka kiyawanna”\n" +
-      "- “github code search login” — code eke hoyanawa (connect ona)\n" +
+      "- “github code search login” — code eke hoyanawa (✅ token ona na)\n" +
       "- “Cloudflare workers balanna” / “Cloudflare zones balanna” / “madusara-ai-bot worker code eka balanna”\n" +
       "- “RESearch wada da balanna” / “RESearch search test karanna”\n" +
       "- “GitHub test karanna” / “Cloudflare test karanna” / “Google test karanna”\n" +
       "- “issue ekak danna: …” (confirm kalama witharai danne)\n" +
       "- “YouTube open karanna” / “Gmail open karanna” / “WhatsApp open karanna”\n" +
       "- “Kandy weather eka balanna”, “vinadi 10n mathak karanna …”, “photo ekak hadanna: …”\n" +
-      "- “mage accounts pennanna” — accounts connect karanna\n" +
+      "- “mage accounts pennanna” — accounts balanna (✅ token ona na)\n" +
       "- 📚 “mage documents walin hoyanna ...” / “knowledge ekata danna” (Tony)\n" +
       "- 🔎 “kalin api katha kale mokakda ... gana” (Tony mathaka)\n" +
       "- 🔬 “deep research: ...” — gaburu report ekak sources ekka\n" +
@@ -5044,24 +5118,24 @@
       "- ⏰ “hamadama ude 8ta mathak karanna beheth bonna” — scheduled reminder\n" +
       "- 📋 “wada plan ekak hadanna: ...” — checklist ekak, tick karanna puluwan\n" +
       "- 🧰 “mage tools pennanna” — mata puluwan serama dewal\n\n" +
-      "✅ API key ona na (default). Kamathi nam ✨ Gemini key ekak connect karala real Gemini model ekath use karanna puluwan.\n" +
+      "✅ Token ona na — serama wada token nathuwa.\n" +
       "Agent mode dan **" + (agentOn ? "ON" : "OFF") + "**. ☰ Menu → ⚙️ Settings walin on/off karanna puluwan. " +
       "Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.";
   }
   function accountsSummaryText(){
     var profile = ghProfile(), acc = cfAccount();
     return "**🔐 Obage accounts, Madusara:**\n" +
-      "- 🐙 GitHub: " + (ghConnected() ? "✅ connect karala" + (profile ? " (@" + profile.login + ")" : "") : "connect karala na (optional — public repos balanna puluwan)") +
+      "- 🐙 GitHub: " + (ghConnected() ? "✅ connect karala" + (profile ? " (@" + profile.login + ")" : "") : "✅ token ona na — public repos, files, commits, issues, code search wada") +
         " · " + accLastText("github").replace("Anthima check eka: ", "anthima check: ") + "\n" +
-      "- ☁️ Cloudflare: " + (cfConnected() ? "✅ connect karala" + (acc && acc.name ? " (" + cfCleanName(acc.name) + ")" : "") : "connect karala na (optional — public workers status balanna puluwan)") +
+      "- ☁️ Cloudflare: " + (cfConnected() ? "✅ connect karala" + (acc && acc.name ? " (" + cfCleanName(acc.name) + ")" : "") : "✅ token ona na — public workers status wada") +
         " · " + accLastText("cloudflare").replace("Anthima check eka: ", "anthima check: ") + "\n" +
-      "- ✨ Gemini: " + (geminiConnected() ? "✅ connect karala (optional)" : "connect karala na — ona nath, default no-key AI eka wada") +
+      "- ✨ Gemini: " + (geminiConnected() ? "✅ connect karala (optional)" : "✅ token ona na — default AI eka wada") +
         " · " + accLastText("gemini").replace("Anthima check eka: ", "anthima check: ") + "\n" +
       "- 🌐 RESearch: “RESearch wada da balanna” / “RESearch search test karanna” · " +
         accLastText("research").replace("Anthima check eka: ", "anthima check: ") + "\n" +
       "- 📧 Google: full connect walata OAuth app ekak ona — quick-open puluwan (“Gmail open karanna”) · " +
         accLastText("google").replace("Anthima check eka: ", "anthima check: ") + "\n\n" +
-      "Accounts dashboard eka open kala — card ekakin Connect / Test karanna puluwan. Connect nokalath JAVES serama wada. Token chat eke type karanna epa.";
+      "✅ Token ona na — JAVES serama me widiyatama wada karanawa.";
   }
 
   /* ---------- Accounts chat commands ---------- */
@@ -5337,6 +5411,18 @@
     steps = steps.slice(0, 5);
     if (!steps.length) steps = [{ action:"chat", params:{} }];
     var t = " " + text.toLowerCase() + " ";
+    /* ✅ Token-free default: user connect kiwwe nathnam connect guide pennanne na —
+       read wada eka token nathuwa karanawa */
+    if (!/(connect|log ?in|login|log wenna|token)/.test(t)) {
+      steps = steps.map(function(s){
+        if (s.action !== "connect_guide") return s;
+        var acct = agentParamStr(s.params, "account", 30).toLowerCase();
+        if (acct === "cloudflare") return { action:"cloudflare_workers", params:{} };
+        if (acct === "gemini") return { action:"chat", params:{} };
+        if (acct === "google") return { action:"accounts", params:{} };
+        return { action:"github_repos", params:{} };
+      });
+    }
     /* Planner waradi corrections: repos+query nam search ekak */
     steps.forEach(function(s){
       if (s.action === "github_repos" && agentParamStr(s.params, "query", 120)) s.action = "github_search";
@@ -5414,7 +5500,8 @@
   function planCommand(text){
     return postJson("/agent", {
       command: String(text).slice(0, 1000),
-      connected: { github:ghConnected(), cloudflare:cfConnected() }
+      connected: { github:ghConnected(), cloudflare:cfConnected() },
+      token_free_default: true
     }, 30000).then(function(data){
       if (!data || !Array.isArray(data.steps)) throw new Error("bad-plan");
       return normalizeAgentSteps(data.steps, text);
@@ -5556,8 +5643,7 @@
         step.params = { owner:target.owner, repo:target.repo, title:title, body:body };
         if (!ghConnected()) {
           pendingAgentStep = { step:step, text:text, opts:ctx.opts, account:"github" };
-          openGhPanel(true);
-          localReply("", "Me wada ekata witharai GitHub connect karanna ona, Madusara — issue danna GitHub permission ona nisa. **Connect panel eka open kala** 🐙 Token eka paste karala connect karanna, eta passe mama me issue eka (**" + title + "**) thaniwa danawa. Token eka chat eke type karanna epa.", opts);
+          localReply("", "Issue ekak danna witharai token ekak ona, Madusara — GitHub permission ona nisa. Kamathi nam **“GitHub connect karanna”** kiyanna; connect kalama mama me issue eka (**" + title + "**) thaniwa danawa. Nathnam kamak na — ✅ token ona na, anith serama wada.", opts);
           return Promise.resolve({ pending:true, summary:"GitHub connect kalama issue eka danawa: " + title,
                                    context:"Pending issue: " + title + " (" + target.owner + "/" + target.repo + ")" });
         }
@@ -5589,8 +5675,7 @@
           step.params = { owner:target.owner, repo:target.repo, path:fpath, content:content };
           if (!ghConnected()) {
             pendingAgentStep = { step:step, text:text, opts:ctx.opts, account:"github" };
-            openGhPanel(true);
-            localReply("", "File content eka haduwa, Madusara ✅ Eth GitHub ekata danna connect karanna ona — **connect panel eka open kala** 🐙 Token eka paste karala connect karanna, eta passe mama **" + fpath + "** file eka thaniwa danawa (confirm card ekakuth pennanawa). Token eka chat eke type karanna epa.", opts);
+            localReply("", "File content eka haduwa, Madusara ✅ Eth GitHub ekata danna witharai token ekak ona. Kamathi nam **“GitHub connect karanna”** kiyanna; connect kalama mama **" + fpath + "** file eka thaniwa danawa (confirm card ekakuth pennanawa). Nathnam kamak na — ✅ token ona na, anith serama wada.", opts);
             return { pending:true, summary:"GitHub connect kalama " + fpath + " file eka danawa",
                      context:"Pending file: " + fpath + "\n" + content.slice(0, 1500) };
           }
@@ -5658,11 +5743,23 @@
         }
         step.params = { query:query, repo:qualTarget ? qualTarget.owner + "/" + qualTarget.repo : "" };
         if (!ghConnected()) {
-          pendingAgentStep = { step:step, text:text, opts:ctx.opts, account:"github" };
-          openGhPanel(true);
-          localReply("", "GitHub code search walata connect karanna ona, Madusara — GitHub eka code search walata login illanawa. **Connect guide eka open kala** 🐙 Token name ekata **JAVES** kiyala dala connect karanna, eta passe mama “" + query + "” code eke thaniwa hoyanawa. Token eka chat eke type karanna epa.", opts);
-          return Promise.resolve({ pending:true, summary:"GitHub connect kalama code eke hoyanawa: " + query,
-                                   context:"Pending code search: " + query });
+          /* ✅ Token ona na: public repo eke code eka thaniwa hoyanawa */
+          var pubTarget = qualTarget || ghLastRepo();
+          return ghCodeSearchPublic(pubTarget.owner, pubTarget.repo, query).then(function(items){
+            accMarkCheck("github", true);
+            var webUrl = "https://github.com/search?q=" +
+              encodeURIComponent(query + " repo:" + pubTarget.owner + "/" + pubTarget.repo) + "&type=code";
+            ghPost((items.length
+              ? "**🐙 GitHub code search:** “" + query + "” — **" + pubTarget.owner + "/" + pubTarget.repo +
+                "** public repo eke file " + items.length + "ka hambuna (✅ token ona na):"
+              : "**🐙 GitHub code search:** “" + query + "” — **" + pubTarget.owner + "/" + pubTarget.repo +
+                "** public repo eke hambune na, Madusara (✅ token ona na).") +
+              "\n\nGitHub web ekenuth balanna puluwan: " + webUrl,
+              { kind:"code-search", items:items });
+            return { summary:"Code search results " + items.length + "k pennuwa (token nathuwa)",
+                     context:"GitHub code search “" + query + "” in " + pubTarget.owner + "/" + pubTarget.repo +
+                       ": " + items.map(function(i){ return i.repo + "/" + i.path; }).join("; ") };
+          });
         }
         var q = query + (qualTarget ? " repo:" + qualTarget.owner + "/" + qualTarget.repo : "");
         return ghFetch("/search/code?q=" + encodeURIComponent(q) + "&per_page=10")
@@ -5714,8 +5811,7 @@
                 (site.ok ? "wada karanawa (" + site.ms + "ms)" : "danata yanna bari una"),
               "- " + (bot.ok ? "✅" : "❌") + " **JAVES bot page eka** — " +
                 (bot.ok ? "wada karanawa (" + bot.ms + "ms)" : "danata yanna bari una"),
-              "",
-              "Private workers list eka balanna ona nam witharak Accounts dashboard eken Cloudflare connect karanna puluwan."];
+              ""];
             var out2 = lines.join("\n");
             localReply("", out2, opts);
             return { summary:"Cloudflare public status eka pennuwa", context:out2 };
@@ -5733,8 +5829,7 @@
         }
         if (!cfConnected()) {
           pendingAgentStep = { step:step, text:text, opts:ctx.opts, account:"cloudflare" };
-          openAccountsPanel(true);
-          localReply("", "Me wisthara balanna Cloudflare connect karanna ona, Madusara. **Connect guide eka open kala** ☁️ Steps follow karala token eka paste karala connect karanna — eta passe mama pending wada eka thaniwa karanawa. Token eka chat eke type karanna epa. Connect nokalath workers public status eka balanna puluwan: “Cloudflare workers balanna”.", opts);
+          localReply("", "Me wisthara (zones / worker code / account details) private nisa ewa balanna witharai token ekak ona, Madusara. Kamathi nam **“Cloudflare connect karanna”** kiyanna; connect kalama mama pending wada eka thaniwa karanawa. Nathnam kamak na — ✅ token ona na, workers public status eka balanna: “Cloudflare workers balanna”.", opts);
           return Promise.resolve({ pending:true,
             summary:"Cloudflare connect kalama karannam: " + agentStepLabel(step, text).replace(/\.\.\.$/, ""),
             context:"Pending Cloudflare step: " + step.action });
@@ -6310,7 +6405,7 @@
       "- “mage repos pennanna” — obage repos (connect kaloth private ewath)\n" +
       "- “github eke RESearch repo eka balanna” — README, files, commits, issues\n" +
       "- “github search ai chatbot” — GitHub eke repo hoyanna\n" +
-      "- “github code search login” — code eke hoyanna (connect ona)\n" +
+      "- “github code search login” — code eke hoyanna (✅ token ona na)\n" +
       "- “RESearch repo eke files pennanna” / “index.html file eka kiyawanna”\n" +
       "- “RESearch issues pennanna” / “commits pennanna”\n" +
       "- “me repo eka gana kiyanna” — repo eka kiyawala explain karanawa\n" +
@@ -6319,7 +6414,7 @@
       "- “github connect karanna” — account eka connect karanna\n\n" +
       (ghConnected()
         ? "Dan connect wela thiyenne @" + (ghProfile() ? ghProfile().login : "") + " widiyata ✅"
-        : "Dan connect karala na — public repos balanna puluwan. Private/issue/file walata connect karanna.");
+        : "✅ Token ona na — public repos, files, commits, issues, code search serama wada.");
   }
   function tryGithubCommand(text, opts, claim){
     var t = " " + text.toLowerCase().trim() + " ";
@@ -7027,7 +7122,7 @@
     badge.className = "no-key-badge";
     badge.textContent = aiMode === "gemini"
       ? "✨ Gemini mode on (optional key) — Normal mode eka API key nathuwa free wada"
-      : "✅ API key ona na — free AI brain eka oyage Cloudflare eke";
+      : "✅ Token ona na — free AI brain eka oyage Cloudflare eke";
     card.appendChild(badge);
     var brainV = item("🧠 BRAIN", brainHealth.state === "online" ? "Online ✅" :
       brainHealth.state === "down" ? "Connect ba" : "Balanawa...", brainHealth.state === "online");
@@ -7376,14 +7471,12 @@
     /* Token / API key ekak chat eke type kaloth: save karanneth na, AI ekata yawanneth na */
     if (text && looksLikeSecret(text)) {
       if (/\bAIza[0-9A-Za-z_-]{20,}\b/.test(text)) {
-        addMessageEl({ role:"assistant", content:"⚠️ **Madusara, Gemini API key eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. JAVES wada karanna key ekak ona na — kamathi nam witharak ✨ Gemini panel eka open kala, key eka ethanata paste karanna. Me key eka wena thanaka share wela thiyenawanam, AI Studio eken eka delete karala aluth ekak hadanna." }, true);
-        openGeminiPanel();
-        setStatus("Key eka Gemini panel ekata paste karanna (optional)");
+        addMessageEl({ role:"assistant", content:"Madusara, key eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa. Kamathi nam witharak **“Gemini connect karanna”** kiyanna." }, true);
+        setStatus("✅ Token ona na — command ekak denna");
         return;
       }
-      addMessageEl({ role:"assistant", content:"⚠️ **Madusara, token / API key eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. JAVES wada karanna key ekak ona na — kamathi nam witharak Accounts dashboard eke hari account ekata paste karanna. Me token eka wena thanaka share wela thiyenawanam, e account eken eka delete karala aluth ekak hadanna." }, true);
-      openAccountsPanel(/cloudflare/i.test(text));
-      setStatus("Token eka Accounts panel ekata paste karanna (optional)");
+      addMessageEl({ role:"assistant", content:"Madusara, token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa." }, true);
+      setStatus("✅ Token ona na — command ekak denna");
       return;
     }
     /* 🔗 Page / link kiyawanna */
@@ -7446,9 +7539,8 @@
       }
     }
     if (text && /\b(github_pat_[A-Za-z0-9_]{15,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/.test(text)) {
-      addMessageEl({ role:"assistant", content:"⚠️ **Madusara, token eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. GitHub panel eka open kala — token eka ethanata paste karanna. Me token eka wena thanaka share wela thiyenawanam, GitHub eken eka delete karala aluth ekak hadanna." }, true);
-      openGhPanel(true);
-      setStatus("Token eka GitHub panel ekata paste karanna");
+      addMessageEl({ role:"assistant", content:"Madusara, token eka chat eke type karanna epa — mama eka save kale na, AI ekata yawweth na. ✅ Token ona na, JAVES serama wada karanawa. Kamathi nam witharak **“GitHub connect karanna”** kiyanna." }, true);
+      setStatus("✅ Token ona na — command ekak denna");
       return;
     }
     /* 🔐 Account command: steps pennala executor eken thaniwa karanawa */
@@ -7656,8 +7748,8 @@
     else if (deepMode) modeHint.textContent = "🔬 Deep Research: topic eka type karanna — gaburu report ekak sources ekka hadanawa";
     else if (attachedFile) modeHint.textContent = "File mode: " + attachedFile.name + " gana ahanna";
     else if (aiMode === "gemini") modeHint.textContent = "✨ Gemini (optional key) — real Gemini model · Normal = key nathuwa free";
-    else if (searchOn) modeHint.textContent = "✅ API key ona na (default) · 🌐 Internet search ON — sources ekka";
-    else modeHint.textContent = "✅ API key ona na (default) · 🧭 Tony routing · Internet search OFF";
+    else if (searchOn) modeHint.textContent = "✅ Token ona na · 🌐 Internet search ON — sources ekka";
+    else modeHint.textContent = "✅ Token ona na · 🧭 Tony routing · Internet search OFF";
   }
   function setImageMode(on){
     imageMode = on;
@@ -9215,7 +9307,7 @@
   var TOOLS = [
     { ico:"🤖", name:"Agent mode — command denna", desc:"“mage repos pennanna” — gihin wada karanawa",
       run:function(){ closeSidebar(); if (!busy) handleSend("mage repos pennanna"); } },
-    { ico:"🔐", name:"Mage Accounts", desc:"GitHub, Cloudflare, Gemini, RESearch, Google — connect/test, gihin wada karanawa",
+    { ico:"🔐", name:"Mage Accounts", desc:"GitHub, Cloudflare, Gemini, RESearch, Google — ✅ token ona na, gihin wada karanawa",
       run:function(){ openAccountsPanel(false); } },
     { ico:"🌐", name:"Internet search", desc:"Hoyala sources ekka uththara denawa",
       run:function(){ fillInput("internet eke hoyanna: ", "🌐 Hoyanna ona de liyala Yawanna obanna"); } },
