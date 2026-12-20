@@ -2054,10 +2054,10 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|travel\.state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
-  const lkUtility = lkOfficialResults(query).length > 0;
+  const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0; /* ranking9 */
   const priceIntent = queryIntent(query) === "shopping";
   const siblings = panelEnt?.panel ? siblingEntityHosts(panelEnt) : new Set();
   const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
@@ -2142,7 +2142,8 @@ export function rankResults(items, query, brandTerms = []) {
           && (FOREIGN_UTILITY_JUNK.test(hay)
               || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
                   && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host)) /* ranking8 */
-              || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))))
+              || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
+              || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host)))) /* ranking9 */
         drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
       // result with no Sri Lanka signal at all is foreign filler (live:
@@ -2523,7 +2524,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v35/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v36/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2546,7 +2547,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v44:lk:${query}`;
+  return `web_search:v45:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
