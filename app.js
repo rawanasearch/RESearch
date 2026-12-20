@@ -396,6 +396,12 @@ async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/
    Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
    (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
 window.rsIdle=window.rsIdle||function(fn){if("requestIdleCallback" in window)requestIdleCallback(fn,{timeout:2500});else setTimeout(fn,350);};
+/* Speed/mobile INP (web.dev): yield to the main thread before heavy result
+   rendering so the tap/search paint and the loading skeleton get a frame first.
+   scheduler.yield() resumes at the front of the queue where available;
+   iPhone Safari falls back to setTimeout(0). Reduced-motion stops skeleton shimmer. */
+window.rsYield=window.rsYield||function(){try{if(window.scheduler&&scheduler.yield)return scheduler.yield();}catch(e){}return new Promise(function(r){setTimeout(r,0);});};
+(function(){try{var st=document.createElement("style");st.textContent=".rs-skel{min-height:300px}@media(prefers-reduced-motion:reduce){.sk{animation:none!important}}";(document.head||document.documentElement).appendChild(st);}catch(e){}})();
 /* Speed/mobile keyboard (Google app behaviour): when the phone keyboard opens, the
    fixed bottom nav must get out of the way of the search box + suggestions instead of
    riding up over them (Android interactive-widget=resizes-content) or sitting behind
@@ -2142,17 +2148,17 @@ async function webRes(w,q){
   }
   const qaBox=document.createElement("div");qaBox.className="qa-box";w.appendChild(qaBox);
   document.dispatchEvent(new CustomEvent("rs:results",{detail:{q,box:qaBox}}));
-  const webBox=document.createElement("div");webBox.className="web-results";w.appendChild(webBox);
+  const webBox=document.createElement("div");webBox.className="web-results";webBox.setAttribute("aria-busy","true");webBox.innerHTML='<div class="rs-skel" role="status" aria-label="Searching"><div class="mu" style="margin:8px 0">සොයමින්… Searching…</div>'+'<div class="sk" style="height:74px"></div><div class="sk" style="height:74px;width:92%"></div><div class="sk" style="height:74px;width:84%"></div></div>';w.appendChild(webBox);let webDone=null;
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
-    gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
-      if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
+    webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(async d=>{
+      if(k!==Q)return;const rs=(d.results||[]).slice(0,80);await window.rsYield();if(k!==Q)return;webBox.removeAttribute("aria-busy");if(!rs.length)webBox.innerHTML="";
       if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
       /* Google spelling banner: results are for the corrected query, with
          a "Search instead for" escape back to the exact typed words. */
       if(d.correction&&d.correction.corrected){const c=d.correction;
         webBox.insertAdjacentHTML("afterbegin",`<div class="dym-bar rs-correction" style="margin:6px 0 14px"><div><span class="dym-label">Showing results for:</span> <a href="#" data-q="${esc(c.corrected)}" class="dym-link"><em>${esc(c.corrected)}</em></a></div><div style="font-size:14px;margin-top:2px">Search instead for: <a href="#" data-exact="${esc(c.original||q)}" class="dym-link"><em>${esc(c.original||q)}</em></a></div></div>`);}
 applySafety();
-    }).catch(()=>{});
+    }).catch(()=>{webBox.removeAttribute("aria-busy");if(!webBox.querySelector(".rc"))webBox.innerHTML="";});
   }
   w.onclick=e=>{const ex=e.target.closest("a[data-exact]");if(ex){e.preventDefault();window.RS_EXACT=ex.dataset.exact;$("#q2").value=ex.dataset.exact;doSearch(ex.dataset.exact);return;}const a=e.target.closest("a[data-q]");if(a){e.preventDefault();window.RS_EXACT="";$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
@@ -2162,7 +2168,8 @@ applySafety();
   const noHits=rs.every(r=>!r.h.length);const sg=noHits?rs.map(r=>r.sg).find(Boolean):null;
   if(sg)w.insertAdjacentHTML("beforeend",`<div class="card">Did you mean: <a href="#" data-q="${esc(sg)}"><b>${esc(sg)}</b></a>?</div>`);
   const seen=new Set(),out=[];for(let n=0;n<6;n++)rs.forEach(r=>{const h=r.h[n];if(h&&!seen.has(h.title.toLowerCase())){seen.add(h.title.toLowerCase());out.push([r.lg,h])}});
-  w.insertAdjacentHTML("beforeend",out.slice(0,PF().cnt).map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join("")||(document.querySelector(".web-results .rc")?"":`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`));
+  if(out.length)w.insertAdjacentHTML("beforeend",out.slice(0,PF().cnt).map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join(""));
+  else if(!document.querySelector(".web-results .rc")){const showNoHits=()=>{if(k===Q&&!document.querySelector(".web-results .rc")&&!document.querySelector(".rs-nohits"))w.insertAdjacentHTML("beforeend",`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`);};if(webDone)webDone.then(showNoHits,showNoHits);else showNoHits();}
   {const rb=document.createElement("div");rb.className="related";w.appendChild(rb);
    Promise.allSettled([
      gj(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=8&namespace=0&format=json&origin=*`),
