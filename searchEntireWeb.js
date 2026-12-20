@@ -404,11 +404,11 @@ export function queryIntent(query) {
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
   // "today" is freshness, not always news: "gold price sri lanka today"
   // filled with news homepages live, "lottery results" hit exam sites.
-  if (/\b(gold price|exchange rate|dollar rate|lottery|powerball)\b|රත්තරන් මිල|ඩොලර්/.test(q)) return ""; // official LK source, not news/exam/shopping
+  if (/\b(gold price|exchange rate|dollar rate|lotter\w*|powerball)\b|රත්තරන් මිල|ඩොලර්/.test(q)) return ""; // official LK source, not news/exam/shopping
   if (/\bprice\b/.test(q) && !/\b(news|headlines)\b/.test(q)) return "shopping";
   // "gold price today" / "lottery results" / "dollar rate today" are
   // local utility lookups, not news (live: news homepages / doenets won).
-  if (/lottery|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
+  if (/lotter|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -621,19 +621,19 @@ export function transportMode(query) {
 export const LK_OFFICIAL = [
   { url: "https://www.doenets.lk/", title: "Department of Examinations Sri Lanka | Exam Results & Past Papers",
     snippet: "Official Department of Examinations Sri Lanka — GCE A/L, O/L and Grade 5 scholarship results, past papers and exam notices (doenets.lk).",
-    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்"] },
+    aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
     aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
-    aliases: ["railway timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
+    aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
   { url: "https://www.ceb.lk/", title: "Ceylon Electricity Board | CEB Sri Lanka",
     snippet: "Official Ceylon Electricity Board website — electricity bills, payments, power cuts and services in Sri Lanka (ceb.lk).",
-    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "power cut sri lanka", "ceb bill", "විදුලි බිල", "විදුලිය කැපීම"] },
+    aliases: ["ceylon electricity board", "ceb sri lanka", "electricity bill sri lanka", "electricity bill check", "electricity bill", "power cut sri lanka", "ceb bill", "විදුලි බිල", "විදුලිය කැපීම"] },
   { url: "https://www.waterboard.lk/", title: "National Water Supply & Drainage Board Sri Lanka",
     snippet: "Official National Water Supply and Drainage Board — water bills, new connections and services in Sri Lanka (waterboard.lk).",
-    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
+    aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "water bill check", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
     aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
@@ -660,7 +660,7 @@ export const LK_OFFICIAL = [
     aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
   { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
     snippet: "Official National Lotteries Board Sri Lanka — today's lottery results and winning numbers (nlb.lk).",
-    aliases: ["lottery results sri lanka", "lottery results", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
+    aliases: ["lottery results sri lanka", "lottery results", "lotteries results", "sri lanka lotteries", "lotteries sri lanka", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
   { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
     snippet: "Official Development Lotteries Board Sri Lanka — lottery results and winning numbers (dlb.lk).",
     aliases: ["dlb results", "development lotteries board"] },
@@ -686,6 +686,10 @@ export const LK_OFFICIAL = [
 export function lkOfficialResults(query) {
   const q = normalizeQuery(query);
   if (!q || domainOfQuery(q)) return [];
+  // RESearch is LK-localised (Google LK): "electricity bill check" means
+  // CEB, but an explicit foreign place means that country's service.
+  if (/\b(india|indian|pakistan|pakistani|bangladesh|usa|america|american|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+      && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
   const out = [];
   const mode = transportMode(q);
   const qTokens = new Set(q.split(/[^\p{L}\p{N}.\/]+/u).filter(Boolean));
@@ -759,7 +763,7 @@ export function curatedIntentResults(query, page = 1) {
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     // Verified LK education sites: Google returns many relevant exam
     // sources; datacenter Bing returned only 2-4 here, so seed the set.
-    if (/\bresults?\b|ප්‍රතිඵල|முடிவுகள்/.test(q)) {
+    if (/\bresults?\b|ප්‍රතිඵල|முடிவுகள்|பெறுபேறுகள்/.test(q)) {
       const yr = (q.match(/20\d\d/) || [""])[0];
       const lvl = /o\/l|o level|ordinary|සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "O/L"
         : /scholarship|ශිෂ්‍යත්ව|புலமைப்பரிசில்/.test(q) ? "Grade 5 Scholarship" : "A/L";
@@ -1700,7 +1704,15 @@ export function rankResults(items, query, brandTerms = []) {
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
-    if (it.source === "curated-lk") score += 60; // verified LK source for this intent // RESearch's own crawled index
+    if (it.source === "curated-lk") {
+      // Verified official LK site is the navigational answer (Google LK):
+      // it must beat generic YouTube explainers (live: railway timetable,
+      // colombo weather, විදුලි බිල all had YouTube first, official 3rd).
+      let official = false;
+      try { const hh = new URL(it.url).hostname.replace(/^www\./, "");
+        official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh); } catch {}
+      score += official ? 150 : 60;
+    }
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
     if (it.source === "official-social") score += 120;
@@ -2068,7 +2080,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v21/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2091,7 +2103,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v30:lk:${query}`;
+  return `web_search:v31:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
