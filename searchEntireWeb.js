@@ -19,9 +19,11 @@ export function normalizeQuery(raw) {
   return String(raw || "")
     .normalize("NFKC")
     .replace(/\s+(?:OR|\|)\s+/g, " \u0002 ")
+    .replace(/\bAROUND\((\d{1,2})\)/g, " zxaround$1zx ")
     .toLowerCase()
     .replace(/\u0002/g, "OR")
-    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
+    .replace(/zxaround(\d{1,2})zx/g, "AROUND($1)")
+    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".()]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
@@ -568,7 +570,20 @@ export function queryVariants(query, page = 1) {
   // -site:/inurl:/after:/before: tokens sent to Bing as topic words collapsed
   // the pool (live: "cricket inurl:score" n=0, "cricket after:..." n=1).
   // Fan out on the rest topic; applyOperators enforces the filters after.
-  if (op.has && op.rest && op.rest !== normalizeQuery(query)) return queryVariants(op.rest, page);
+  if (op.has && op.rest && op.rest !== normalizeQuery(query)) {
+    // Number range / date operators: fan out on phrasings Bing can answer
+    // (live: "phone price 40000..60000 sri lanka" read as under-40000,
+    // "sri lanka cricket before:2015" n=0 — pool had no old dated pages).
+    const extra = [];
+    if (op.range) {
+      const { lo, hi } = op.range;
+      extra.push(`${op.rest} ${lo}..${hi}`, `${op.rest} between ${lo} and ${hi}`);
+      if (hi <= 2100 && lo >= 1900) extra.push(`${op.rest} ${lo}`, `${op.rest} ${hi}`);
+    }
+    if (op.before !== null) extra.push(`${op.rest} ${new Date(op.before).getUTCFullYear() - 1}`, `${op.rest} history`);
+    if (op.after !== null) extra.push(`${op.rest} ${new Date(op.after).getUTCFullYear()}`, `${op.rest} latest`);
+    return [...new Set([...extra, ...queryVariants(op.rest, page)])].slice(0, 8);
+  }
   const q = normalizeQuery(query);
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
@@ -893,7 +908,9 @@ export function curatedIntentResults(query, page = 1) {
   const cat = (q.match(/\b(laptop|notebook|television|tv|fridge|refrigerator|washing machine|air conditioner|tablet|headphones|earbuds|smart ?watch|camera|printer|monitor)\b/) || [])[1];
   if (intent === "shopping" && cat && !/phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,7}/) || [""])[0];
-    const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
+    const rng = q.match(/(\d{4,7})\.\.(\d{4,7})/);
+    const under = rng ? ` Rs ${Number(rng[1]).toLocaleString("en-US")} - ${Number(rng[2]).toLocaleString("en-US")}`
+      : price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
     const capCat = cap(cat);
     return [
       { title: `${capCat}${under} in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(cat)}`, snippet: `Buy ${cat}${under} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
@@ -904,7 +921,9 @@ export function curatedIntentResults(query, page = 1) {
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,6}/) || [""])[0];
-    const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
+    const rng = q.match(/(\d{4,7})\.\.(\d{4,7})/);
+    const under = rng ? ` Rs ${Number(rng[1]).toLocaleString("en-US")} - ${Number(rng[2]).toLocaleString("en-US")}`
+      : price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
     return [
       { title: `Mobile phones${under} in Sri Lanka | Daraz.lk`, url: "https://www.daraz.lk/smartphones/", snippet: `Buy smartphones${under} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
       { title: `Mobile phones${under} for sale in Sri Lanka | ikman.lk`, url: "https://ikman.lk/en/ads/sri-lanka/mobile-phones", snippet: `New and used mobile phones${under} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
@@ -1172,6 +1191,8 @@ export function resultDate(it, now = Date.now()) {
   }
   const m = String(it?.url || "").match(/\/(20\d\d)[\/-](\d{1,2})[\/-](\d{1,2})(?:[\/-]|$)/);
   if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const y = String(it?.title || "").match(/\b(19\d\d|20\d\d)\b/);
+  if (y) return Date.UTC(+y[1], 0, 1);
   return null;
 }
 export function parseOperators(query) {
@@ -1185,6 +1206,14 @@ export function parseOperators(query) {
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  // Number range lo..hi (Google: "phone 40000..60000", "cricket 2011..2014",
+  // "$50..$100" — no spaces around the dots) and proximity AROUND(n)
+  // (uppercase only, terms within n words, either order).
+  const rm = q.match(/(\d[\d,]*)\.\.(\d[\d,]*)/);
+  const range = rm ? { lo: Math.min(+rm[1].replace(/,/g, ""), +rm[2].replace(/,/g, "")),
+                       hi: Math.max(+rm[1].replace(/,/g, ""), +rm[2].replace(/,/g, "")) } : null;
+  const am = q.match(/("[^"]+"|\S+)\s+AROUND\((\d{1,2})\)\s+("[^"]+"|\S+)/);
+  const around = am ? { a: am[1].replace(/"/g, "").toLowerCase(), b: am[3].replace(/"/g, "").toLowerCase(), n: +am[2] } : null;
   // allintitle:/allinurl:/allintext: — EVERY following plain word (until the
   // next operator or OR) must appear in the title / URL / page text.
   const allin = { title: [], url: [], text: [] };
@@ -1193,7 +1222,8 @@ export function parseOperators(query) {
   // OR / | (uppercase OR only; lowercase "or" is a normal word): a result
   // matching ANY alternative counts. Operator tokens are stripped per side.
   const stripOps = (t) => t.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
-    .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ");
+    .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+    .replace(/\d[\d,]*\.\.\d[\d,]*/g, " ").replace(/\bAROUND\(\d{1,2}\)/g, " ");
   const sides = q.split(/\s+(?:OR|\|)\s+/);
   let orGroups = [];
   if (sides.length > 1) {
@@ -1206,9 +1236,9 @@ export function parseOperators(query) {
   }
   const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, range, around, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
-      after !== null || before !== null || exclude.length || phrases.length ||
+      after !== null || before !== null || exclude.length || phrases.length || range || around ||
       allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
 }
 export function applyOperators(items, query) {
@@ -1236,6 +1266,22 @@ export function applyOperators(items, query) {
       if (op.before !== null && t >= op.before) return false;
     }
     const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.range) {
+      // A number inside the range must appear (Rs 50,000 / 50k / year 2012).
+      const nums = [...hay.matchAll(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(k)?\b/g)]
+        .map((m) => parseFloat(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1));
+      if (!nums.some((v) => v >= op.range.lo && v <= op.range.hi)) return false;
+    }
+    if (op.around) {
+      const words = hay.replace(/[^a-z0-9\u0D80-\u0DFF\u0B80-\u0BFF]+/g, " ").split(" ").filter(Boolean);
+      const pos = (term) => { const tw = term.split(/\s+/).filter(Boolean); const out = [];
+        for (let i = 0; i + tw.length <= words.length; i++)
+          if (tw.every((w, j) => words[i + j] === w)) out.push(i);
+        return out; };
+      const pa = pos(op.around.a), pb = pos(op.around.b);
+      if (!pa.length || !pb.length ||
+          !pa.some((x) => pb.some((y) => Math.abs(x - y) - 1 <= op.around.n))) return false;
+    }
     if (op.allin.text.some((w) => !hay.includes(w))) return false;
     if (op.orGroups.length && !op.orGroups.some((g) => g.every((w) => hay.includes(w)))) return false;
     if (op.exclude.some((w) => hay.includes(w))) return false;
@@ -2303,7 +2349,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v26/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v27/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2326,7 +2372,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v35:lk:${query}`;
+  return `web_search:v36:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
