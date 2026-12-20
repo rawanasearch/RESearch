@@ -511,3 +511,20 @@ t("LK train/bus route queries get the official operator first",()=>{
   assert.ok(relatedFor("colombo to kandy train").some(x=>x.includes("timetable")));
 });
 console.log("ranking-word-boundary-transport "+n+" passed");
+
+
+// Spelling correction (Google Showing results for / Search instead for)
+const { correctSpelling } = await import("./searchEntireWeb.js");
+t("spelling: transposition + dropped letters corrected",()=>{
+  assert.equal(correctSpelling("physcis").corrected,"physics");
+  assert.equal(correctSpelling("physiscs past papres").corrected,"physics past papers");
+  assert.equal(correctSpelling("sri lanka cricet").corrected,"sri lanka cricket");
+  assert.equal(correctSpelling("amila dasanayke").corrected,"amila dasanayake");
+  assert.equal(correctSpelling("what is fotosynthesis").corrected,"what is photosynthesis");
+  assert.equal(correctSpelling("colombo wether").corrected,"colombo weather");
+});
+t("spelling: correct, entity, domain, quoted and Sinhala queries untouched",()=>{
+  for(const q of ["physics past papers","sri lanka cricket","rwphysics.com","amila dasanayake","kiribath recipe",'"physcis"',"site:echem.lk physcis","ශ්‍රී ලංකා"])
+    assert.equal(correctSpelling(q),null,q);
+});
+console.log("spelling "+n+" passed");
