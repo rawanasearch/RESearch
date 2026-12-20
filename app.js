@@ -7681,7 +7681,8 @@ td,th{overflow-wrap:anywhere}
   box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
-  let stack=[],current="";
+  let stack=[],current="",metaByUrl={};
+  /*RS_READER_FALLBACK*/ function rsMetaFor(url,el){try{const card=el&&el.closest?el.closest(".rc"):null;if(card){const t=card.querySelector(".rc-t"),sn=card.querySelector(".rc-s");if(t||sn)metaByUrl[url]={title:t?t.textContent.trim():"",snippet:sn?sn.textContent.trim():""};}if(!metaByUrl[url]&&typeof WEB_RS!=="undefined"&&Array.isArray(WEB_RS)){const r=WEB_RS.find(x=>x.url===url);if(r)metaByUrl[url]={title:r.title||"",snippet:String(r.snippet||"").trim()};}}catch(e){}return metaByUrl[url]||null;}
   const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
   let siteTimer=null,mode="site";
   function setMode(m){mode=m;body.classList.toggle("site",m==="site");}
@@ -7713,7 +7714,10 @@ td,th{overflow-wrap:anywhere}
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una (site eken block karala wage).</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
+      const meta=rsMetaFor(url,null);
+      inner.innerHTML=`<h1>${esc((meta&&meta.title)||siteEl.textContent)}</h1><p style="opacity:.75;font-size:14px">${esc(siteEl.textContent)}</p>`
+        +((meta&&meta.snippet)?`<p style="background:rgba(128,128,128,.12);padding:12px 14px;border-radius:12px">${esc(meta.snippet)}</p><p style="opacity:.75;font-size:13px">Meeka search result eke summary eka. Full page eka site eken block karala wage.</p>`:`<p>Site eka athulen pennanna bari una (site eken block karala wage).</p>`)
+        +`<p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
     }
   }
   window.addEventListener("message",e=>{
@@ -7740,7 +7744,7 @@ td,th{overflow-wrap:anywhere}
     let u;try{u=new URL(a.href)}catch(x){return}
     if(/(youtube\.com|youtu\.be|tiktok\.com|dailymotion\.com|vimeo\.com|google\.[a-z.]+\/(search|maps)|maps\.google|openstreetmap\.org)/i.test(u.hostname+u.pathname))return;
     if(/\.(pdf|zip|apk|exe|mp4|mp3)($|\?)/i.test(u.pathname))return;
-    e.preventDefault();openReader(a.href);
+    e.preventDefault();rsMetaFor(a.href,a);openReader(a.href);
   },true);
   /* Load more web results (page 2,3… from the worker) */
   let page=1,loading=false,forQ="";
@@ -8005,7 +8009,7 @@ td,th{overflow-wrap:anywhere}
          signal, so the quoted answer actually addresses the question. */
       if(best&&bestScore>=5){
         usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
-        out.push({question:t.q,answer:String(best.snippet).trim().slice(0,420),title:best.title||best.url,url:best.url});
+        let ans=String(best.snippet).trim();if(ans.length>420){ans=ans.slice(0,420);const cut=Math.max(ans.lastIndexOf(". "),ans.lastIndexOf("! "),ans.lastIndexOf("? "));ans=cut>180?ans.slice(0,cut+1):ans.replace(/\s+\S*$/,"")+"\u2026";}out.push({question:t.q,answer:ans,title:best.title||best.url,url:best.url});
       }
     }
     return out.length>=2?out.slice(0,8):[];
