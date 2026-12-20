@@ -54,34 +54,7 @@ export function decodeEntities(t) {
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
 }
-export function stripTags(t) { return decodeEntities(decodeEntities(String(t || "")).replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); }
-/* Google SERP date presentation: the date prints ONCE, before the snippet
-   ("2 days ago — Photosynthesis is..."), never duplicated inside it.
-   Bing captions embed the same date at the snippet head; lift it into the
-   date field (when missing) and strip it from the snippet either way. */
-export function tidySnippetDate(snippet, date = "") {
-  let snip = String(snippet || "").trim(), d = String(date || "").trim();
-  const m = snip.match(/^(\d+\s+(?:minute|min|hour|hr|day|week|month|year)s?\s+ago|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\s*[\u00b7\u2014\u2013|:-]\s+/i);
-  if (m) { if (!d) d = m[1].replace(/\s+/g, " "); snip = snip.slice(m[0].length).trim(); }
-  else if (d && snip.toLowerCase().startsWith(d.toLowerCase()))
-    snip = snip.slice(d.length).replace(/^\s*[\u00b7\u2014\u2013|:-]\s*/, "").trim();
-  return { snippet: snip, date: d };
-}
-/* Google Top Stories / News cards show relative time ("51 minutes ago",
-   "2 hours ago"), then a plain date once a story is a week old — never a
-   raw GMT timestamp. */
-export function relativeTimeLabel(value, now = Date.now()) {
-  const t = typeof value === "number" ? value : Date.parse(value || "");
-  if (!t || !Number.isFinite(t)) return "";
-  const mins = Math.max(0, Math.floor((now - t) / 6e4));
-  if (mins < 1) return "just now";
-  if (mins < 60) return mins + (mins === 1 ? " minute ago" : " minutes ago");
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return hrs + (hrs === 1 ? " hour ago" : " hours ago");
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return days + (days === 1 ? " day ago" : " days ago");
-  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
+export function stripTags(t) { return decodeEntities(String(t || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); }
 export function decodeBingUrl(href) {
   const h = decodeEntities(href || "");
   try {
@@ -106,8 +79,7 @@ export function parseBingHtml(html) {
     if (!/^https?:\/\//i.test(url) || /bing\.com\/(search|ck)/i.test(url)) continue;
     const cap = b.match(/<div class="b_caption"[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/) || b.match(/<p class="b_lineclamp[^"]*"[^>]*>([\s\S]*?)<\/p>/);
     const date = (b.match(/<span class="news_dt">([^<]+)<\/span>/) || [])[1] || "";
-    const tidy = tidySnippetDate(cap ? stripTags(cap[1]) : "", stripTags(date));
-    out.push({ title: stripTags(m[2]), url, snippet: tidy.snippet, source: "bing", date: tidy.date });
+    out.push({ title: stripTags(m[2]), url, snippet: cap ? stripTags(cap[1]) : "", source: "bing", date: stripTags(date) });
   }
   return out;
 }
@@ -374,6 +346,9 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  // "gold price today" / "lottery results" / "dollar rate today" are
+  // local utility lookups, not news (live: news homepages / doenets won).
+  if (/lottery|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -599,7 +574,7 @@ export const LK_OFFICIAL = [
     aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
     aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
@@ -621,6 +596,21 @@ export const LK_OFFICIAL = [
   { url: "https://www.police.lk/", title: "Sri Lanka Police | Official Website",
     snippet: "Official Sri Lanka Police website — police stations, emergency contacts and public notices (police.lk).",
     aliases: ["sri lanka police", "police sri lanka", "police.lk", "ශ්‍රී ලංකා පොලිසිය", "பொலிஸ்"] },
+  { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official National Lotteries Board Sri Lanka — today's lottery results and winning numbers (nlb.lk).",
+    aliases: ["lottery results sri lanka", "lottery results", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
+  { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official Development Lotteries Board Sri Lanka — lottery results and winning numbers (dlb.lk).",
+    aliases: ["dlb results", "development lotteries board"] },
+  { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
+    snippet: "Official Central Bank of Sri Lanka — USD/LKR exchange rates, monetary policy and statistics (cbsl.gov.lk).",
+    aliases: ["central bank sri lanka", "cbsl", "exchange rate sri lanka", "dollar rate sri lanka", "usd to lkr", "මහ බැංකුව", "ඩොලර් මිල"] },
+  { url: "https://www.goldpricetoday.lk/", title: "Gold Price Today in Sri Lanka | 22K & 24K Rate",
+    snippet: "Today's gold price in Sri Lanka — 22K and 24K rate per gram and per pawn (8g sovereign) in LKR, updated daily (goldpricetoday.lk).",
+    aliases: ["gold price sri lanka", "gold price today sri lanka", "gold rate sri lanka", "22k gold price sri lanka", "රත්තරන් මිල", "රන් මිල", "தங்க விலை"] },
+  { url: "https://seatreservation.railway.gov.lk/", title: "Sri Lanka Railways | Seat Reservation",
+    snippet: "Official Sri Lanka Railways seat reservation — book train tickets online (seatreservation.railway.gov.lk).",
+    aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -630,8 +620,17 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   const out = [];
   const mode = transportMode(q);
+  const qTokens = new Set(q.split(/[^\p{L}\p{N}.\/]+/u).filter(Boolean));
+  const aliasHit = (a) => {
+    if (q === a || q.includes(a)) return true;
+    // Order-free meaning match: "passport application sri lanka" must hit
+    // alias "passport sri lanka"; "electricity bill check sri lanka" must
+    // hit "electricity bill sri lanka" (live: US passport/EIA junk won).
+    const toks = a.split(/[^\p{L}\p{N}.\/]+/u).filter(Boolean);
+    return toks.length >= 2 && toks.every((t) => qTokens.has(t));
+  };
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a))
+    if (e.aliases.some(aliasHit)
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
@@ -1245,11 +1244,9 @@ export function parseNewsRss(xml, fallbackSource = "") {
       .replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
-    if (/href=|news\.google\.com\/rss/i.test(snippet)) snippet = ""; // markup junk, never a summary
-    const pub = pick(b, "pubDate");
     out.push({ title, url, snippet,
       source: pick(b, "News:Source") || pick(b, "source") || fallbackSource,
-      age: relativeTimeLabel(pub) || pub, date: pub,
+      age: pick(b, "pubDate"), date: pick(b, "pubDate"),
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
   return out;
@@ -1993,7 +1990,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v17/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v15/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2016,7 +2013,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v27:lk:${query}`;
+  return `web_search:v25:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
