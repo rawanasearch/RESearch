@@ -13,9 +13,14 @@ const inflight = new Map();     // normalized query -> Promise (singleflight, pe
 const breaker = { braveOpenUntil: 0 };
 
 export function normalizeQuery(raw) {
+  // Preserve the uppercase OR / | operator through lowercasing: searchCached
+  // normalizes before runUpstream, so "kiribath OR pol sambol" arrived as
+  // lowercase "or" and the OR groups never fired live (literal-OR titles).
   return String(raw || "")
     .normalize("NFKC")
+    .replace(/\s+(?:OR|\|)\s+/g, " \u0002 ")
     .toLowerCase()
+    .replace(/\u0002/g, "OR")
     .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
     .replace(/\s+/g, " ")
     .trim()
@@ -762,7 +767,7 @@ const LK_FOOD_WORDS = /\b(kiribath|sambol|curry|hoppers|pittu|kottu|biryani|mall
 export function curatedFoodResults(query) {
   const sides = String(query || "").split(/\s+(?:OR|\|)\s+/);
   if (sides.length > 1) return sides.flatMap((side) => curatedFoodResults(side));
-  const topic = coreTopic(query);
+  const topic = coreTopic(parseOperators(query).rest || query); // no "Allinurl:Pol Sambol" titles
   if (!LK_FOOD_WORDS.test(topic)) return [];
   const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
   return [
@@ -2158,7 +2163,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v22/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v23/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2181,7 +2186,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v32:lk:${query}`;
+  return `web_search:v33:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
