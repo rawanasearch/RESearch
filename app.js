@@ -7701,7 +7701,7 @@ td,th{overflow-wrap:anywhere}
   });
 })();
 
-/* ===== v164: Google-style "People also ask" (SERP feature) =====
+/* ===== v166: Google-style "People also ask" (SERP feature) =====
    Google shows an expandable related-questions group mid-SERP; expanding a
    question shows an extracted answer passage with its source link, and more
    questions appear as you use it. RESearch version: questions are built from
