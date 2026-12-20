@@ -2425,6 +2425,7 @@ export async function ensureD1(env) {
     "CREATE INDEX IF NOT EXISTS pages_at ON pages (at)",
     "CREATE INDEX IF NOT EXISTS pages_host ON pages (host)",
     "CREATE INDEX IF NOT EXISTS queue_pri ON crawl_queue (priority DESC, at ASC)",
+    "CREATE INDEX IF NOT EXISTS pages_hash ON pages (hash)",
   ];
   for (const s of stmts) await env.DB.prepare(s).run();
   // Additive migrations for the live DB (duplicate-column errors ignored).
@@ -2443,6 +2444,10 @@ export async function ensureD1(env) {
     "ALTER TABLE pages ADD COLUMN recrawl_h INTEGER DEFAULT 168",
     "ALTER TABLE pages ADD COLUMN next_crawl INTEGER DEFAULT 0",
     "ALTER TABLE pages ADD COLUMN etag TEXT", "ALTER TABLE pages ADD COLUMN lastmod TEXT",
+  ]) { try { await env.DB.prepare(s).run(); } catch {} }
+  for (const s of [
+    "CREATE INDEX IF NOT EXISTS pages_next_crawl ON pages (next_crawl, at)",
+    "CREATE INDEX IF NOT EXISTS pages_lang ON pages (lang)",
   ]) { try { await env.DB.prepare(s).run(); } catch {} }
   d1Ready.add(env.DB);
   return true;
@@ -2702,24 +2707,37 @@ async function fetchSitemapText(sm) {
   }
   return (await r.text()).slice(0, 1000000);
 }
+export function pickSitemapUrls(entries, cap = 2) {
+  const newsy = (e) => /news|latest|breaking|recent/i.test(typeof e === "string" ? e : e?.url || "");
+  return [...(entries || [])]
+    .sort((a, b) => (newsy(b) - newsy(a)) || String(b?.lastmod || "").localeCompare(String(a?.lastmod || "")))
+    .slice(0, cap);
+}
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
-  // runCrawl only allows a few hosts per run to spend it.
-  const candidates = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])].slice(0, 2);
+  // runCrawl only allows a few hosts per run to spend it. A news
+  // sitemap always wins one of those slots (freshest pages first,
+  // Google News style); a news sitemap is capped at 30 URLs so the
+  // main sitemap's pages keep queue room too.
+  const all = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])];
+  const candidates = pickSitemapUrls(all.map((url) => ({ url }))).map((e) => e.url);
   let urls = [], subSitemaps = [];
   for (const sm of candidates) {
     try {
       const xml = await fetchSitemapText(sm); if (!xml) continue;
       const entries = parseSitemap(xml, 200);
-      subSitemaps = entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)).map((e) => e.url);
-      urls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
-      if (urls.length || subSitemaps.length) break;
+      subSitemaps.push(...entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)));
+      const pageUrls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
+      urls.push(...pageUrls.slice(0, /news|latest|breaking|recent/i.test(sm) ? 30 : 60));
+      if (urls.length >= 60) break;
     } catch {}
   }
-  for (const sm of subSitemaps.slice(0, 2)) { // freshest child sitemaps first (lastmod sort)
+  const seenSub = new Set();
+  const kids = pickSitemapUrls(subSitemaps.filter((e) => !seenSub.has(e.url) && seenSub.add(e.url)));
+  for (const kid of kids) { // news child first, then freshest lastmod
     if (urls.length >= 60) break;
     try {
-      const xml = await fetchSitemapText(sm); if (!xml) continue;
+      const xml = await fetchSitemapText(kid.url); if (!xml) continue;
       urls.push(...parseSitemap(xml, 60)
         .filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url)));
     } catch {}
@@ -2835,27 +2853,71 @@ export function extractStructured(html, baseUrl) {
   const htmlLang = ((doc.match(/<html[^>]+lang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
   const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))
     || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
-  let ld = {};
+  // Index quality (crawl robot 5): read EVERY JSON-LD entity (arrays and
+  // @graph included), not just the first headline. FAQ Q&A, Product
+  // price/availability, Course provider, Event/Video/Job and breadcrumb
+  // names are indexable text Google uses; og:site_name/keywords alone are
+  // NOT structured data, so they no longer exempt thin pages from the
+  // thin-page skip or inflate structuredPages in /crawl/stats.
+  const entities = [];
+  const collect = (j, depth = 0) => {
+    if (!j || depth > 3) return;
+    if (Array.isArray(j)) { for (const x of j) collect(x, depth + 1); return; }
+    if (typeof j !== "object") return;
+    if (Array.isArray(j["@graph"])) for (const g of j["@graph"]) collect(g, depth + 1);
+    if (j["@type"]) entities.push(j);
+  };
   for (const m of doc.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try { let j = JSON.parse(m[1].trim()); if (Array.isArray(j)) j = j[0];
-      if (j && j["@graph"]) j = j["@graph"].find((g) => /Article|News|Product|Course|Organization|WebPage/i.test(g["@type"] || "")) || j["@graph"][0];
-      if (j && (j.headline || j.name)) { ld = j; break; } } catch {}
+    try { collect(JSON.parse(m[1].trim())); } catch {}
   }
-  const author = typeof ld.author === "string" ? ld.author : (ld.author?.name || (Array.isArray(ld.author) ? ld.author[0]?.name : "") || "");
-  const published = ld.datePublished || meta("article:published_time") || meta("date") || "";
-  const parts = [ld.headline, ld.name, ld.description, author, ld["@type"], meta("og:site_name"), meta("keywords")]
-    .filter((x) => typeof x === "string" && x.length > 2);
+  const ld = entities.find((e) => /Article|News|Product|Course|Event|Video|Job|Organization|WebPage/i.test(String(e["@type"] || "")) && (e.headline || e.name))
+    || entities.find((e) => e.headline || e.name) || entities[0] || {};
+  const nameOf = (v) => typeof v === "string" ? v : (v?.name || (Array.isArray(v) ? nameOf(v[0]) : "") || "");
+  const clean = (v) => decodeEnt(String(v || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const author = nameOf(ld.author) || nameOf(entities.find((e) => e.author)?.author);
+  const published = ld.datePublished || entities.find((e) => e.datePublished)?.datePublished
+    || meta("article:published_time") || meta("date") || "";
+  const parts = [];
+  const push = (v) => { const s = clean(v); if (s.length > 2 && !parts.includes(s)) parts.push(s); };
+  for (const e of entities.slice(0, 12)) {
+    push(e.headline); push(e.name); push(e.description); push(nameOf(e.author));
+    push(Array.isArray(e["@type"]) ? e["@type"][0] : e["@type"]);
+    push(nameOf(e.brand)); push(nameOf(e.provider)); push(nameOf(e.location));
+    push(e.location?.address?.addressLocality); push(e.employmentType);
+    push(e.startDate); push(e.uploadDate); push(e.duration);
+    const offers = Array.isArray(e.offers) ? e.offers : (e.offers ? [e.offers] : []);
+    for (const o of offers.slice(0, 3)) {
+      const price = o?.price ?? o?.priceSpecification?.price;
+      if (price != null && price !== "") push(String(price) + " " + (o.priceCurrency || o.priceSpecification?.priceCurrency || ""));
+      if (o?.availability) push(String(o.availability).split("/").pop());
+    }
+    if (e.aggregateRating?.ratingValue) push("rating " + e.aggregateRating.ratingValue);
+    const faq = Array.isArray(e.mainEntity) ? e.mainEntity : (e.mainEntity ? [e.mainEntity] : []);
+    for (const q of faq.slice(0, 5)) { push(q?.name); push(q?.acceptedAnswer?.text); }
+    const crumbs = Array.isArray(e.itemListElement) ? e.itemListElement : [];
+    for (const c of crumbs.slice(0, 8)) push(c?.name || c?.item?.name);
+  }
+  push(meta("og:site_name")); push(meta("keywords"));
+  const structured = entities.some((e) => e["@type"] && (e.headline || e.name || e.mainEntity || e.itemListElement || e.offers));
   return { canonical, feeds, hreflangs, htmlLang, published: String(published).slice(0, 40),
-    type: String(ld["@type"] || meta("og:type") || ""), author: String(author || "").slice(0, 80),
-    structured: parts.length > 0, text: parts.join(" ").slice(0, 1000) };
+    type: String((Array.isArray(ld["@type"]) ? ld["@type"][0] : ld["@type"]) || meta("og:type") || ""), author: String(author || "").slice(0, 80),
+    structured, text: parts.join(" ").slice(0, 1200) };
 }
 export function parseFeed(xml, cap = 30) {
   const out = [];
   for (const m of String(xml || "").matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi)) {
     const b = m[1];
-    const link = (b.match(/<link[^>]*href=["']([^"']+)["']/i) || b.match(/<link>\s*([^<\s]+)\s*<\/link>/i) || [])[1];
+    // Atom entries carry several <link>s: rel=self is the feed itself,
+    // rel=alternate (or no rel) is the article. RSS links may be CDATA,
+    // and some feeds only give a permalink guid.
+    const links = [...b.matchAll(/<link\b[^>]*>/gi)].map((x) => ({
+      href: (x[0].match(/href=["']([^"']+)["']/i) || [])[1] || "",
+      rel: ((x[0].match(/rel=["']([^"']+)["']/i) || [])[1] || "").toLowerCase() }));
+    const link = (links.find((l) => l.href && (!l.rel || l.rel === "alternate")) || {}).href
+      || (b.match(/<link>(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?<\/link>/i) || [])[1]
+      || (b.match(/<guid[^>]*isPermaLink=["']true["'][^>]*>(?:<!\[CDATA\[)?\s*(https?:[^<\s\]]+)/i) || [])[1];
     if (!link) continue;
-    const date = (b.match(/<(?:pubDate|published|updated)>([^<]+)</i) || [])[1] || "";
+    const date = (b.match(/<(?:pubDate|published|updated|dc:date|date)>([^<]+)</i) || [])[1] || "";
     out.push({ url: decodeEnt(link.trim()), at: Date.parse(date) || 0 });
   }
   const seen = new Set();
@@ -2864,7 +2926,8 @@ export function parseFeed(xml, cap = 30) {
 async function discoverFeed(feedUrls) {
   for (const f of (feedUrls || []).slice(0, 2)) {
     try { const r = await fetchT(f, { headers: { "User-Agent": BOT_UA } }, 5000);
-      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000)); if (items.length) return items.map((i) => i.url); } } catch {}
+      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000));
+        if (items.length) return items.map((i) => ({ url: i.url, lastmod: i.at ? new Date(i.at).toISOString() : "" })); } } catch {}
   }
   return [];
 }
@@ -3127,9 +3190,22 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
 let crawlStatsCache = { db: null, at: 0, value: null };
 export async function crawlStats(env) {
   if (env.DB && crawlStatsCache.db === env.DB && crawlStatsCache.value
-      && Date.now() - crawlStatsCache.at < 120000) return crawlStatsCache.value;
+      && Date.now() - crawlStatsCache.at < 120000)
+    return { ...crawlStatsCache.value, statsCachedAt: new Date(crawlStatsCache.at).toISOString() };
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  if (kv && env.DB) {
+    const cached = await kv.get("crawl:statsCache", "json").catch(() => null);
+    if (cached?.data && Date.now() - (cached.at || 0) < (cached.ttl || 1800000)) {
+      const today = new Date().toISOString().slice(0, 10);
+      return { ...cached.data, pages: Math.max(cached.data.pages || 0, stats.pages || 0),
+        runs: stats.runs || cached.data.runs || 0, lastRun: stats.lastRun || cached.data.lastRun,
+        pagesToday: stats.day === today ? (stats.pagesToday || 0) : (cached.data.pagesToday || 0),
+        queuePruned: stats.queuePruned || cached.data.queuePruned || 0,
+        lastRunStats: stats.lastRunStats || cached.data.lastRunStats,
+        statsCachedAt: new Date(cached.at).toISOString() };
+    }
+  }
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
   let filePages = null, imagePages = null, domains = null, stalePages = null;
   const statsErrors = [];
@@ -3171,7 +3247,9 @@ export async function crawlStats(env) {
       if (qAgg) queueSize = qAgg.n ?? 0;
       var queueTopHosts = [], lkQueue = qAgg?.lk ?? null, lkQueueDomains = null,
         foreignQueue = lkQueue == null ? null : Math.max(0, queueSize - lkQueue);
-      var langRows = [], topHosts = [];
+      var langRows = (await env.DB.prepare("SELECT lang, COUNT(*) AS n FROM pages GROUP BY lang").all().catch(() => ({ results: [] }))).results || [];
+      var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
+        .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
       var queueStale = (await env.DB.prepare(
         "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
         .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
@@ -3202,10 +3280,12 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache"],
     statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
   if (env.DB && !statsErrors.length) crawlStatsCache = { db: env.DB, at: Date.now(), value: out };
+  if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(
+    { at: Date.now(), ttl: statsErrors.length ? 600000 : 1800000, data: out })).catch(() => {});
   return out;
 }
 /* ---------- JAVES Robots command center ---------- */

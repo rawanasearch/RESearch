@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -339,6 +339,34 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
   assert.ok(crawlPriority("https://a.lk/x", 1, "feed") > crawlPriority("https://a.lk/x", 1, "link"));
 });
+await t("crawl4 freshness: feed pubDate + news sitemap first", async () => {
+  const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
+    <entry><link><![CDATA[https://a.lk/story-2]]></link><dc:date>2025-01-01T00:00:00Z</dc:date></entry></feed>`);
+  assert.equal(atom[0].url, "https://a.lk/story-1", "atom alternate link, not rel=self feed");
+  assert.ok(atom.some((x) => x.url === "https://a.lk/story-2" && x.at > 0), "CDATA link + dc:date parsed");
+  const guid = parseFeed(`<rss><channel><item><guid isPermaLink="true">https://a.lk/guid-story</guid><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`);
+  assert.equal(guid[0].url, "https://a.lk/guid-story", "permalink guid fallback");
+  // pubDate reaches the queue: today's feed story is crawled before a
+  // week-old one from the same host (was flat priority + FIFO).
+  const kv = fakeKV(), today = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
+  await enqueueUrls({ POSTS_KV: kv }, [
+    { url: "https://news.lk/week-old", lastmod: week },
+    { url: "https://news.lk/today-story", lastmod: today }], 1, "feed");
+  const q = JSON.parse(await kv.get("crawl:queue"));
+  assert.ok(q.find((x) => x.url.endsWith("today-story")).lastmodAt > 0, "feed date stored as lastmod");
+  assert.equal(selectBatch(q, 2)[0].url, "https://news.lk/today-story", "freshest feed story first");
+  const kids = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/page-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/news-sitemap.xml", lastmod: "2026-12-01" }], 2);
+  assert.equal(kids[0].url, "https://a.lk/news-sitemap.xml", "news child sitemap not crowded out");
+  assert.equal(kids.length, 2, "subrequest cap kept");
+  const cands = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml" }, { url: "https://a.lk/page-sitemap.xml" },
+    { url: "https://a.lk/news-sitemap.xml" }], 2).map((e) => e.url);
+  assert.ok(cands.includes("https://a.lk/news-sitemap.xml") && cands.includes("https://a.lk/post-sitemap.xml"),
+    "robots.txt news sitemap wins a candidate slot, main sitemap kept");
+});
 await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async () => {
   const env = { POSTS_KV: fakeKV() };
   globalThis.fetch = async (url, opts) => {
@@ -357,7 +385,7 @@ await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async (
   const r = await crawlOne(env, { url: "https://news.lk/", depth: 0, src: "seed" }, { deferIndex: true });
   assert.equal(r.doc.url, "https://news.lk/story-canonical", "indexed under canonical");
   assert.equal(r.doc.etag, '"abc"'); assert.equal(r.doc.lang, "en");
-  assert.ok(r.feedUrls.includes("https://news.lk/fresh-story"), "RSS fresh urls discovered");
+  assert.ok(r.feedUrls.some((x) => x.url === "https://news.lk/fresh-story"), "RSS fresh urls discovered");
   assert.ok(r.outlinks.some((u) => u.endsWith("/other")), "outlinks for authority");
   const r2 = await crawlOne(env, { url: "https://news.lk/story-canonical", depth: 1, src: "recrawl" },
     { deferIndex: true, validators: { etag: '"abc"' } });
@@ -761,5 +789,57 @@ await t("crawl13: stats fault isolation + redirect loop park", async () => {
   assert.ok(loop.loopUrls.includes("https://loop2.lk/x") && loop.loopUrls.includes("https://loop2.lk/y"));
   const sum = summarizeCrawlRun([{ url: loop.url }], [{ ...loop, fetchMs: 10 }], { loopParked: 2 });
   assert.equal(sum.loopParked, 2);
+});
+
+await t("crawl5: JSON-LD entity quality, og-only is not structured", () => {
+  const ogOnly = extractStructured(
+    `<html><head><meta property="og:site_name" content="Stub LK"><meta name="keywords" content="physics tuition"></head><body>coming soon</body></html>`,
+    "https://stub.lk/x");
+  assert.equal(ogOnly.structured, false, "og:site_name/keywords alone must not exempt thin pages");
+  assert.ok(ogOnly.text.includes("physics tuition"), "og/keywords still indexable text");
+  assert.equal(isThinPage({ url: "https://stub.lk/x", text: "coming soon", structured: ogOnly.structured }), true);
+  const html = `<html><head>
+    <script type="application/ld+json">{"@graph":[
+      {"@type":"WebSite","name":"Classes LK"},
+      {"@type":"Course","name":"A/L Physics 2027","provider":{"name":"RW Physics"},
+       "offers":{"@type":"Offer","price":"5000","priceCurrency":"LKR","availability":"https://schema.org/InStock"}},
+      {"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Class fees kohomada?",
+        "acceptedAnswer":{"@type":"Answer","text":"<p>Maseta Rs. 5,000</p>"}}]},
+      {"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home"},
+        {"@type":"ListItem","position":2,"item":{"name":"Physics Classes"}}]}]}</script>
+    <script type="application/ld+json">[{"@type":"Product","name":"Physics Book","brand":{"name":"Notes LK"},
+      "aggregateRating":{"@type":"AggregateRating","ratingValue":"4.8"}}]</script>
+    </head><body></body></html>`;
+  const st = extractStructured(html, "https://classes.lk/physics");
+  assert.equal(st.structured, true);
+  for (const s of ["A/L Physics 2027", "RW Physics", "5000 LKR", "InStock",
+      "Class fees kohomada?", "Maseta Rs. 5,000", "Physics Classes", "Physics Book", "rating 4.8"])
+    assert.ok(st.text.includes(s), "structured text includes " + s);
+  assert.ok(!st.text.includes("<p>"), "FAQ answer HTML stripped");
+});
+
+await t("crawl5: stats KV cache cuts D1 aggregate reads", async () => {
+  const db = fakeD1(), kv = fakeKV();
+  await indexPage({ DB: db, POSTS_KV: kv }, { url: "https://cache.lk/a", title: "Cache Page", description: "c", text: "cache alpha beta gamma ".repeat(4) });
+  const first = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(first.pages, 1); assert.equal(first.statsCachedAt, undefined);
+  const origPrepare = db.prepare.bind(db);
+  db.prepare = () => { throw new Error("d1-read-limit"); };
+  const second = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(second.pages, 1, "cached report served without D1 reads");
+  assert.ok(second.statsCachedAt, "cache hit is labelled");
+  assert.deepEqual(second.statsErrors, [], "no fresh D1 error burned on cache hit");
+  db.prepare = origPrepare;
+});
+
+await t("crawl5: D1 read-budget indexes + stats languages/topHosts", async () => {
+  const db = fakeD1(), kv = fakeKV(); const sqls = [];
+  const orig = db.prepare.bind(db);
+  db.prepare = (sql) => { sqls.push(sql); return orig(sql); };
+  const st = await crawlStats({ DB: db, POSTS_KV: kv });
+  for (const idx of ["queue_pri", "pages_hash", "pages_next_crawl"])
+    assert.ok(sqls.some((q) => q.includes(idx)), "index " + idx);
+  assert.ok(st.abilities.includes("json-ld-entity-quality"));
+  assert.ok(st.abilities.includes("feed-pubdate-news-sitemap-fresh"), "crawl4 restore labelled");
 });
 console.log(n + " passed");
