@@ -384,7 +384,6 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -610,8 +609,30 @@ export function lkOfficialResults(query) {
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
   return out.slice(0, 3);
 }
+/* Core topic of a how-to/recipe query (restored: fleet whole-file push
+   dropped these while their tests stayed on main). Google searches the
+   topic ("kiribath"), not the intent words ("how to make"). */
+export function coreTopic(query) {
+  const q = normalizeQuery(query);
+  return q.replace(/^how (to|do i|can i)\s+/, "")
+    .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+    .replace(/\b(recipe|recipes)\b/g, " ").replace(/\s+/g, " ").trim() || q;
+}
+const LK_FOOD_WORDS = /\b(kiribath|sambol|curry|hoppers|pittu|kottu|biryani|mallum|achcharu|watalappan|kavum|kokis|parippu|dhal)\b/;
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  if (!LK_FOOD_WORDS.test(topic)) return [];
+  const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
+  return [
+    { title: `${cap} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${encodeURIComponent(topic)}`,
+      snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method — Hungry Lankan.`, source: "curated-lk", date: "" },
+    { title: `${cap} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${encodeURIComponent(topic)}`,
+      snippet: `Authentic Sri Lankan ${topic} recipe, ingredients and cooking tips — Island Smile.`, source: "curated-lk", date: "" },
+  ];
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
+  if (page === 1) { const food = curatedFoodResults(q); if (food.length) return food; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -941,7 +962,7 @@ export function parseOperators(query) {
   const inurl = [...q.matchAll(/\binurl:([a-z0-9._~-]+)/gi)].map((m) => m[1].toLowerCase());
   const after = operatorDate((q.match(/\bafter:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
-  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?!:)/gi)].map((m) => m[1].toLowerCase());
+  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
   const rest = q.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
     .replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
@@ -1899,7 +1920,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v12/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v13/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1922,7 +1943,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v22:lk:${query}`;
+  return `web_search:v23:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2028,6 +2049,7 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/^\s*\d+\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -2037,16 +2059,30 @@ export function overviewSources(results, max = 6, query = "") {
   // Dota Roshan into the rwphysics.com overview. Require the domain, the
   // brand, or the person's full name in the snippet or host.
   const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
+  // LK gate: a Sri Lanka query with a usable .lk source grounds on LK
+  // sources, not a foreign carrier page that merely mentions "phone".
+  const lkQuery = /sri lanka|\blk\b/i.test(query || "");
+  const hasLk = lkQuery && (results || []).some((r) => {
+    try { return new URL(r.url).hostname.replace(/^www\./, "").endsWith(".lk"); } catch { return false; }
+  });
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    const key = r.url.replace(/\/$/, "");
+    // Language variants of one page (/es/...) are the same source.
+    const key = r.url.replace(/\/$/, "").replace(/\/(es|fr|de|pt|it|nl|ru|zh|ja|ko)(\/|$)/i, "/");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
+    // Foreign-language snippet for an English query is not grounding
+    // (restored gate: Spanish Mayo duplicate in dengue overview).
+    if (query && !/[^\x00-\x7F]/.test(query)) {
+      const foreign = (snippet.toLowerCase().match(/\b(es|una|el|la|los|las|enfermedad|que|con|por|para|und|die|das|est|une|les|des)\b/g) || []).length;
+      if (foreign >= 3) continue;
+    }
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
     // The snippet itself must talk about the query (drops course-promo /
     // navigation snippets that ranked on title alone).
+    if (hasLk && !host.endsWith(".lk")) continue;
     if (strong) {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
@@ -2085,7 +2121,10 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+    // Complete sentences only: a truncated snippet fragment ("into
+    // chemical") is not an overview bullet. Official-page labels
+    // ("NAME (domain) — Title") have no period and stay.
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/\([a-z0-9.\u0001-]+\)\s*—/.test(raw) ? [raw] : []))
       .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
@@ -2097,7 +2136,17 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
-    seen.add(key);
+    // No repeated claims: near-identical sentences from two sources
+    // (word overlap > 60%) state the same fact once, like Google.
+    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
+    let dup = false;
+    for (const prev of seen) {
+      const pw = new Set(prev.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
+      const inter = [...words].filter((w) => pw.has(w)).length;
+      if (words.size && inter / Math.min(words.size, pw.size || 1) > 0.6) { dup = true; break; }
+    }
+    if (dup) continue;
+    seen.add(text.toLowerCase());
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
     if (lines.length > maxBullets) break;
