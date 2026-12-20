@@ -2792,24 +2792,31 @@ export async function crawlOne(env, item, opts = {}) {
     return { url: doc.url, ...res, queued: 0, delay: robots.delay };
   }
   const visited = new Set([u.toString()]);
-  for (let hop = 0; hop <= 3; hop++) {
+  // Googlebot follows up to 10 redirect hops; LK sites commonly chain
+  // http->https + www + trailing-slash + language (4 hops), so the old
+  // 3-hop cap dropped real pages as redirectError (5/25 in one run).
+  // 5 hops balances that against the free subrequest budget.
+  let permanentRedirect = false;
+  for (let hop = 0; hop <= 5; hop++) {
     const cond = {};
     if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
     if (hop === 0 && opts.validators?.lastmod) cond["If-Modified-Since"] = opts.validators.lastmod;
     const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml", ...cond } }, 8000);
     if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if ([301, 302, 303, 307, 308].includes(r.status)) {
-      const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
+      const loc = r.headers.get("location");
+      if (!loc) return { url: item.url, skipped: "redirect", redirectHops: hops };
       const next = crawlableUrl(new URL(loc, u).toString());
-      if (!next) return { url: item.url, skipped: "redirect-blocked" };
-      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop" };
+      if (!next) return { url: item.url, skipped: "redirect-blocked", redirectHops: hops };
+      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop", redirectHops: hops };
+      if (r.status === 301 || r.status === 308) permanentRedirect = true;
       visited.add(next); hops++;
       u = new URL(next);
       // Google checks robots.txt for the redirect target too, not only
       // the original URL (a redirect must not smuggle us into /private/).
       const rNext = await getRobots(env, u.origin);
       if (rNext.error) return { url: item.url, skipped: "robots-unavailable", retry: true, status: rNext.status || 0, retryAfterMs: rNext.retryAfterMs || 0 };
-      if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect" };
+      if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect", redirectHops: hops };
       if (fileKind(u.toString())) return crawlOne(env, { ...item, url: u.toString() }, opts);
       continue;
     }
@@ -2902,16 +2909,19 @@ export async function crawlOne(env, item, opts = {}) {
       kind: "page", image: data.image || "", contentType: "text/html",
       lang: detectLang(text, st.htmlLang), published: st.published, structured: st.structured ? 1 : 0,
       etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "" };
-    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, delay: robots.delay, depth: item.depth || 0 };
+    if (opts.deferIndex) return { url: doc.url, doc, links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, delay: robots.delay, depth: item.depth || 0,
+      redirectHops: hops, permanentRedirect, redirectFrom: hops > 0 ? origUrl : "" };
     const res = await indexPage(env, doc);
     if (metaDocs.length) await indexPages(env, metaDocs).catch(() => {});
     let queued = await enqueueUrls(env, links, (item.depth || 0) + 1, "link");
     queued += await enqueueUrls(env, sitemapUrls, 1, "sitemap");
     queued += await enqueueUrls(env, feedUrls, 1, "feed");
     queued += await enqueueUrls(env, fileUrls, (item.depth || 0) + 1, "file");
-    return { url: doc.url, ...res, queued, delay: robots.delay };
+    return { url: doc.url, ...res, queued, delay: robots.delay, redirectHops: hops, permanentRedirect, redirectFrom: hops > 0 ? origUrl : "" };
   }
-  return { url: item.url, skipped: "too many redirects" };
+  return { url: item.url, skipped: "too many redirects", redirectHops: hops,
+    permanentRedirect, redirectFrom: origUrl,
+    links: u.toString() !== origUrl ? [{ url: u.toString(), anchor: "" }] : [], depth: item.depth || 0 };
 }
 
 /* Google Crawl Stats report, RESearchBot edition: per-run requests,
@@ -2926,6 +2936,9 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     serverError: 0, robotsBlocked: 0, robotsUnavailable: 0, fetchError: 0,
     redirectError: 0, hostPaused: 0 };
   const purpose = { discovery: 0, refresh: 0 };
+  const redirects = { followed: 0, chains: 0, permanent: 0, maxHops: 0,
+    reasons: { loop: 0, blocked: 0, tooMany: 0, noLocation: 0 } };
+  const redirectHosts = new Map();
   const slow = new Map();
   let fetched = 0, fetchMsTotal = 0, fetchMsMax = 0, lkFetched = 0, teacherFetched = 0;
   (results || []).forEach((r, i) => {
@@ -2942,6 +2955,16 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     if (isTeacherHost(host)) teacherFetched++;
     if (ms >= 4000 && host) slow.set(host, Math.max(slow.get(host) || 0, ms));
     const skipped = String(r.skipped || "");
+    const rh = Math.max(0, r.redirectHops || 0);
+    if (rh > 0) { redirects.followed += rh; if (rh >= 2) redirects.chains++;
+      redirects.maxHops = Math.max(redirects.maxHops, rh);
+      if (r.permanentRedirect) redirects.permanent++; }
+    if (skipped === "redirect-loop") redirects.reasons.loop++;
+    else if (skipped === "redirect-blocked") redirects.reasons.blocked++;
+    else if (skipped === "too many redirects") redirects.reasons.tooMany++;
+    else if (skipped === "redirect") redirects.reasons.noLocation++;
+    if (rh > 0 || skipped.startsWith("redirect") || skipped === "too many redirects") {
+      if (host) redirectHosts.set(host, (redirectHosts.get(host) || 0) + 1); }
     const http = /^http (\d+)$/.exec(skipped);
     if (r.notModified) byResponse.notModified++;
     else if (skipped === "robots" || skipped === "robots-redirect") byResponse.robotsBlocked++;
@@ -2960,6 +2983,9 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     byResponse, purpose, lkFetched, teacherFetched,
     slowHosts: [...slow.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([host, ms]) => ({ host, ms })),
+    redirects,
+    redirectHosts: [...redirectHosts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([host, count]) => ({ host, count })),
     indexed: extra.indexed || 0, newPages: extra.newPages || 0,
     metaIndexed: extra.metaIndexed || 0, removed: extra.removed || 0,
     retried: extra.retried || 0, queued: extra.queued || 0,
@@ -3047,7 +3073,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten"],
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
@@ -3210,6 +3236,11 @@ export async function runCrawl(env, opts = {}) {
   const removals = results.filter((r) => r.remove);
   for (const r of removals) { await removeFromIndex(env, r.url).catch(() => {});
     if (r.removeUrl && r.removeUrl !== r.url) await removeFromIndex(env, r.removeUrl).catch(() => {}); }
+  // Permanent (301/308) redirect = canonical signal (Google): the old URL
+  // leaves the index so only the final URL ranks, no duplicate pair.
+  for (const r of results)
+    if (r.doc && r.permanentRedirect && r.redirectFrom && r.redirectFrom !== r.doc.url)
+      await removeFromIndex(env, r.redirectFrom).catch(() => {});
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
