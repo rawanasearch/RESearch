@@ -315,7 +315,7 @@ function damerau(a, b, cap) {
 }
 export function correctSpelling(rawQuery) {
   const q = normalizeQuery(rawQuery);
-  if (!q || q.includes('"') || /(^|\s)site:/.test(q) || domainOfQuery(q)) return null;
+  if (!q || q.includes('"') || /(^|\s)-?(site|filetype|intitle|inurl|after|before):/.test(q) || domainOfQuery(q)) return null;
   if (/[^\x00-\x7F]/.test(q)) return null; // Sinhala/Tamil script: never guess
   const words = q.split(" ");
   const out = [], changed = [];
@@ -387,7 +387,6 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
-      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
@@ -410,6 +409,10 @@ export function relatedFor(query) {
 export function queryVariants(query, page = 1) {
   const op = parseOperators(query);
   if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
+  // -site:/inurl:/after:/before: tokens sent to Bing as topic words collapsed
+  // the pool (live: "cricket inurl:score" n=0, "cricket after:..." n=1).
+  // Fan out on the rest topic; applyOperators enforces the filters after.
+  if (op.has && op.rest && op.rest !== normalizeQuery(query)) return queryVariants(op.rest, page);
   const q = normalizeQuery(query);
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
@@ -869,30 +872,73 @@ export async function fetchWikipedia(query) {
 }
 /* Relevance gate: a result must match the query somewhere (title/url/snippet).
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
-/* Google search operators (restored: a parallel whole-file push dropped
-   these while their tests stayed): site:/filetype:/intitle:/-word/"phrase"
-   are filters, not topic terms. */
+/* Google search operators: site:/-site:/filetype:/intitle:/inurl:/-word/
+   "phrase"/after:/before: are filters, not topic terms (Google Search Help
+   "Refine Google searches": before:/after: take a year or YYYY-MM-DD and
+   combine into a range; no space after the colon). Live gap 2026-12-20:
+   "cricket inurl:score" n=0, "sri lanka cricket -site:wikipedia.org"
+   returned Wikipedia first (-site: was parsed as +site:), and
+   after:/before: collapsed to the one undated official result. */
+export function operatorDate(v) {
+  const m = String(v || "").match(/^(\d{4})(?:[-\/](\d{1,2})(?:[-\/](\d{1,2}))?)?$/);
+  if (!m) return null;
+  const t = Date.UTC(+m[1], (+m[2] || 1) - 1, +m[3] || 1);
+  return Number.isFinite(t) ? t : null;
+}
+/* A result's date as Google estimates it: explicit date field first
+   (ISO, "Dec 5, 2026", Bing relative "3 days ago"), then a date in the
+   URL path (/2024/05/01/ news URLs), else null = unknown. */
+export function resultDate(it, now = Date.now()) {
+  const raw = String(it?.date || it?.publishedAt || it?.published || "").trim();
+  if (raw) {
+    const rel = raw.match(/^(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago$/i);
+    if (rel) return now - (+rel[1]) * { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[rel[2].toLowerCase()];
+    const t = Date.parse(raw);
+    if (Number.isFinite(t)) return t;
+  }
+  const m = String(it?.url || "").match(/\/(20\d\d)[\/-](\d{1,2})[\/-](\d{1,2})(?:[\/-]|$)/);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  return null;
+}
 export function parseOperators(query) {
   const q = String(query || "");
-  const site = (q.match(/\bsite:([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || null;
+  const excludeSites = [...q.matchAll(/(?:^|\s)-site:([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase().replace(/^\./, ""));
+  const site = (q.match(/(?:^|\s)site:([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || null;
   const filetype = (q.match(/\bfiletype:([a-z0-9]+)/i) || [])[1]?.toLowerCase() || null;
   const intitle = (q.match(/\bintitle:(\S+)/i) || [])[1]?.toLowerCase() || null;
-  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)/gi)].map((m) => m[1].toLowerCase());
+  const inurl = [...q.matchAll(/\binurl:([a-z0-9._~-]+)/gi)].map((m) => m[1].toLowerCase());
+  const after = operatorDate((q.match(/\bafter:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
+  const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
+  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?!:)/gi)].map((m) => m[1].toLowerCase());
   const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
-  const rest = q.replace(/\b(site|filetype|intitle):\S+/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+  const rest = q.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
+    .replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, filetype, intitle, exclude, phrases, rest,
-    has: !!(site || filetype || intitle || exclude.length || phrases.length) };
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, rest,
+    has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
+      after !== null || before !== null || exclude.length || phrases.length) };
 }
 export function applyOperators(items, query) {
   const op = parseOperators(query);
   if (!op.has) return items;
+  const hostMatch = (host, dom) => host === dom || host.endsWith("." + dom);
   return (items || []).filter((it) => {
     let host = "", path = "";
-    try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); } catch {}
-    if (op.site && !(host === op.site || host.endsWith("." + op.site) || host.endsWith(op.site))) return false;
+    try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = (u.pathname + u.search).toLowerCase(); } catch {}
+    if (op.site && !(hostMatch(host, op.site) || host.endsWith(op.site))) return false;
+    if (op.excludeSites.some((dom) => hostMatch(host, dom))) return false;
     if (op.filetype && !path.endsWith("." + op.filetype)) return false;
     if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    if (op.inurl.some((w) => !path.includes(w))) return false;
+    if (op.after !== null || op.before !== null) {
+      // Date operators are a hard filter like Google's: a result with no
+      // known date cannot prove it is in range, so it drops out instead
+      // of the undated official homepage answering every date query.
+      const t = resultDate(it);
+      if (t === null) return false;
+      if (op.after !== null && t < op.after) return false;
+      if (op.before !== null && t >= op.before) return false;
+    }
     const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
     if (op.exclude.some((w) => hay.includes(w))) return false;
     if (op.phrases.some((ph) => !hay.includes(ph))) return false;
@@ -1776,7 +1822,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v10/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v11/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1799,7 +1845,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v20:lk:${query}`;
+  return `web_search:v21:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
