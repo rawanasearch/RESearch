@@ -134,9 +134,22 @@ export function entityOfQuery(query) {
     return { dom, person: reg?.person || [], subject: reg?.subject || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
+  /* Google's knowledge panel triggers on the entity's NAME, not only its
+     domain: "RW Physics" (spaced brand), "e chem", "rw physics classes",
+     or a distinctive surname alone must resolve to the same entity as
+     rwphysics.com / echem.lk. Generic subject words alone never do. */
+  const CONTEXT = new Set([...SUBJECT_WORDS,
+    ..."youtube facebook instagram tiktok login contact official site website channel videos video online notes papers past exam".split(" ")]);
+  const core = words.filter((w) => !CONTEXT.has(w));
   for (const e of TEACHER_ENTITIES) {
     const base = e.dom.split(".")[0];
-    if (words.includes(base) || e.person.every((t) => words.includes(t)))
+    const spaced = brandSpaced(e.dom);
+    const surname = e.person[e.person.length - 1];
+    if (words.includes(base) || e.person.every((t) => words.includes(t))
+      || core.join("") === base || words.join("") === base
+      || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
+      || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
+      || (surname && surname.length >= 7 && words.includes(surname)))
       return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
   }
   // "<brand> lk <person...>" e.g. "echem lk amila dasanayake" -> echem.lk
@@ -1069,6 +1082,10 @@ async function runUpstream(query, env, page = 1) {
     const seenS = new Set();
     entity = {
       dom, brand: site.brand || dom, person: (ent.person || []).join(" "),
+      // Knowledge-panel facts, sourced from the official site itself.
+      subject: ent.subject || "", officialUrl: site.home.url,
+      description: (site.home.snippet || "").slice(0, 300),
+      image: (site.images || [])[0]?.thumb || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
       images: (site.images || []).slice(0, 12),
@@ -1079,7 +1096,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v3/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v4/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1102,7 +1119,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v9:lk:${query}`;
+  return `web_search:v10:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
