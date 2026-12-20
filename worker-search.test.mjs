@@ -299,3 +299,23 @@ t("lk domain query drops same-brand foreign junk",()=>{
   assert.ok(isRelevant({title:"RW PHYSICS",url:"https://www.youtube.com/@rwphysics",snippet:""},"rwphysics.com"));
 });
 console.log("lk-official "+n+" passed");
+
+// autocomplete: LK-localised ranking + trending (Google-style)
+const { rankSuggestions, parseTrendingRss } = await import("./worker.js");
+t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
+  const r=rankSuggestions("best phone",[
+    ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
+    ["best phone plans","best phones 2026","best phone cases"],
+    []]);
+  assert.equal(r[0],"best phones 2026"); // both sources agree
+  assert.ok(r.indexOf("best phone in sri lanka")<r.indexOf("best phone cases"));
+  assert.ok(!r.includes("best phone"));
+});
+t("suggest ranking drops urls and exact query",()=>{
+  assert.deepEqual(rankSuggestions("cricket",[["cricket","https://x.lk","cricket live"]]),["cricket live"]);
+});
+t("trending rss parse",()=>{
+  const r=parseTrendingRss("<rss><channel><title>Daily Search Trends</title><item><title>Sri Lanka Cricket</title></item><item><title><![CDATA[gold price &amp; lk]]></title></item></channel></rss>");
+  assert.deepEqual(r,["sri lanka cricket","gold price & lk"]);
+});
+console.log("autocomplete "+n+" passed");

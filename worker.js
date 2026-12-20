@@ -1392,21 +1392,67 @@ async function readPage(rawUrl, env) {
   }
   return { ...(last || { error: "Site eka load karanna bari una.", status: 502 }), url: start.toString(), site: start.hostname.replace(/^www\./, ""), embed: start.toString() };
 }
-async function suggestFor(q) {
+/* Autocomplete, Google-style: predictions reflect real searches, weighed by
+   language, location (Sri Lanka), trending interest and past searches (the
+   client puts history first). Sources are asked for LK-localised lists and
+   merged by a deterministic score -- source agreement + position + prefix
+   match + a small LK bonus -- instead of whichever fetch finished first. */
+export function rankSuggestions(q, lists) {
+  const query = String(q || "").trim().toLowerCase();
+  const scores = new Map();
+  (lists || []).forEach((list, li) => {
+    const weight = [3, 3, 2][li] ?? 1; // DDG-LK, Bing, Google
+    (list || []).forEach((x, i) => {
+      const t = String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+      if (!t || t === query || t.length > 80 || /^https?:\/\//.test(t)) return;
+      let s = weight / (i + 1);
+      if (query && t.startsWith(query)) s += 1.5;               // true completion of what was typed
+      else if (query && t.split(" ").some((w) => w.startsWith(query.split(" ").pop()))) s += 0.4;
+      if (/sri lanka|colombo|\.lk\b/.test(t)) s += 0.6;        // location signal
+      const prev = scores.get(t);
+      scores.set(t, prev ? prev + s + 1.2 : s);                 // agreement across sources
+    });
+  });
+  return [...scores.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).map(([t]) => t);
+}
+export function parseTrendingRss(xml) {
   const out = [], seen = new Set();
-  const push = (x) => { const t = String(x || "").trim().toLowerCase(); if (t && t !== q.toLowerCase() && !seen.has(t)) { seen.add(t); out.push(t); } };
-  // Bing + DuckDuckGo autosuggest work keyless from the Worker; Google
-  // suggest is blocked from datacenter IPs (was returning [] for most queries).
-  const jobs = [
-    fetchT(`https://api.bing.com/osjson.aspx?query=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA } }, 2500)
-      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
-    fetchT(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list`, { headers: { "User-Agent": UA } }, 2500)
-      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
-    fetchT(`https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA } }, 2500)
-      .then(async (r) => { if (r.ok) { const d = await r.json(); (d?.[1] || []).forEach(push); } }).catch(() => {}),
-  ];
-  await Promise.allSettled(jobs);
-  if (out.length < 4) relatedFor(q).forEach(push); // honest generated related searches as fallback
+  for (const m of String(xml || "").matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([^<\]]+)/g)) {
+    const t = m[1].replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').trim().toLowerCase();
+    if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+  }
+  return out;
+}
+let trendingCache = { at: 0, list: [] };
+async function trendingFor() {
+  // Zero-query state, like Google: tapping the empty box shows what Sri Lanka
+  // is searching now (Google Trends LK RSS), cached 30 min per isolate.
+  if (Date.now() - trendingCache.at < 1800000 && trendingCache.list.length) return trendingCache.list;
+  try {
+    const r = await fetchT("https://trends.google.com/trending/rss?geo=LK", { headers: { "User-Agent": UA } }, 3000);
+    if (r.ok) {
+      const list = parseTrendingRss(await r.text()).slice(0, 8);
+      if (list.length) { trendingCache = { at: Date.now(), list }; return list; }
+    }
+  } catch {}
+  return trendingCache.list.length ? trendingCache.list
+    : ["sri lanka cricket", "sri lanka news today", "weather colombo", "gold price sri lanka", "usd to lkr", "al results sri lanka"];
+}
+async function suggestFor(q) {
+  q = String(q || "").trim();
+  if (!q) return trendingFor();
+  const grab = (url) => fetchT(url, { headers: { "User-Agent": UA } }, 2500)
+    .then(async (r) => { if (!r.ok) return []; const d = await r.json(); return d?.[1] || []; }).catch(() => []);
+  // DuckDuckGo kl=lk-en and Google gl=lk return Sri-Lanka-localised
+  // predictions keyless (verified: "best phone" -> "best phone in sri lanka",
+  // "best phone mart negombo"); Bing has no working LK market param here.
+  const lists = await Promise.all([
+    grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=lk-en`),
+    grab(`https://api.bing.com/osjson.aspx?query=${encodeURIComponent(q)}`),
+    grab(`https://suggestqueries.google.com/complete/search?client=firefox&hl=en&gl=lk&q=${encodeURIComponent(q)}`),
+  ]);
+  const out = rankSuggestions(q, lists);
+  if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
 }
 
@@ -2427,8 +2473,9 @@ export default {
       return new Response(JSON.stringify(data), { status: data.error ? (data.status || 502) : 200, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=600" } });
     }
     if (reqUrl.searchParams.get("type") === "suggest") {
-      const suggestions = await suggestFor((reqUrl.searchParams.get("q") || "").slice(0, 100));
-      return new Response(JSON.stringify({ suggestions }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
+      const sq = (reqUrl.searchParams.get("q") || "").slice(0, 100);
+      const suggestions = await suggestFor(sq);
+      return new Response(JSON.stringify({ suggestions, trending: !sq.trim() }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
     }
 
     /* Username + password accounts (no Google needed). Tokens are sent in x-id-token. */
