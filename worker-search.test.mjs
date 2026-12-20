@@ -650,3 +650,32 @@ t("news rss: itunes/image thumbs + publisher source tag",()=>{
   assert.equal(r[1].thumb,"https://img.example/b.jpg");
 });
 console.log("media6 "+n+" passed");
+
+// Entity robot run 5: teacher panel name/type, sibling deferral, image junk
+const { peopleAlsoSearchFor, deferSiblingResults, isSiblingResult } = await import("./searchEntireWeb.js");
+t("entity5 teacher panel name/type",()=>{
+  assert.equal(entityOfQuery("amila dasanayake").name,"Amila Dasanayake");
+  assert.match(entityOfQuery("amila dasanayake").type,/Chemistry teacher/);
+  assert.equal(entityOfQuery("rwphysics.com").name,"Roshan Wickramaarachchi");
+  assert.equal(entityOfQuery("RW Physics").name,"Roshan Wickramaarachchi");
+  assert.equal(entityOfQuery("hirosh mendis").name,"Hirosh Mendis");
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("amila dasanayake")).some(x=>/Roshan/.test(x)));
+  assert.ok(peopleAlsoSearchFor(entityOfQuery("university of colombo")).some(x=>/Peradeniya/.test(x)));
+});
+t("entity5 sibling deferral deep pool only",()=>{
+  const mk=(h,i)=>({title:"Daraz item "+i,url:"https://"+h+"/p"+i,snippet:"daraz",source:"web"});
+  const ranked=[mk("daraz.lk",0),mk("daraz.pk",1),mk("daraz.com.np",2),
+    ...Array.from({length:10},(_,i)=>mk("shop"+i+".lk",i+3))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/daraz\.(pk|com)/.test(x.url)), out.slice(0,10).map(x=>x.url).join(","));
+  assert.equal(out.length,ranked.length);
+  const thin=ranked.slice(0,6);
+  assert.deepEqual(deferSiblingResults(thin,"daraz"),thin);
+  assert.ok(isSiblingResult(entityOfQuery("university of peradeniya"),"https://jfn.ac.lk/"));
+  assert.ok(!isSiblingResult(entityOfQuery("daraz"),"https://daraz.lk/shop/x"));
+});
+t("entity5 panel image junk dropped",()=>{
+  const imgs=extractSiteImages(`<meta property="og:image" content="https://www.bw2023.lk/vote4us.png"><img src="/og-default.jpg" width="800"><img src="/team-photo.jpg" width="800" alt="Team">`,"srilankacricket.lk","Sri Lanka Cricket");
+  assert.deepEqual(imgs.map(i=>i.thumb),["https://srilankacricket.lk/team-photo.jpg"]);
+});
+console.log("entity5 "+n+" passed");
