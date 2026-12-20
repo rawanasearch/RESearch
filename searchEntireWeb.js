@@ -756,24 +756,6 @@ export function termHit(hay, term) {
     return new RegExp(`\\b${term}s?\\b`).test(hay);
   return hay.includes(term);
 }
-/* Result language follows the script typed (Google localisation):
-   Sinhala/Tamil queries need si/ta sources, and inflected headlines
-   match on the stem, not the exact form. Restored: tests shipped for
-   this but a parallel whole-file push dropped the functions. */
-export function queryLang(query) {
-  const q = String(query || "");
-  if (/[\u0D80-\u0DFF]/.test(q)) return "si";
-  if (/[\u0B80-\u0BFF]/.test(q)) return "ta";
-  return "en";
-}
-export function termMatches(hay, term) {
-  const h = String(hay || "").toLowerCase(), t = String(term || "").toLowerCase();
-  if (!t) return false;
-  if (h.includes(t)) return true;
-  if (/^[a-z0-9]+$/.test(t)) return termHit(h, t);
-  const stem = t.slice(0, Math.max(3, t.length - 2));
-  return stem.length >= 3 && h.includes(stem);
-}
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "") || item.source === "curated-lk") return true;
