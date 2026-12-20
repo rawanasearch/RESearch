@@ -670,7 +670,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "cut off marks sri lanka", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -685,7 +685,7 @@ export const LK_OFFICIAL = [
     aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
+    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -777,50 +777,9 @@ export function curatedFoodResults(query) {
       snippet: `Authentic Sri Lankan ${topic} recipe, ingredients and cooking tips — Island Smile.`, source: "curated-lk", date: "" },
   ];
 }
-/* Google LK teacher directory: "<subject> teacher/classes sri lanka" means a
-   known Sri Lankan teacher's own site first, not a random YouTube video
-   (live: physics/maths teacher queries returned n=2, YouTube junk 1st,
-   rwphysics.com absent). Only verified teacher sites already in the index
-   seeds/entities; subjects without one fall through to normal search. */
-export function lkTeacherResults(query) {
-  const q = normalizeQuery(query);
-  if (!q || domainOfQuery(q)) return [];
-  if (/past papers?|marking scheme|\bresults?\b|ප්‍රතිඵල/.test(q)) return []; // exam intent keeps its set
-  if (/\b(india|indian|pakistan|usa|america|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
-      && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
-  const wantsTeacher = /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති|ஆசிரியர்|வகுப்பு/.test(q);
-  if (!wantsTeacher) return [];
-  const subject = /physics|භෞතික|பௌதிக/.test(q) ? "physics"
-    : /chemistry|රසායන|இரசாயன/.test(q) ? "chemistry"
-    : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
-    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
-  if (!subject) return [];
-  const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
-    || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
-  if (!lkSignal) return [];
-  const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
-    snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
-  const bySubject = {
-    physics: [
-      { title: "RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes", url: "https://rwphysics.com/",
-        snippet: "A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).", source: "curated-lk", date: "" },
-      vertex],
-    chemistry: [
-      { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
-        snippet: "A/L Chemistry classes by Amila Dasanayake (අමිල දසනායක), Sri Lanka — Echem.lk.", source: "curated-lk", date: "" },
-      vertex],
-    maths: [vertex],
-    science: [
-      { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
-        snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
-      vertex],
-  };
-  return bySubject[subject] || [];
-}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
-  if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -1457,15 +1416,18 @@ export function parseNewsRss(xml, fallbackSource = "") {
     // <img> inside description/content:encoded (WordPress LK feeds).
     const thumb = ((b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]
       || (b.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<itunes:image[^>]+href=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<image>\s*<url>([\s\S]*?)<\/url>/i) || [])[1]
+      || (b.match(/<thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1]
       || (b.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i) || [])[1]
       || (b.match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || "")
-      .replace(/&amp;/g, "&").trim();
+      .replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
     if (/href=|news\.google\.com\/rss/i.test(snippet)) snippet = ""; // markup junk, never a summary
     const pub = pick(b, "pubDate");
     out.push({ title, url, snippet,
-      source: pick(b, "News:Source") || fallbackSource,
+      source: pick(b, "News:Source") || pick(b, "source") || fallbackSource,
       age: relativeTimeLabel(pub) || pub, date: pub,
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
@@ -1692,6 +1654,43 @@ export function rankVideos(items, query = "", trusted = new Set()) {
     return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
   }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
 }
+/* Google Images grid mixes source sites: one host must not fill the first
+   screen (live: "sri lanka cricket" top 12 = srilankacricket.lk x8 +
+   cricbuzz x4; "colombo" top 12 = an Italian fabric shop x5). Max 2 per
+   host in the first 12, the rest deferred not dropped. Teacher/domain
+   entity queries keep their official site's images together, like Google
+   sitelinks; panel entities (Sri Lanka Cricket) still diversify. */
+export function diversifyImages(items, query = "") {
+  const ent = entityOfQuery(query);
+  if ((ent && !ent.panel) || items.length <= 4) return items;
+  const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "").toLowerCase();
+    return /(wikipedia|wikimedia)\.org$/.test(h) ? "wikimedia.org" : h; } catch { return ""; } };
+  const counts = new Map(), head = [], deferred = [], rest = [];
+  for (const x of items) {
+    if (head.length >= 12) { rest.push(x); continue; }
+    const h = hostOf(x), n = counts.get(h) || 0;
+    if (h && n >= 2) { deferred.push(x); continue; }
+    counts.set(h, n + 1); head.push(x);
+  }
+  return [...head, ...deferred, ...rest];
+}
+/* Google Videos shows the channel name, never just "YouTube". Bing web rows
+   for watch pages carry it in the snippet ("Sri Lanka Cricket · YouTube ·
+   Streamed 4h ago"); recover it instead of labelling every row YouTube. */
+export function channelFromSnippet(snippet = "", title = "") {
+  const sn = String(snippet || "").replace(/\s+/g, " ").trim();
+  const clean = (c) => String(c || "").replace(/^[\s·•|-]+|[\s·•|-]+$/g, "").trim();
+  const ok = (c) => c.length >= 2 && c.length <= 60 && !/^(youtube|watch|video|videos)$/i.test(c)
+    && !/https?:|www\.|\d+\s*(min|hour|day|week|month|year)s?\s+ago/i.test(c)
+    && c.toLowerCase() !== String(title || "").toLowerCase();
+  let m = sn.match(/^(.{2,60}?)\s*[·•|]\s*YouTube\b/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bYouTube\s*[·•|]\s*(.{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bby\s+([^·•|]{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  return "";
+}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons, wiki] = await Promise.allSettled([
@@ -1746,7 +1745,7 @@ export async function fetchImages(query) {
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
-  return out.filter((x) => {
+  return diversifyImages(out.filter((x) => {
     if (isJunkImageUrl(x.thumb) || isTinyOrIconImage(x, query)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
@@ -1758,7 +1757,7 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }).slice(0, 36).map((x) => {
+  }), query).slice(0, 36).map((x) => {
     // Source caption = the site the image lives on (Google Images style),
     // not our internal pipeline label ("page-image"/"commons").
     let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch {}
@@ -1793,13 +1792,16 @@ export async function fetchYouTubeVideos(query) {
   for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
     const id = youtubeIdOf(r.url); if (!id) continue;
     found.push({ title: String(r.title || "").replace(/\s*-\s*YouTube\s*$/i, ""), url: `https://www.youtube.com/watch?v=${id}`,
-      snippet: r.snippet || "YouTube", channel: "YouTube", source: "youtube", date: r.date || "",
+      snippet: r.snippet || "YouTube", channel: channelFromSnippet(r.snippet, r.title) || "YouTube", source: "youtube", date: r.date || "",
       thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
   }
   relevantOnly(found, query).forEach(push);
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
   if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
     .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
+  for (const v of out) if (!v.channel || v.channel === "YouTube") {
+    const ch = channelFromSnippet(v.snippet, v.title); if (ch) v.channel = ch;
+  }
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
