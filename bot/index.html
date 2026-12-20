@@ -745,6 +745,59 @@
     .bubble table{font-size:.86rem}
     .bubble th,.bubble td{padding:6px 7px}
   }
+
+  /* ===== Clean screen: command eken wada, chips menu eke ===== */
+  .clock{display:none}
+  .meta,.agent-status{display:none!important}
+  .chat-list{flex:0 1 auto;max-height:32%}
+  .side-scroll{flex:1;max-height:none}
+  .side-menu{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .side-menu button{min-height:48px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+    border-radius:14px;padding:8px 10px;font-weight:700;font-size:.9rem;text-align:left}
+  .side-menu button:hover{border-color:var(--cyan);color:var(--cyan)}
+  .side .voice-row{padding:4px 0 0}
+  .side .greet{width:100%;margin:10px 0 0}
+  .side .search-bar,body.is-home .side .search-bar,body:not(.is-home) .side .search-bar{
+    display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+  .side .search-bar>*{grid-column:auto!important}
+  .side .model-row,body.is-home .side .model-row,body:not(.is-home) .side .model-row{
+    display:flex;flex-wrap:wrap;gap:6px;width:100%;flex:1 1 100%}
+  .side .model-btn{min-height:42px;padding:7px 13px;font-size:.88rem}
+  .side #ghChip,.side #accChip{display:inline-flex}
+  .side .search-toggle{flex:1 1 100%;justify-content:space-between}
+  .side .mode-toggle{width:100%;margin:12px 0 0}
+  .side .personas.open,body.is-home .side .personas.open{
+    display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:10px}
+  .side #imageBtn{width:auto;height:48px;padding:0 16px;border:1px solid var(--line);
+    border-radius:999px;gap:8px;font-weight:700;color:var(--ink);background:var(--bg)}
+  .side #imageBtn.active{background:var(--cyan);color:var(--accent-ink);border-color:transparent}
+  /* Home: gradient greeting witharai, composer eka yata */
+  body.is-home .messages{justify-content:center;padding-top:10px}
+  .home-hero{padding:10px 8px}
+  .home-hero h1{font-size:2.05rem}
+  .home-hero p{font-size:1.05rem;max-width:520px;margin-inline:auto}
+  @media (max-width:860px){
+    .home-hero h1{font-size:1.65rem}
+    body.is-home .home-orb{width:56px;height:56px;margin-bottom:14px}
+    body.is-home .home-hero h1{font-size:1.65rem;margin-bottom:6px}
+    body.is-home .home-hero p{font-size:1rem}
+    .chat-list{max-height:28%}
+  }
+  /* Sharing context chip: context ekak attach unoth witharai */
+  .context-chip{display:none;align-items:center;gap:8px;padding-top:10px}
+  .context-chip.show{display:flex}
+  .context-chip .cc-label{flex:1;min-width:0;border:1px solid var(--cyan);background:var(--user-bg);
+    border-radius:999px;padding:8px 15px;font-size:.86rem;font-weight:700;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .context-chip .cc-x{flex:none;width:42px;height:42px;border:1px solid var(--line);
+    background:var(--panel);border-radius:50%;font-weight:800;color:var(--muted)}
+  .context-chip .cc-x:hover{color:#c0392b;border-color:#c0392b}
+  /* + attach menu: obuwoth witharai penne */
+  .attach-menu{display:none;flex-wrap:wrap;gap:8px;padding-top:10px}
+  .attach-menu.show{display:flex}
+  .attach-menu button{min-height:46px;border:1px solid var(--line);background:var(--panel);
+    border-radius:999px;padding:8px 16px;font-weight:700;font-size:.9rem;box-shadow:var(--shadow)}
+  .attach-menu button:hover{border-color:var(--cyan);color:var(--cyan)}
 </style>
 </head>
 <body>
@@ -769,6 +822,67 @@
     <div class="chat-list" id="chatList" aria-label="Obage chats"></div>
 
     <div class="side-scroll">
+      <section class="gh-panel" id="menuPanel" aria-label="Menu">
+        <h2>☰ Menu</h2>
+        <p class="hint">Serama methanin. Nathnam chat eke command ekak denna — mama thaniwa karannam.</p>
+        <div class="side-menu">
+          <button type="button" data-menu="accPanel">🔐 Accounts</button>
+          <button type="button" data-menu="toolsPanel">🧰 Mage Tools</button>
+          <button type="button" data-menu="goalsPanel">🎯 Goals</button>
+          <button type="button" data-menu="kbPanel">📚 Knowledge</button>
+          <button type="button" data-menu="ghPanel">🐙 GitHub</button>
+          <button type="button" data-menu="memPanel">🔎 Mathaka</button>
+          <button type="button" data-menu="settingsPanel">⚙️ Settings</button>
+          <button type="button" data-menu="aboutPanel">🤖 JAVES gana</button>
+        </div>
+      </section>
+
+      <section class="gh-panel" id="settingsPanel" aria-label="Settings">
+        <h2>⚙️ Settings</h2>
+        <p class="hint">🤖 Agent mode saha 🌐 Internet search default ON — command dunna gaman mama wada karanawa. Ona nam methanin wenas karanna.</p>
+        <div class="voice-row">
+      <button class="voice-btn" id="voiceModeBtn" type="button" aria-pressed="false">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <span id="voiceModeLabel">✨ JAVES Live — katha karanna</span>
+      </button>
+    </div>
+        <div class="greet" id="greetBar">
+      <span style="flex:1;min-width:180px">Ayubowan Madusara. Mama JAVES &mdash; Tony ekka ekathu una oyage ekama assistant. Oyata mokakda ona?</span>
+      <button type="button" id="greetBtn">Ahanna</button>
+    </div>
+        <span class="gh-label">AI model eka</span>
+        <div class="search-bar">
+      <div class="model-row" id="modelRow" role="group" aria-label="AI mode thoranna"></div>
+      <button class="search-toggle on" id="searchToggle" type="button" aria-pressed="true"
+              aria-label="Internet search on ho off karanna">
+        <span class="st-text">
+          <span class="st-title">🌐 Internet search</span>
+          <span class="st-sub" id="searchSub">Prashnayak ahuwaama internet eken hoyala, sources ekka uththara denawa</span>
+        </span>
+        <span class="st-pill" id="searchState">ON</span>
+      </button>
+      <button class="gh-chip" id="ghChip" type="button" aria-label="GitHub panel eka open karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="ghChipLabel">🐙 GitHub</span>
+      </button>
+      <button class="gh-chip" id="accChip" type="button" aria-label="Mage Accounts panel eka open karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="accChipLabel">🔐 Accounts</span>
+      </button>
+      <button class="gh-chip connected" id="agentToggle" type="button" aria-pressed="true" aria-label="Agent mode on ho off karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="agentToggleLabel">🤖 Agent mode ON</span>
+      </button>
+      <button class="gh-chip" id="deepChip" type="button" aria-pressed="false" aria-label="Deep Research mode on ho off karanna">🔬 Deep Research</button>
+      <button class="gh-chip" id="canvasChip" type="button" aria-label="Canvas document eka open karanna">📝 Canvas</button>
+      <button class="gh-chip" id="geminiChip" type="button" aria-pressed="false" aria-label="Gemini mode thoranna (optional key)">✨ Gemini</button>
+      <button class="gh-chip" id="pageChip" type="button" aria-label="Page ekak ho link ekak kiyawanna">🔗 Page ekak kiyawanna</button>
+    </div>
+        <div class="gh-actions">
+          <button class="tool-btn" id="imageBtn" type="button" aria-label="Image ekak hadanna" title="Image ekak hadanna" aria-pressed="false">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.4L12 15l-1.9-4.6L5.5 9l4.6-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span>🎨 Image mode</span></button>
+        </div>
+        <button class="mode-toggle" id="modeToggle" type="button" aria-expanded="false">💎 Gems (Agents): Super AI (JAVES) — wenas karanna</button>
+        <div class="personas" id="personas" aria-label="Gems (Agents) thoranna"></div>
+      </section>
+
       <section class="gh-panel" id="aboutPanel" aria-label="JAVES ha Tony gana">
         <h2>🤖 JAVES + Tony — ekama assistant</h2>
         <p class="hint">Madusara, obage GitHub eke thibba AI dekama dan <strong>ekama assistant</strong> kenek wela inne. Mama prashna walata uththara denawa witharak nemei — command dunnaama ethanata gihin <strong>wada karala denawa</strong>.</p>
@@ -1098,54 +1212,10 @@
       </button>
     </div>
 
-    <div class="voice-row col">
-      <button class="voice-btn" id="voiceModeBtn" type="button" aria-pressed="false">
-        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
-        <span id="voiceModeLabel">✨ JAVES Live — katha karanna</span>
-      </button>
-    </div>
-
-    <div class="greet col" id="greetBar">
-      <span style="flex:1;min-width:180px">Ayubowan Madusara. Mama JAVES &mdash; Tony ekka ekathu una oyage ekama assistant. Oyata mokakda ona?</span>
-      <button type="button" id="greetBtn">Ahanna</button>
-    </div>
-
-    <div class="quick col" aria-label="Quick actions">
-      <button type="button" data-quick="briefing">Ada dawasa</button>
-      <button type="button" data-quick="weather">Weather eka</button>
-      <button type="button" data-quick="research" id="researchBtn" aria-pressed="true">🔍 Internet eken hoyanna</button>
-      <button type="button" data-quick="file">File ekak kiyawanna</button>
-      <button type="button" data-quick="image">Photo ekak hadanna</button>
-      <button type="button" data-quick="code">Code ekak liyanna</button>
-      <button type="button" data-quick="github">🐙 GitHub</button>
-      <button type="button" data-quick="accounts">🔐 Accounts</button>
-      <button type="button" data-quick="knowledge">📚 Knowledge</button>
-      <button type="button" data-quick="tools">🧰 Mage Tools</button>
-      <button type="button" data-quick="goals">🎯 Goals</button>
-    </div>
-    <div class="tools-row col" aria-label="Thawa tools">
-      <button type="button" data-quick="camera">Camera eken photo ekak</button>
-      <button type="button" data-quick="vision">Photo ekak balanna</button>
-      <button type="button" data-quick="todo">Wada list eka</button>
-      <button type="button" data-quick="myweather">Mage thana weather</button>
-      <button type="button" data-quick="business">Business idea ekak</button>
-      <button type="button" data-quick="sinhala">Sinhala walin kiyanna</button>
-      <button type="button" data-quick="memory">Mage gana mokakda danne?</button>
-      <button type="button" data-quick="memsearch">🔎 Mathaka hoyanna</button>
-      <button type="button" data-quick="deep">🔬 Deep Research</button>
-      <button type="button" data-quick="canvas">📝 Canvas</button>
-      <button type="button" data-quick="gemini">✨ Gemini (optional)</button>
-      <button type="button" data-quick="page">🔗 Page ekak kiyawanna</button>
-      <button type="button" data-quick="filemake">📄 File ekak hadanna</button>
-      <button type="button" data-quick="website">🌐 Website ekak hadanna</button>
-      <button type="button" data-quick="plan">📋 Wada plan ekak</button>
-      <button type="button" data-quick="about">JAVES + Tony gana</button>
-      <button type="button" class="export-chat">Chat eka download</button>
-    </div>
-
-    <button class="mode-toggle col" id="modeToggle" type="button" aria-expanded="false">💎 Gems (Agents): Super AI (JAVES) — wenas karanna</button>
-    <div class="personas col" id="personas" aria-label="Gems (Agents) thoranna"></div>
-
+    
+    
+        
+    
     <div class="messages" id="messages" aria-live="polite"></div>
 
     <div class="chips" id="chips" aria-label="Try karanna idea"></div>
@@ -1162,43 +1232,24 @@
       <button class="mini" id="attachRemove" type="button">Ain karanna</button>
     </div>
 
-    <div class="search-bar col">
-      <div class="model-row" id="modelRow" role="group" aria-label="AI mode thoranna"></div>
-      <button class="search-toggle on" id="searchToggle" type="button" aria-pressed="true"
-              aria-label="Internet search on ho off karanna">
-        <span class="st-text">
-          <span class="st-title">🌐 Internet search</span>
-          <span class="st-sub" id="searchSub">Prashnayak ahuwaama internet eken hoyala, sources ekka uththara denawa</span>
-        </span>
-        <span class="st-pill" id="searchState">ON</span>
-      </button>
-      <button class="gh-chip" id="ghChip" type="button" aria-label="GitHub panel eka open karanna">
-        <span class="gh-dot" aria-hidden="true"></span><span id="ghChipLabel">🐙 GitHub</span>
-      </button>
-      <button class="gh-chip" id="accChip" type="button" aria-label="Mage Accounts panel eka open karanna">
-        <span class="gh-dot" aria-hidden="true"></span><span id="accChipLabel">🔐 Accounts</span>
-      </button>
-      <button class="gh-chip connected" id="agentToggle" type="button" aria-pressed="true" aria-label="Agent mode on ho off karanna">
-        <span class="gh-dot" aria-hidden="true"></span><span id="agentToggleLabel">🤖 Agent mode ON</span>
-      </button>
-      <button class="gh-chip" id="deepChip" type="button" aria-pressed="false" aria-label="Deep Research mode on ho off karanna">🔬 Deep Research</button>
-      <button class="gh-chip" id="canvasChip" type="button" aria-label="Canvas document eka open karanna">📝 Canvas</button>
-      <button class="gh-chip" id="geminiChip" type="button" aria-pressed="false" aria-label="Gemini mode thoranna (optional key)">✨ Gemini</button>
-      <button class="gh-chip" id="pageChip" type="button" aria-label="Page ekak ho link ekak kiyawanna">🔗 Page ekak kiyawanna</button>
-      <button class="gh-chip" id="shareChip" type="button" aria-pressed="false" aria-label="Sharing RESearch context">✨ Sharing: RESearch</button>
-      <button class="gh-chip" id="robotsChip" type="button" aria-label="Robots command center open karanna">🤖 Robots</button>
-      <button class="gh-chip" id="modelAutoBtn" type="button" aria-label="Auto model">Auto ▾</button>
-      <button class="gh-chip" id="atSourcesBtn" type="button" aria-label="@ sources">@</button>
+    
+    <div class="context-chip col" id="contextChip" hidden>
+      <span class="cc-label" id="contextChipLabel"></span>
+      <button class="cc-x" id="contextChipRemove" type="button" aria-label="Sharing context eka ain karanna">✕</button>
+    </div>
+
+    <div class="attach-menu col" id="attachMenu" hidden aria-label="Attach karanna">
+      <button type="button" data-attach="photo">🖼️ Photo ekak</button>
+      <button type="button" data-attach="camera">📷 Camera eken</button>
+      <button type="button" data-attach="file">📄 File ekak (.txt/.md/.csv)</button>
     </div>
 
     <form class="composer col" id="composer">
       <div class="composer-row">
-        <button class="tool-btn" id="attachBtn" type="button" aria-label="Photo ekak danna" title="Photo ekak danna">
+        <button class="tool-btn" id="attachBtn" type="button" aria-label="Photo ho file ekak danna" title="Photo ho file ekak danna" aria-expanded="false">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         </button>
-        <button class="tool-btn" id="imageBtn" type="button" aria-label="Image ekak hadanna" title="Image ekak hadanna" aria-pressed="false">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.4L12 15l-1.9-4.6L5.5 9l4.6-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>
-        </button>
+        
         <input type="file" id="fileInput" accept="image/*" hidden>
         <input type="file" id="docInput" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" hidden>
         <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
@@ -1363,7 +1414,7 @@
   var imageMode = false;
   var SEARCH_KEY = "javes-internet-search-v1";
   /* Internet search default ON — user OFF kaloth witharak off wenne */
-  var searchOn = read(SEARCH_KEY) !== "0";
+  var searchOn = true; /* Internet search default ON — chip ekak na, menu eken off karanna puluwan */
   var AI_MODE_KEY = "javes-ai-mode-v1";
   var AI_MODES = [
     { id:"fast",   label:"⚡ Fast",   sub:"API key ona na — ikman uththara" },
@@ -1810,10 +1861,6 @@
         actions.appendChild(regenBtn);
       }
       if (actions.children.length) wrap.appendChild(actions);
-      if (msg.content && msg.content.length > 40 && isLast && !msg.file && !msg.plan &&
-          !/panel eka open kala|Canvas eka open kala/.test(msg.content)) {
-        wrap.appendChild(followupChips(msg, prevUser));
-      }
     }
     messagesEl.appendChild(wrap);
     scrollToBottom();
@@ -2007,31 +2054,9 @@
     h1.appendChild(grad);
     h1.appendChild(document.createTextNode(" 👋"));
     var sub = document.createElement("p");
-    sub.textContent = "Mama JAVES — JAVES + Tony, oyage ekama AI assistant. Ada mokakda karamu?";
-    var note = document.createElement("p");
-    note.className = "home-note";
-    note.textContent = personaById(activeChat().persona).label + " agent · " +
-      (searchOn ? "🌐 Internet search ON" : "Internet search OFF") +
-      " · 🤖 Agent mode " + (agentOn ? "ON" : "OFF") +
-      " · Sinhala / Singlish / English · ✅ API key ona na" +
-      (aiMode === "gemini" ? " · ✨ Gemini mode" : "");
-    hero.appendChild(orb); hero.appendChild(h1); hero.appendChild(sub); hero.appendChild(note);
+    sub.textContent = "Mama JAVES. Command ekak denna — mama gihin wada karannam. Udaharana: “mage repos pennanna”, “Kandy weather”, “business plan ekak file ekak hadanna”.";
+    hero.appendChild(orb); hero.appendChild(h1); hero.appendChild(sub);
     messagesEl.appendChild(hero);
-    var agentChips = document.createElement("div");
-    agentChips.className = "agent-chips";
-    agentChips.setAttribute("aria-label", "Agent command examples");
-    [["🤖 mage repos pennanna", "mage repos pennanna"],
-     ["🌐 RESearch wada da balanna", "RESearch wada da balanna"],
-     ["🌤️ Kandy weather", "Kandy weather eka balanna"],
-     ["📝 business plan ekak canvas ekata liyanna", "business plan ekak canvas ekata liyanna"]
-    ].forEach(function(pair){
-      var b = document.createElement("button");
-      b.type = "button"; b.className = "agent-chip"; b.textContent = pair[0];
-      b.addEventListener("click", function(){ if (!busy) handleSend(pair[1]); });
-      agentChips.appendChild(b);
-    });
-    messagesEl.appendChild(agentChips);
-    messagesEl.appendChild(renderSysCard());
   }
 
   function renderMessages(){
@@ -2040,13 +2065,29 @@
     document.body.classList.toggle("is-home", !chat.messages.length);
     if (!chat.messages.length) {
       renderHome();
-      renderSuggestCards();
     } else {
       chat.messages.forEach(function(m){ addMessageEl(m); });
     }
+    renderContextChip();
     renderChips();
     if (!chat.messages.length) messagesEl.scrollTop = 0;
     else scrollToBottom();
+  }
+
+  /* 🔗 Sharing context chip: page context ekak attach wela thiyanawanam witharai penne */
+  function renderContextChip(){
+    var chip = $("contextChip"), label = $("contextChipLabel");
+    if (!chip || !label) return;
+    var ctx = null;
+    try { ctx = activeChat().pageContext || null; } catch(e){}
+    if (ctx && (ctx.title || ctx.url)) {
+      label.textContent = "🔗 Sharing: " + (ctx.title || ctx.url);
+      chip.hidden = false;
+      chip.classList.add("show");
+    } else {
+      chip.hidden = true;
+      chip.classList.remove("show");
+    }
   }
 
   function renderChips(){
@@ -3891,7 +3932,7 @@
   var CF_TOKEN_KEY = "javes-cloudflare-token-v1";
   var CF_ACCOUNT_KEY = "javes-cloudflare-account-v1";
   var AGENT_KEY = "javes-agent-mode-v1";
-  var agentOn = read(AGENT_KEY) !== "0"; /* Agent mode default ON */
+  var agentOn = true; /* Agent mode default ON — command dunna gaman wada */
   var RESEARCH_SITE = "https://rawanasearch.github.io/RESearch/";
   var RESEARCH_BOT = "https://rawanasearch.github.io/RESearch/bot/";
   var SITES = {
@@ -4406,7 +4447,7 @@
       "- 📋 “wada plan ekak hadanna: ...” — checklist ekak, tick karanna puluwan\n" +
       "- 🧰 “mage tools pennanna” — mata puluwan serama dewal\n\n" +
       "✅ API key ona na (default). Kamathi nam ✨ Gemini key ekak connect karala real Gemini model ekath use karanna puluwan.\n" +
-      "Agent mode dan **" + (agentOn ? "ON" : "OFF") + "**. Yata 🤖 chip eken on/off karanna puluwan. " +
+      "Agent mode dan **" + (agentOn ? "ON" : "OFF") + "**. ☰ Menu → ⚙️ Settings walin on/off karanna puluwan. " +
       "Wenasak karanna kalin hamawelawema oba confirm karanna ona, mukuth delete karanne na.";
   }
   function accountsSummaryText(){
@@ -5067,6 +5108,7 @@
             "Me page eka kiyawanna bari una, Madusara 🔗 Samahara sites kiyawanna block karanawa. Wena link ekak try karanna, nathnam page eke text eka copy karala paste karanna.");
           activeChat().pageContext = { title:title, url:finalUrl, text:pageText.slice(0, 6000), at:Date.now() };
           saveChats();
+          renderContextChip();
           var instruction =
             "Madusara dunna web page eka mama kiyawuwa. Page eke wisthara walin witharak uththara denna, " +
             "Singlish walin (prashnaya English nam English walin). Source eka [1] widiyata cite karanna. " +
@@ -6719,7 +6761,23 @@
     attachImg.removeAttribute("src");
     fileInput.value = "";
   }
-  $("attachBtn").addEventListener("click", function(){ fileInput.click(); });
+  $("attachBtn").addEventListener("click", function(){
+    var menu = $("attachMenu");
+    var open = menu.classList.toggle("show");
+    menu.hidden = !open;
+    $("attachBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  document.querySelectorAll("[data-attach]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var menu = $("attachMenu");
+      menu.classList.remove("show"); menu.hidden = true;
+      $("attachBtn").setAttribute("aria-expanded", "false");
+      var kind = btn.getAttribute("data-attach");
+      if (kind === "camera") $("cameraInput").click();
+      else if (kind === "file") $("docInput").click();
+      else fileInput.click();
+    });
+  });
   $("attachRemove").addEventListener("click", clearAttach);
   function handlePhotoFile(file){
     if (!file) return;
@@ -7312,77 +7370,7 @@
       "try{\n" + safeCode + "\n}catch(e){send('error',e&&e.message?e.message:String(e));}" +
       "setTimeout(function(){send('done','');},400);" +
       "<\/script>";
-    frame.srcdoc = "<!doctype html><html><body>" + runner + "
-<style>
-#robotsOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-end;justify-content:center}
-#robotsOverlay[hidden]{display:none}
-.robots-sheet{background:#1f1f22;color:#f2f2f2;width:min(680px,100%);max-height:92dvh;overflow:auto;border-radius:24px 24px 0 0;padding:20px}
-.robots-sheet h2{margin:0 0 6px}.robots-sheet .sub{color:#bbb}
-.robots-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
-.robots-card{background:#2b2b30;border:1px solid #444;border-radius:16px;padding:12px}
-.robots-card b{font-size:1.3rem;display:block}
-.robots-sheet input,.robots-sheet select,.robots-sheet textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid #555;background:#111;color:#fff;padding:10px;margin:6px 0}
-.robots-sheet button{min-height:48px;border-radius:999px;border:0;padding:10px 18px;font-weight:800;background:#8ab4f8;color:#111}
-.robots-sheet .ghost{background:#333;color:#fff}
-#robotsList div{padding:8px 0;border-bottom:1px solid #444}
-</style>
-<div id="robotsOverlay" hidden><div class="robots-sheet" role="dialog" aria-label="Robots command center">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>🤖 Robots command center</h2><button class="ghost" id="robotsClose" type="button">✕</button></div>
-<p class="sub">Madusara, methanin robots lata command denna puluwan. Muse credit iwara unath command eka server eke save wenawa.</p>
-<div class="robots-grid" id="robotsStats"><div class="robots-card">Loading…</div></div>
-<div id="robotsList"></div>
-<h3>Site ekak index karanna danna</h3>
-<input id="robotsSite" type="url" placeholder="https://example.lk/" autocomplete="off">
-<button id="robotsSiteBtn" type="button">Site eka danna</button>
-<h3>Robot command ekak denna</h3>
-<select id="robotsSelect"><option value="crawl">Crawl robots 25</option><option value="study">Google study robots 10</option><option value="travel">Travel tab robot</option><option value="javes">JAVES agents 12</option></select>
-<textarea id="robotsCmd" rows="3" placeholder="Ud: Lankawe teacher sites wadi karanna"></textarea>
-<button id="robotsCmdBtn" type="button">Command eka yawanna</button>
-<p id="robotsStatus" role="status"></p>
-<h3>Yawapu commands</h3><div id="robotsCommands"></div>
-</div></div>
-<script>
-(function(){
-var API="https://research.amindamadusara93.workers.dev";
-var pageContext="";
-function $(id){return document.getElementById(id)}
-function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function msg(text,who){var box=$("messages");if(!box)return;var d=document.createElement("div");d.className="msg "+(who==="user"?"user":"bot");d.innerHTML='<div class="who">'+(who==="user"?"Oba":"JAVES")+'</div><div class="bubble"><div></div></div>';d.querySelector(".bubble div").textContent=text;box.appendChild(d);box.scrollTop=box.scrollHeight;}
-async function loadRobots(){
- var st=$("robotsStatus"); st.textContent="Loading…";
- try{var r=await fetch(API+"/robots");var d=await r.json();var s=d.stats||{};
-  $("robotsStats").innerHTML=[["Pages",s.pages],["🇱🇰 LK pages",s.lkPages],["🎓 Teacher",s.teacherPages],["Queue",s.queueSize],["Robots",s.robots],["Dinakata",s.pagesPerDay]].map(function(x){return '<div class="robots-card"><b>'+esc(x[1]==null?"—":x[1])+'</b>'+esc(x[0])+'</div>'}).join("");
-  $("robotsList").innerHTML=(d.robots||[]).map(function(x){return "<div><b>"+esc(x.name)+"</b> — "+esc(x.desc)+"</div>"}).join("");
-  $("robotsCommands").innerHTML=(d.commands||[]).map(function(c){return "<div>• ["+esc(c.robot)+"] "+esc(c.command)+" — <b>"+esc(c.status)+"</b></div>"}).join("")||"<div>Thawama commands na.</div>";
-  st.textContent="Ready ✅"; return d;
- }catch(e){st.textContent="Robots ganna bari una. Aye try karanna.";return null;}
-}
-function openRobots(){$("robotsOverlay").hidden=false;loadRobots();}
-$("robotsChip").addEventListener("click",openRobots);
-$("robotsClose").addEventListener("click",function(){$("robotsOverlay").hidden=true});
-$("robotsOverlay").addEventListener("click",function(e){if(e.target===this)this.hidden=true});
-$("shareChip").addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
-$("modelAutoBtn").addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
-$("atSourcesBtn").addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
-window.addEventListener("message",function(e){var d=e.data||{};if(d.type==="javes-context"||d.javesContext){pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");c.setAttribute("aria-pressed","true");c.textContent="✨ Sharing: RESearch ON";}});
-$("robotsSiteBtn").addEventListener("click",async function(){var u=$("robotsSite").value.trim();if(!u)return;$("robotsStatus").textContent="Dananawa…";try{var r=await fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});var d=await r.json();$("robotsStatus").textContent=d.ok?"Site eka queue ekata damma ✅":"Site eka danna bari una.";loadRobots();}catch(e){$("robotsStatus").textContent="Site eka danna bari una.";}});
-async function sendCommand(robot,command){var r=await fetch(API+"/robots/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({robot:robot,command:command})});return r.json();}
-$("robotsCmdBtn").addEventListener("click",async function(){var c=$("robotsCmd").value.trim();if(!c)return;$("robotsStatus").textContent="Yawanawa…";try{var d=await sendCommand($("robotsSelect").value,c);$("robotsStatus").textContent=d.ok?"Command eka save una ✅ Robots la eka gannawa.":"Command eka hari na.";if(d.ok)$("robotsCmd").value="";loadRobots();}catch(e){$("robotsStatus").textContent="Command eka yawanna bari una.";}});
-var form=$("composer"),input=$("input");
-if(form&&input)form.addEventListener("submit",function(e){
- var t=input.value.trim(),low=t.toLowerCase();
- var isRobots=/^(robots? pennanna|crawl stats|robots? stats|robots? command center)$/.test(low);
- var siteM=low.match(/^site ekak danna\s+(https?:\/\/\S+)$/);
- var cmdM=t.match(/^robot command:\s*(.+)$/i);
- if(!isRobots&&!siteM&&!cmdM)return;
- e.preventDefault();e.stopImmediatePropagation();input.value="";msg(t,"user");
- if(isRobots){openRobots();msg("Robots command center eka open kala Madusara 🤖");}
- else if(siteM){fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:siteM[1]})}).then(function(r){return r.json()}).then(function(d){msg(d.ok?"Site eka crawl queue ekata damma ✅":"Site eka danna bari una.")}).catch(function(){msg("Site eka danna bari una.")});}
- else{sendCommand("study",cmdM[1]).then(function(d){msg(d.ok?"Command eka robots lata save kala ✅":"Command eka hari na.")}).catch(function(){msg("Command eka yawanna bari una.")});}
-},true);
-})();
-</script>
-</body></html>";
+    frame.srcdoc = "<!doctype html><html><body>" + runner + "</body></html>";
     document.body.appendChild(frame);
     setTimeout(function(){
       if (!finished) { lines.push("(thathpara 5k giya — nawaththuwa)"); finish(true); }
@@ -7498,6 +7486,7 @@ if(form&&input)form.addEventListener("submit",function(e){
         title:title, url:finalUrl, text:pageText.slice(0, 6000), at:Date.now()
       };
       saveChats();
+      renderContextChip();
       step("✍️ Page eke wisthara walin uththara hadanawa...");
       setStatus("🔗 Page eka balala uththara denawa...");
       var ask = question.replace(url, "").replace(/\s+/g, " ").trim();
@@ -8764,6 +8753,32 @@ if(form&&input)form.addEventListener("submit",function(e){
       showNoticeCard(notes);
     });
   }
+
+  /* ---------- ☰ Menu nav + sharing chip ain karanna ---------- */
+  document.querySelectorAll("[data-menu]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var panel = $(btn.getAttribute("data-menu"));
+      if (!panel) return;
+      try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); }
+      catch(e){ panel.scrollIntoView(); }
+      panel.classList.add("flash");
+      setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
+    });
+  });
+  $("contextChipRemove").addEventListener("click", function(){
+    try { delete activeChat().pageContext; } catch(e){}
+    saveChats();
+    renderContextChip();
+    setStatus("🔗 Sharing context eka ain kala");
+    input.focus();
+  });
+  /* Menu eken composer ekata yana actions waladi drawer eka wahanawa (phone) */
+  $("pageChip").addEventListener("click", closeSidebar);
+  $("canvasChip").addEventListener("click", closeSidebar);
+  $("geminiChip").addEventListener("click", closeSidebar);
+  $("deepChip").addEventListener("click", function(){ if (deepMode) closeSidebar(); });
+  imageBtn.addEventListener("click", function(){ if (imageMode) closeSidebar(); });
+  voiceModeBtn.addEventListener("click", closeSidebar);
 
   /* ---------- Init ---------- */
   if (aiMode === "gemini" && !geminiConnected()) {
