@@ -67,6 +67,15 @@ t("teacher entity detected",()=>{
   assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
   assert.equal(entityOfQuery("sri lanka cricket"),null);
   assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
+  // Knowledge-panel name variants: spaced/squashed brand, surname, name+subject
+  assert.equal(entityOfQuery("RW Physics").dom,"rwphysics.com");
+  assert.equal(entityOfQuery("rw physics classes").dom,"rwphysics.com");
+  assert.equal(entityOfQuery("e chem").dom,"echem.lk");
+  assert.equal(entityOfQuery("wickramaarachchi").dom,"rwphysics.com");
+  assert.equal(entityOfQuery("dasanayake chemistry").dom,"echem.lk");
+  assert.equal(entityOfQuery("roshan physics").dom,"rwphysics.com");
+  assert.equal(entityOfQuery("physics classes"),null);
+  assert.equal(entityOfQuery("chemistry past papers"),null);
 });
 t("teacher relevance strict, movie junk dropped",()=>{
   const q="echem lk amila dasanayake";
