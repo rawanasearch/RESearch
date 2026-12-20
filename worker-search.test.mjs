@@ -716,6 +716,31 @@ t("OR survives normalize + curated strips operators",()=>{
   assert.ok(curatedFoodResults("allinurl:pol sambol")[0].title.startsWith("Pol Sambol"));
 });
 console.log("operators-or-normalize "+n+" passed");
+// Overall robot run 8: number range .. / AROUND(n) / date title-year
+t("operators range + around + date-year",()=>{
+  const items=[
+    {title:"Mobile phones Rs 40,000 - 60,000 in Sri Lanka",url:"https://daraz.lk/smartphones",snippet:"phones"},
+    {title:"Mobile phones under Rs 20,000",url:"https://ikman.lk/phones",snippet:"cheap"},
+    {title:"2011 Cricket World Cup final",url:"https://en.wikipedia.org/wiki/2011_Cricket_World_Cup",snippet:"Sri Lanka vs India"},
+    {title:"Sri Lanka Cricket official",url:"https://srilankacricket.lk/",snippet:"team news fixtures"},
+    {title:"Cricket news from around the world of sport in Sri Lanka today",url:"https://news.lk/x",snippet:"report"}];
+  assert.deepEqual(parseOperators("phone price 40000..60000 sri lanka").range,{lo:40000,hi:60000});
+  assert.equal(parseOperators("phone price 40000..60000 sri lanka").rest,"phone price sri lanka");
+  assert.deepEqual(applyOperators(items,"phone 40000..60000").map(x=>x.url),["https://daraz.lk/smartphones"]);
+  assert.deepEqual(applyOperators(items,"cricket 2011..2014").map(x=>x.url),["https://en.wikipedia.org/wiki/2011_Cricket_World_Cup"]);
+  assert.equal(nq2("Cricket AROUND(3) Sri Lanka"),"cricket AROUND(3) sri lanka");
+  assert.equal(parseOperators("cricket around(3) sri").around,null); // lowercase ignored
+  const ar=applyOperators(items,"cricket AROUND(3) sri lanka").map(x=>x.url);
+  assert.ok(ar.includes("https://srilankacricket.lk/"));
+  assert.ok(!ar.includes("https://news.lk/x")); // terms far apart
+  assert.deepEqual(applyOperators(items,"cricket before:2015").map(x=>x.url),
+    ["https://en.wikipedia.org/wiki/2011_Cricket_World_Cup"]); // title year = old content
+  assert.ok(qvOps("phone price 40000..60000 sri lanka").some(x=>x.includes("between 40000 and 60000")));
+  assert.ok(qvOps("sri lanka cricket before:2015").some(x=>x.includes("2014")));
+  const cur=curatedIntentResults("best phone 40000..60000 sri lanka");
+  assert.ok(cur.length && cur[0].title.includes("40,000 - 60,000") && !/under Rs 40/.test(cur[0].title));
+});
+console.log("operators-range-around "+n+" passed");
 
 // ai-overview6: meta bullets + question follow-ups without duplication
 t("extractive drops meta sentences",()=>{
