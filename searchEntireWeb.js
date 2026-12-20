@@ -27,23 +27,8 @@ export function normalizeQuery(raw) {
    query (අලියා) got setlang=en Bing, en Wikipedia and no LK news feeds,
    so Images/News returned 0. Detect the script typed and ask every
    upstream in that language (si/ta), like autocomplete already does. */
-export function queryLang(q) {
-  const t = String(q || "");
-  if (/[\u0D80-\u0DFF]/.test(t)) return "si";
-  if (/[\u0B80-\u0BFF]/.test(t)) return "ta";
-  return "en";
-}
-/* Sinhala/Tamil words inflect (අලියා -> අලියෙකු/අලින්): an exact-substring
-   gate drops real LK headlines. Non-ASCII terms also match on their stem
-   (all but the last two code units, min 3). */
-export function termMatches(hay, term) {
-  const h = String(hay || ""), t = String(term || "");
-  if (!t) return false;
-  if (h.includes(t)) return true;
-  if (/^[^\x00-\x7F]+$/.test(t) && t.length >= 4)
-    return h.includes(t.slice(0, Math.max(3, t.length - 2)));
-  return false;
-}
+/* queryLang/termMatches are defined once, below with termHit (duplicate
+   definitions from parallel whole-file pushes broke module load). */
 
 function normalizeUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
@@ -181,6 +166,49 @@ export const NAME_ENTITIES = [
   { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
   { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
 ];
+
+/* Google knowledge panels end with "People also search for": related
+   entities of the same kind (other universities for a university, other
+   news brands for a news brand, other teachers for a teacher). Those
+   siblings belong in that group, not as top results for this entity. */
+export function peopleAlsoSearchFor(ent) {
+  if (!ent) return [];
+  if (ent.name || ent.panel) {
+    const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
+    if (!me) return [];
+    return NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type)
+      .map((e) => e.name).slice(0, 6);
+  }
+  const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
+  return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
+    .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
+}
+export function siblingEntityHosts(ent) {
+  if (!ent?.dom) return new Set();
+  const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
+  if (!me) return new Set();
+  return new Set(NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom));
+}
+/* Official-site footers also link sponsors/partners (live: Sri Lanka
+   Cricket's panel showed a sponsor energy-drink Facebook page as its own).
+   Per social host, if one link clearly belongs to the entity, drop the
+   others on that host; a lone link is kept (handles like @officialslc). */
+export function filterOfficialSocial(social, brand = "", dom = "", person = []) {
+  const sq = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const words = String(brand || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const initials = String(brand || "").split(/[^A-Za-z]+/).filter(Boolean).map((w) => w[0]).join("").toLowerCase();
+  const tokens = [...new Set([sq(brand), String(dom || "").split(".")[0], ...words, ...(person || []),
+    initials.length >= 3 ? initials : ""].filter((t) => t && t.length >= 3))];
+  const belongs = (x) => { const hay = sq(x.url) + sq(x.text); return tokens.some((t) => hay.includes(t)); };
+  const byHost = new Map();
+  for (const x of social || []) { const h = String(x.host || "").replace(/^(www|web|m)\./, ""); byHost.set(h, [...(byHost.get(h) || []), x]); }
+  const out = [];
+  for (const group of byHost.values()) {
+    const mine = group.filter(belongs);
+    out.push(...(mine.length ? mine : group.slice(0, 1)));
+  }
+  return out;
+}
 const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
 export function entityOfQuery(query) {
   const q = normalizeQuery(query);
@@ -227,77 +255,91 @@ export function entityOfQuery(query) {
   }
   return null;
 }
-/* Google search operators (Search Help "Refine Google searches"): quotes =
-   exact phrase, site: = only that site/domain suffix, -word = exclude,
-   filetype: = only that file type, before:/after: = date range; intitle:/
-   inurl: work in practice too. Live before: "site:gov.lk passport" leaked
-   usa.gov, "sri lanka cricket -wikipedia" and "intitle:cricket" collapsed
-   to 1 result because operator tokens were treated as topic words. Parse
-   them out, search the plain topic (+ native operator variants upstream),
-   then enforce the operators on the ranked pool. */
-export function parseOperators(raw) {
-  const q = normalizeQuery(raw);
-  const ops = { sites: [], excludeSites: [], filetypes: [], intitle: [], inurl: [],
-    exclude: [], phrases: [], before: "", after: "", plain: q, has: false };
-  let rest = q.replace(/-?"([^"]+)"/g, (m, phrase) => {
-    const p = phrase.trim(); if (!p) return " ";
-    if (m.startsWith("-")) { ops.exclude.push(p); return " "; }
-    ops.phrases.push(p); return ` ${p} `;
-  });
-  rest = rest.replace(/(^|\s)(-?)(site|filetype|ext|intitle|inurl|before|after):([^\s]+)/g,
-    (m, sp, neg, kind, val) => {
-      if (kind === "site") (neg ? ops.excludeSites : ops.sites).push(val.replace(/^www\./, ""));
-      else if (kind === "filetype" || kind === "ext") ops.filetypes.push(val.replace(/^\./, ""));
-      else if (kind === "intitle") { ops.intitle.push(val); return ` ${val} `; }
-      else if (kind === "inurl") { ops.inurl.push(val); return ` ${val} `; }
-      else if (kind === "before") ops.before = val;
-      else if (kind === "after") ops.after = val;
-      return " ";
-    });
-  rest = rest.replace(/(^|\s)-([^\s]+)/g, (m, sp, w) => {
-    if (w.length > 1) ops.exclude.push(w);
-    return " ";
-  });
-  ops.plain = rest.replace(/\s+/g, " ").trim();
-  ops.has = !!(ops.sites.length || ops.excludeSites.length || ops.filetypes.length ||
-    ops.intitle.length || ops.inurl.length || ops.exclude.length || ops.phrases.length ||
-    ops.before || ops.after);
-  return ops;
+/* ---- Spelling correction (Google "Showing results for / Search instead for") ----
+   Google checks each query word against the most common spelling in its
+   index, corrects confident typos (transpositions, dropped letters) and
+   still offers the original wording. RESearch had only a tiny frontend
+   typo list, so "physcis", "sri lanka cricet" and "past papres" returned
+   0/junk live. Vocabulary = common search words + subjects + Sri Lanka
+   places/services + known teacher/brand entities. Strict gates so real
+   names are not hijacked: quoted/site:/domain/non-Latin queries untouched,
+   words already in the vocabulary untouched, same first letter, unique
+   best Damerau-Levenshtein candidate (distance 1, or 2 for long words). */
+const SPELL_VOCAB = new Set((`
+sri lanka colombo kandy galle jaffna negombo kurunegala anuradhapura trincomalee batticaloa matara
+physics chemistry biology maths mathematics science english sinhala tamil history geography
+commerce accounting economics business studies agriculture technology computing ict
+photosynthesis respiration gravity electricity magnetism algebra geometry calculus trigonometry
+exam exams results result past papers paper marking scheme syllabus notes tuition classes class
+teacher teachers school university admission scholarship ordinary advanced level grade
+cricket football rugby match matches score scores schedule fixtures highlights tournament
+news today latest breaking weather forecast rain temperature climate
+railway train timetable ticket tickets bus airport flight flights hotel hotels travel tour
+water board electricity ceb immigration passport visa police hospital doctor dengue symptoms
+phone phones price prices buy shop shopping daraz ikman keells singer abans laptop computer
+youtube facebook instagram tiktok whatsapp chatgpt gemini google research video videos image images
+official website login contact online download pdf free guide tutorial recipe recipes food
+kiribath sambol hoppers kottu rice curry chicken fish vegetable vegetables fruit fruits
+amila dasanayake roshan wickramaarachchi echem rwphysics
+what when where which who whom whose why how meaning definition define example examples
+best top under over near cheap quality review reviews offer offers sale discount
+government department examinations commission grants cut off marks zscore
+health medicine disease fever cough treatment vaccine blood pressure diabetes
+money bank loan interest salary jobs job vacancy vacancies course courses degree diploma
+movie movies song songs music lyrics singer actor actress drama serial episode
+sinhala medium english medium term test tests model question questions answer answers
+`).trim().split(/\s+/));
+const SPELL_FIXES = {
+  srilanka: "sri lanka", pastpapers: "past papers", pastpaper: "past paper",
+  fotosynthesis: "photosynthesis", photosyntesis: "photosynthesis",
+  chagpt: "chatgpt", catgpt: "chatgpt", watsapp: "whatsapp", youtub: "youtube",
+  facebok: "facebook", instgram: "instagram", tiktk: "tiktok",
+};
+function damerau(a, b, cap) {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > cap) return cap + 1;
+  let prev2 = null, prev = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= lb; j++) {
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        v = Math.min(v, prev2[j - 2] + 1); // transposition: physcis -> physics
+      cur.push(v); if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > cap) return cap + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[lb];
 }
-export function applyOperators(items, opsOrQuery) {
-  const ops = typeof opsOrQuery === "string" ? parseOperators(opsOrQuery) : opsOrQuery;
-  if (!ops?.has) return items;
-  const siteMatch = (host, site) => site.startsWith(".")
-    ? host.endsWith(site) : host === site || host.endsWith("." + site);
-  const beforeT = ops.before ? Date.parse(ops.before) : NaN;
-  const afterT = ops.after ? Date.parse(ops.after) : NaN;
-  return (items || []).filter((item) => {
-    let host = "", path = "";
-    try { const u = new URL(item.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); }
-    catch { return false; }
-    if (ops.sites.length && !ops.sites.some((site) => siteMatch(host, site))) return false;
-    if (ops.excludeSites.some((site) => siteMatch(host, site))) return false;
-    if (ops.filetypes.length && !ops.filetypes.some((ext) =>
-      path.endsWith("." + ext) || item.kind === ext)) return false;
-    const title = (item.title || "").toLowerCase();
-    const hay = `${title} ${item.url || ""} ${item.snippet || ""} ${host}`.toLowerCase();
-    if (!ops.intitle.every((w) => title.includes(w))) return false;
-    if (!ops.inurl.every((w) => (item.url || "").toLowerCase().includes(w))) return false;
-    if (!ops.phrases.every((p) => hay.includes(p))) return false;
-    for (const w of ops.exclude) {
-      const hit = w.includes(" ") ? hay.includes(w)
-        : new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(hay);
-      if (hit) return false;
+export function correctSpelling(rawQuery) {
+  const q = normalizeQuery(rawQuery);
+  if (!q || q.includes('"') || /(^|\s)site:/.test(q) || domainOfQuery(q)) return null;
+  if (/[^\x00-\x7F]/.test(q)) return null; // Sinhala/Tamil script: never guess
+  const words = q.split(" ");
+  const out = [], changed = [];
+  for (const w of words) {
+    if (SPELL_FIXES[w]) { out.push(SPELL_FIXES[w]); changed.push({ from: w, to: SPELL_FIXES[w] }); continue; }
+    if (w === "wether" && words.some((x) => SPELL_VOCAB.has(x) && /colombo|kandy|galle|jaffna|lanka|today|forecast/.test(x))) {
+      out.push("weather"); changed.push({ from: w, to: "weather" }); continue;
     }
-    // Dates are sparse in our pool: drop only results whose known date is
-    // outside the range, never empty the page over missing metadata.
-    const t = item.date ? Date.parse(item.date) : NaN;
-    if (!Number.isNaN(t)) {
-      if (!Number.isNaN(beforeT) && t >= beforeT) return false;
-      if (!Number.isNaN(afterT) && t < afterT) return false;
+    if (w.length < 4 || /\d/.test(w) || SPELL_VOCAB.has(w)
+      || (w.endsWith("s") && SPELL_VOCAB.has(w.slice(0, -1)))
+      || (w.endsWith("es") && SPELL_VOCAB.has(w.slice(0, -2)))) { out.push(w); continue; }
+    const cap = w.length >= 9 ? 2 : 1;
+    let best = null, bestD = cap + 1, secondD = cap + 1;
+    for (const cand of SPELL_VOCAB) {
+      if (cand[0] !== w[0] || Math.abs(cand.length - w.length) > cap) continue;
+      const d = damerau(w, cand, cap);
+      if (d < bestD) { secondD = bestD; bestD = d; best = cand; }
+      else if (d < secondD) secondD = d;
     }
-    return true;
-  });
+    if (best && bestD <= cap && secondD > bestD) { out.push(best); changed.push({ from: w, to: best }); }
+    else out.push(w);
+  }
+  const corrected = out.join(" ");
+  return changed.length && corrected !== q ? { original: q, corrected, changed } : null;
 }
 export function queryIntent(query) {
   const q = normalizeQuery(query);
@@ -325,8 +367,9 @@ export function relatedFor(query) {
       /university/i.test(ent.type) && `${n} admission`,
       /cricket/i.test(ent.type) && "sri lanka cricket live score",
       /cricket/i.test(ent.type) && "sri lanka cricket fixtures",
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
-    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
   if (ent) {
     const brand = brandSpaced(ent.dom);
@@ -341,8 +384,9 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
-    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
   if (transportMode(q)) {
     const mode = transportMode(q);
@@ -361,18 +405,9 @@ export function relatedFor(query) {
   return [...new Set(base)].filter((x) => x !== q).slice(0, 8);
 }
 export function queryVariants(query, page = 1) {
+  const op = parseOperators(query);
+  if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
   const q = normalizeQuery(query);
-  const ops = parseOperators(q);
-  if (ops.has) {
-    // Operator query: upstream gets the native operator form (Bing honours
-    // site:/filetype:) plus the plain topic; applyOperators enforces it.
-    const plain = ops.plain || q;
-    const sitePart = ops.sites[0] ? ` site:${ops.sites[0]}` : "";
-    const ftPart = ops.filetypes[0] ? ` filetype:${ops.filetypes[0]}` : "";
-    return [...new Set([q, `${plain}${sitePart}${ftPart}`.trim(), plain,
-      ops.sites[0] && `${plain} ${ops.sites[0]}`,
-      ops.filetypes[0] && `${plain} ${ops.filetypes[0]}`].filter(Boolean))].slice(0, 8);
-  }
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
   let v;
@@ -558,6 +593,7 @@ export function curatedIntentResults(query, page = 1) {
       const yr = (q.match(/20\d\d/) || [""])[0];
       const lvl = /o\/l|o level|ordinary|සාමාන්‍ය පෙළ|சாதாரண தர/.test(q) ? "O/L"
         : /scholarship|ශිෂ්‍යත්ව|புலமைப்பரிசில்/.test(q) ? "Grade 5 Scholarship" : "A/L";
+      for (let i = out.length - 1; i >= 0; i--) if (out[i].url.includes("doenets.lk")) out.splice(i, 1); // one official entry, pinned first
       out.unshift({ title: `${yr} ${lvl} results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE ${lvl} examination results — Department of Examinations.`, source: "curated-lk", date: "" });
     }
     const subj = cap(subject || "A/L O/L");
@@ -659,7 +695,7 @@ export function extractSiteImages(html, dom, brand = "") {
   const add = (src, title) => {
     let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
-    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder)/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb))/i.test(u.pathname)) return;
     const k = u.toString(); if (seen.has(k)) return; seen.add(k);
     out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
   };
@@ -758,10 +794,14 @@ export async function fetchDomainSite(query, page = 1) {
     const hay = `${home.title} ${home.snippet}`.toLowerCase();
     if (!ent.person.some((t) => hay.includes(t))) return null; // wrong site for this person
   }
-  const brand = home.title.split(/[|–—-]/)[0].trim() || brandSpaced(dom);
+  // "Home - Sri Lanka Cricket" must brand as the entity, not "Home"
+  // (live panel social rows read "Home on Facebook").
+  const brand = ent.name || home.title.split(/[|–—-]/).map((t) => t.trim())
+    .find((t) => t.length > 2 && !/^(home|welcome|official website)$/i.test(t)) || brandSpaced(dom);
   // Brand name tokens (e.g. roshan, wickramaarachchi) for strict relevance of social/video results.
   const brandTerms = [...new Set([...tokenize(home.title).filter((t) => t.length > 3), ...(ent.person || [])])];
-  const { pages: navPages, social } = extractSiteLinks(html, dom);
+  const { pages: navPages, social: rawSocial } = extractSiteLinks(html, dom);
+  const social = filterOfficialSocial(rawSocial, brand, dom, ent.person || []);
   const [sitemapPages, videos] = await Promise.all([
     fetchSitemapPages(dom),
     page === 1 && social.some((x) => /youtube/.test(x.host))
@@ -810,10 +850,40 @@ export async function fetchWikipedia(query) {
 }
 /* Relevance gate: a result must match the query somewhere (title/url/snippet).
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
+/* Google search operators (restored: a parallel whole-file push dropped
+   these while their tests stayed): site:/filetype:/intitle:/-word/"phrase"
+   are filters, not topic terms. */
+export function parseOperators(query) {
+  const q = String(query || "");
+  const site = (q.match(/\bsite:([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || null;
+  const filetype = (q.match(/\bfiletype:([a-z0-9]+)/i) || [])[1]?.toLowerCase() || null;
+  const intitle = (q.match(/\bintitle:(\S+)/i) || [])[1]?.toLowerCase() || null;
+  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)/gi)].map((m) => m[1].toLowerCase());
+  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  const rest = q.replace(/\b(site|filetype|intitle):\S+/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+    .replace(/"/g, " ").replace(/\s+/g, " ").trim();
+  return { site, filetype, intitle, exclude, phrases, rest,
+    has: !!(site || filetype || intitle || exclude.length || phrases.length) };
+}
+export function applyOperators(items, query) {
+  const op = parseOperators(query);
+  if (!op.has) return items;
+  return (items || []).filter((it) => {
+    let host = "", path = "";
+    try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); } catch {}
+    if (op.site && !(host === op.site || host.endsWith("." + op.site) || host.endsWith(op.site))) return false;
+    if (op.filetype && !path.endsWith("." + op.filetype)) return false;
+    if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.exclude.some((w) => hay.includes(w))) return false;
+    if (op.phrases.some((ph) => !hay.includes(ph))) return false;
+    return true;
+  });
+}
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
   if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
-  return [...new Set(parseOperators(query).plain
+  return [...new Set(normalizeQuery(parseOperators(query).rest).replace(/"/g, " ")
     .split(" ").filter((t) => (t.length > 2 || (/[^\x00-\x7F]/.test(t) && t.length >= 2)) && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
@@ -838,6 +908,24 @@ export function termHit(hay, term) {
   if (term.length <= 3 && /^[a-z0-9]+$/.test(term))
     return new RegExp(`\\b${term}s?\\b`).test(hay);
   return hay.includes(term);
+}
+/* Result language follows the script typed (Google localisation):
+   Sinhala/Tamil queries need si/ta sources, and inflected headlines
+   match on the stem, not the exact form. Restored: tests shipped for
+   this but a parallel whole-file push dropped the functions. */
+export function queryLang(query) {
+  const q = String(query || "");
+  if (/[\u0D80-\u0DFF]/.test(q)) return "si";
+  if (/[\u0B80-\u0BFF]/.test(q)) return "ta";
+  return "en";
+}
+export function termMatches(hay, term) {
+  const h = String(hay || "").toLowerCase(), t = String(term || "").toLowerCase();
+  if (!t) return false;
+  if (h.includes(t)) return true;
+  if (/^[a-z0-9]+$/.test(t)) return termHit(h, t);
+  const stem = t.slice(0, Math.max(3, t.length - 2));
+  return stem.length >= 3 && h.includes(stem);
 }
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
@@ -897,7 +985,6 @@ export function isRelevant(item, query, brandTerms = []) {
     // result IS the match for a si/ta exam query.
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
   }
-  if (parseOperators(query).filetypes.length && terms.some((t) => hay.includes(t))) return true;
   const titleHits = terms.filter((t) => termHit(titleUrl, t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
   const hits = terms.filter((t) => termHit(hay, t)).length;
@@ -1069,6 +1156,11 @@ export async function fetchNews(query) {
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
     const isLkFeed = LK_NEWS_FEEDS.some(([n]) => n === x.source);
     if (terms.length && !terms.some((t) => termMatches(hay, t)) && !(isLkFeed && !terms.length)) continue;
+    // "colombo weather" filled with unrelated LK headlines matching only in
+    // the snippet. Multi-term topics: a term in the headline, or all terms.
+    if (terms.length >= 2 && queryIntent(q) !== "news"
+        && !terms.some((t) => termMatches(x.title.toLowerCase(), t))
+        && !terms.every((t) => termMatches(hay, t))) continue;
     const intent = queryIntent(q);
     if (intent && intent !== "news" && intent !== "sport") {
       if (!isLkFeed && !/\.lk\//.test(x.url)) continue; // foreign exam/shopping news is junk here
@@ -1183,6 +1275,9 @@ export async function fetchImages(query) {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
         && !/(abstract|background|vector|stock|clipart)/i.test(query)) return false;
+    if (/^(logo|home|image|img|banner|untitled)$/i.test((x.title || "").trim())) return false;
+    if (/(colou?r palette|hex code|shades of|colou?r codes)/i.test(x.title || "")
+        && !/(colou?r|palette|hex)/i.test(query)) return false;
     if (intent === "exam") return /paper|exam|past/i.test(x.title || "") || x.source === "page-image" || x.source === "official-image";
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
@@ -1227,6 +1322,10 @@ export async function fetchYouTubeVideos(query) {
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query, brandTerms = []) {
+  const panelEnt = entityOfQuery(query);
+  const siblings = panelEnt?.panel ? siblingEntityHosts(panelEnt) : new Set();
+  const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !["university", "sri", "lanka", "news", "super", "official"].includes(w));
   const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1 && !STOP_WORDS.has(t)))];
   const counts = new Map();
   for (const it of items) { const k = normalizeUrl(it.url); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
@@ -1243,6 +1342,7 @@ export function rankResults(items, query, brandTerms = []) {
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
+      if (/(^|\.)doenets\.lk$/i.test(h) && /\bresults?\b|ප්‍රතිඵල|முடிவுகள்|doenets|examinations department/i.test(query)) score += 90; // official results source first (Google navigational intent)
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
@@ -1251,6 +1351,16 @@ export function rankResults(items, query, brandTerms = []) {
     if (it.source === "official-page") score += 140;
     if (it.source === "official-social") score += 120;
     if (it.source === "youtube") score += 110;
+    // Sibling entities (other universities for "university of peradeniya")
+    // are "People also search for", not top results for this entity.
+    if (siblings.size && it.source !== "official-site") {
+      try {
+        const h = new URL(it.url).hostname.replace(/^www\./, "").toLowerCase();
+        const isSibling = [...siblings].some((d) => h === d || h.endsWith("." + d))
+          || (/university/i.test(panelEnt.type || "") && /\.ac\.lk$/.test(h) && h !== panelEnt.dom);
+        if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
+      } catch {}
+    }
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score };
   });
@@ -1437,7 +1547,7 @@ export function termWeights(title, description, text, limit = 20) {
 async function fetchOwnIndex(query, env) {
   try {
     const siteM = query.match(/site:([a-z0-9.-]+)/i);
-    const terms = [...new Set(tokenize(parseOperators(query).plain))].slice(0, 5);
+    const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
     if (!terms.length) return { items: [] };
     if (env.DB) { // D1 index (RESearchBot scale-up); tables may not exist before first crawl
       const { results } = await env.DB.prepare(
@@ -1561,7 +1671,12 @@ async function runUpstream(query, env, page = 1) {
       name: ent.name || "", type: ent.type || "",
       // Knowledge-panel facts, sourced from the official site itself.
       subject: ent.subject || "", officialUrl: site.home.url,
-      description: (site.home.snippet || "").slice(0, 300),
+      description: (() => { const d = (site.home.snippet || "").trim();
+        // Motto-only / generic snippets ("Buddhi Sarvathra Bhrajate",
+        // "keellssuper.com — official website") are not a panel description.
+        return d.length >= 45 && !/official website$/i.test(d) ? d.slice(0, 300)
+          : ent.name ? `${ent.name} — ${ent.type}. Official website: ${dom}` : d.slice(0, 300); })(),
+      peopleAlsoSearchFor: peopleAlsoSearchFor(ent),
       image: (site.images || [])[0]?.thumb || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
@@ -1601,12 +1716,10 @@ function kvKey(query) {
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
-  const plainQ = parseOperators(query.replace(/\u0001p\d+$/, ""));
-  const summary = page === 1 && !plainQ.has
-    ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
+  const summary = page === 1 ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
   const payload = {
     query, page, hasMore: !!up.hasMore, summary, entity: up.entity || null,
-    related: page === 1 ? relatedFor(plainQ.plain || query.replace(/\u0001p\d+$/, "")) : [],
+    related: page === 1 ? relatedFor(query.replace(/\u0001p\d+$/, "")) : [],
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
@@ -1644,8 +1757,16 @@ function startFresh(query, env, ctx, page = 1) {
   return job;
 }
 
-export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1) {
+export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1, opts = {}) {
   page = Math.min(10, Math.max(1, parseInt(page, 10) || 1));
+  // Google spelling: confident typos search the corrected query; the
+  // payload carries the correction so the SERP can show "Showing results
+  // for X / Search instead for Y" (exact=1 is that escape hatch).
+  const correction = opts.exact ? null : correctSpelling(rawQuery);
+  const payload = await searchCached(correction ? correction.corrected : rawQuery, env, ctx, page);
+  return correction ? { ...payload, correction } : payload;
+}
+async function searchCached(rawQuery, env = {}, ctx = null, page = 1) {
   const query = normalizeQuery(rawQuery) + (page > 1 ? `\u0001p${page}` : "");
   if (!query) return { query: "", results: [], cached: false, error: "empty query" };
 
@@ -1696,30 +1817,20 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
-    .replace(/^\s*\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
-// Intent words describe the question shape, not its topic: "how to make
-// kiribath" grounded on a Popular Mechanics beer snippet because it
-// contained "make". Google checks ranked results are relevant to the
-// topic before synthesising, and shows no overview when they are not.
-const OVERVIEW_INTENT_WORDS = new Set("how what why when where who which make makes made do does did is are was were can could should would get gets use using used work works happen happens mean means difference between vs versus explain explained simply step steps guide tutorial recipe".split(" "));
-const FOREIGN_SNIPPET = /\b(el|la|los|las|una|unos|unas|enfermedad|transmitida|picaduras|mosquitos|ocurre|\u00e1reas|tropicales|subtropicales|le|les|des|une|est|dans|pour|avec|der|die|das|und|ist|ein|eine|mit|os|as|um|uma|do|da|em|il|lo|gli|che|di|per|con)\b/gi;
 export function overviewSources(results, max = 6, query = "") {
   const ent = query ? entityOfQuery(query) : null;
   const terms = query ? relevanceTerms(query) : [];
-  const topicTerms = terms.filter((t) => !OVERVIEW_INTENT_WORDS.has(t) && !/^\d+$/.test(t));
   // Entity grounding must be strong: "Roshan" alone pulled Hrithik Roshan /
   // Dota Roshan into the rwphysics.com overview. Require the domain, the
   // brand, or the person's full name in the snippet or host.
   const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
-    let host = "", path = "";
-    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); path = u.pathname; } catch { continue; }
-    // Language variants of one page are one source (Mayo /es/ dengue page
-    // duplicated the English Mayo bullet in Spanish).
-    const key = host + path.replace(/^\/(es|fr|de|pt|it|nl|ja|ko|zh|ar|hi|ta|si)(\/|$)/i, "/").replace(/\/$/, "");
+    let host = "";
+    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
+    const key = r.url.replace(/\/$/, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1728,12 +1839,6 @@ export function overviewSources(results, max = 6, query = "") {
     if (strong) {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
-    } else if (topicTerms.length) {
-      const hay = snippet.toLowerCase(); // snippet must talk about the topic, title alone is promo
-      if (!topicTerms.some((t) => hay.includes(t))) continue;
-      // English query, foreign-language snippet: not a usable citation.
-      if (/^[\x00-\x7F]+$/.test(query) && (snippet.match(FOREIGN_SNIPPET) || []).length >= 4
-        && !/\b(the|and|of|to|in|is|are|with|for)\b/i.test(snippet)) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
@@ -1769,15 +1874,8 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    // Complete sentences only: a snippet cut mid-thought ("...carbon
-    // dioxide and water" with no ending) must not become a bullet.
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [])
-      .map((x) => x.replace(/\u0001/g, ".").trim())
-      .filter((x) => !/[,;:]\s*[.!?]$/.test(x));
-    // Official-page labels ("RW PHYSICS (rwphysics.com) — Classes List")
-    // are complete labels, not truncated sentences.
-    if (!sentences.length && raw.length <= 120 && raw.includes(" — "))
-      sentences.push(raw.replace(/\u0001/g, ".").trim());
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+      .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
       if (t.length < 25) continue;

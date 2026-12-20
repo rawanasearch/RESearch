@@ -1517,15 +1517,18 @@ async function suggestFor(q) {
 /* ===== RESearchBot: our own crawler + index (like Googlebot, max free-tier scale) =====
    Two backends, same code path:
    - D1 (env.DB, preferred): pages/postings/queue tables. Free tier ~100k rows
-     written/day; a page costs ~32 rows (1 page + ~30 postings + queue churn),
-     so ~2,400 pages/day at 25 pages/run every 15 min stays inside (terms/page
-     cut 30->20 and meta docs 40->10/run keep rows ~65k/day).
-     The real ceiling is Workers free subrequests (50/invocation): ~25 page
-     fetches + robots/sitemaps per run fits; more needs Workers Paid.
+     written/day is the real ceiling (not robots per run). 25 robots/run every
+     8 min = 180 runs/day x 25 = ~4,500 pages/day, the same throughput as ~47
+     robots every 15 min, for free: terms/page 20->12 and meta docs 10->5/run
+     keep D1 rows ~70k/day. Workers free subrequests (50/invocation) still fit
+     (~25 page fetches + robots/sitemaps); cron invocations are negligible
+     against the 100k requests/day free allowance. More parallel robots in one
+     run, Queues, or a GitHub Actions crawler would all still hit the same D1
+     100k rows/day wall, so run frequency is the free lever.
    - KV fallback (POSTS_KV): postings are sharded into 16 idxs:<n> keys and a
      whole run's index is flushed once per shard, so a 20-page run costs
      ~20 page writes + <=16 shard writes + queue/stats ~= 40 writes (was ~21
-     writes PER PAGE). KV runs are throttled to every ~2h (cron is 15 min)
+     writes PER PAGE). KV runs are throttled to every ~2h (cron is 8 min)
      to stay far under the ~1,000 KV writes/day shared with posts/messages:
      ~240 pages/day. Legacy idx:<term> keys are still read by search.
    There are not "a million robots": CRAWL_CONCURRENCY parallel fetchers
@@ -1833,7 +1836,7 @@ export async function ensureD1(env) {
   return true;
 }
 function pageRecord(env, { url, title, description, text, kind = "page", image = "", contentType = "", lang = "", published = "", structured = 0, etag = "", lastmod = "" }) {
-  const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "20", 10) || 20) : 10;
+  const limit = kind === "page" ? (parseInt(env.CRAWL_TERMS_PER_PAGE || "12", 10) || 12) : 6;
   const terms = termWeights(title, description, text, limit);
   return { id: pageId(url), url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
     snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
@@ -2342,7 +2345,7 @@ export async function crawlStats(env) {
   return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
-    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 96 : 240,
+    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 180 : 240, // cron */8 = 180 runs/day
     robots: Math.min(25, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
@@ -2351,14 +2354,14 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-  // KV write budget: cron fires every 15 min, KV mode crawls every ~2h.
+  // KV write budget: cron fires every 8 min, KV mode crawls every ~2h.
   if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
   const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
@@ -2449,9 +2452,9 @@ export async function runCrawl(env, opts = {}) {
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
-  // File/image metadata: files first, capped 10/run (D1 write budget at 25 pages/run).
+  // File/image metadata: files first, capped 5/run (D1 write budget, cron */8).
   const metaDocs = results.flatMap((r) => r.metaDocs || [])
-    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 10);
+    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 5);
   const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
   const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
   // Link-graph authority (PageRank-lite): inlinks from this run's pages,
@@ -2839,12 +2842,14 @@ export default {
 
       if (type === "web") {
         const page = Math.min(10, Math.max(1, parseInt(new URL(request.url).searchParams.get("page") || "1", 10) || 1));
-        const web = await searchEntireWeb(query, env, ctx, page);
+        const exact = new URL(request.url).searchParams.get("exact") === "1";
+        const web = await searchEntireWeb(query, env, ctx, page, { exact });
+        const effQuery = web.correction?.corrected || query;
         let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", thumb: r.thumb || undefined, sitelinks: r.sitelinks || undefined }));
-        if (page === 1 && results.length < 5 && !entityOfQuery(query)) {
+        if (page === 1 && results.length < 5 && !entityOfQuery(effQuery)) {
           // Extra free sources must pass the same strict relevance gate —
           // unfiltered, this is where Microsoft/Crossref junk leaked in.
-          const extra = applyOperators((await freeWeb(query, env)).filter((r) => isRelevant(r, query)), query); // operators filter extras too (site: leak)
+          const extra = applyOperators((await freeWeb(effQuery, env)).filter((r) => isRelevant(r, effQuery)), effQuery); // operators filter extras too (site: leak)
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
         }
@@ -2852,7 +2857,7 @@ export default {
           lastSearchEnqueue = Date.now();
           ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
-        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null, related: web.related || relatedFor(query) }), {
+        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null, entity: web.entity || null, correction: web.correction || null, related: web.related || relatedFor(effQuery) }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
       }
