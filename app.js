@@ -1,6 +1,5 @@
 /* ============ CONFIG ============ */
 const AI_WORKER_URL = ((window.RS_CONFIG||{}).workerUrl)||"PASTE_WORKER_URL_HERE"; // POST {query,targetLang} -> {answer} (Cloudflare Worker with Gemini/Claude)
-const GOOGLE_CX_ID = ((window.RS_CONFIG||{}).googleCxId)||"74cfd5fe20a2245ec";                       // Optional: Google Programmable Search ID (max 50 sites)
 const GOOGLE_SHEET_ID = "";                   // Google Sheet ID (from its URL). Share it: "Anyone with the link → Viewer". Tabs: Market, Gov, News, Notice
 const YOUTUBE_API_KEY = "";                   // Optional: Google Cloud YouTube Data API v3 key for in-page YouTube results
 const GA_MEASUREMENT_ID = "";                 // Optional: Google Analytics 4 ID (e.g. G-XXXXXXXXXX)
@@ -853,11 +852,10 @@ addEventListener("popstate",e=>{if(e.state&&typeof e.state.navIdx==="number")nav
 
 /* ===== Setup status pill: shows which services are connected ===== */
 (()=>{const el=document.getElementById("svc");if(!el)return;
-  const g=typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim().length>0;
   const w=typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim().length>0&&!AI_WORKER_URL.includes("PASTE_");
-  el.textContent=`Google ${g?"✅":"⚪"} · Web/AI ${w?"✅":"⚪"}`;
-  el.title=(g&&w)?"Google + Web/AI connected":"Setup guide: SETUP.md (edit the CONFIG section in index.html)";
-  el.onclick=()=>alert(`Google Search: ${g?"connected":"not set (add GOOGLE_CX_ID)"}\nWeb + AI Worker: ${w?"connected":"not set (add AI_WORKER_URL)"}\n\nSee SETUP.md for steps.`);
+  el.textContent=`Web/AI ${w?"✅":"⚪"}`;
+  el.title=w?"Web/AI connected":"Setup guide: SETUP.md (edit the CONFIG section in index.html)";
+  el.onclick=()=>alert(`Web + AI Worker: ${w?"connected":"not set (add AI_WORKER_URL)"}\n\nSee SETUP.md for steps.`);
 })();
 /* ===== Local features: recent searches, bookmarks, history, new tab, install banner ===== */
 const RS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if(typeof scheduleSync==="function")scheduleSync(k)}};
@@ -960,7 +958,7 @@ function openSettings(){
            <p class="mu">RESearch හි සියලු local දත්ත (settings, theme, bookmarks, history, blocklist) මකයි. Undo කළ නොහැක. Export කර ඇති බැකප් එක තියාගන්න.</p>
            <button class="btn" id="resetAll">Reset everything</button></div>`)}
        ${pane("setup",`
-         <div class="set-sec"><div class="set-row"><span>Google Search</span><span>${(typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim())?"✅ Connected":"⚪ Not set"}</span></div>
+         <div class="set-sec">
          <div class="set-row"><span>Web &amp; AI Worker</span><span>${(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?"✅ Connected":"⚪ Not set"}</span></div></div>`)}
      </div>
    </div>`,
@@ -1213,7 +1211,6 @@ function diagInfo(){
     time:new Date().toISOString(),
     online:navigator.onLine,
     worker:workerOn()?"connected ("+host+")":"not set",
-    googleSearch:(typeof GOOGLE_CX_ID==="string"&&GOOGLE_CX_ID.trim())?"configured":"not set",
     serviceWorker:("serviceWorker" in navigator)?"supported":"not supported",
     localDataKeys:rsKeys.length,
     localDataKB:(bytes/1024).toFixed(1)
@@ -1974,18 +1971,6 @@ applySafety();
     }).catch(()=>{});
   }
   w.onclick=e=>{const a=e.target.closest("a[data-q]");if(a){e.preventDefault();$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
-  if(GOOGLE_CX_ID){
-    // Each search gets its own results div, rendered explicitly with Google's CSE API (dynamic divs are not auto-rendered after cse.js loads).
-    window.__csen=(window.__csen||0)+1;
-    const gname="lsr"+window.__csen;
-    w.insertAdjacentHTML("beforeend",`<div class="gcse-searchresults-only" data-gname="${gname}"></div>`);
-    const div=w.querySelector(`[data-gname="${gname}"]`);
-    const go=()=>{try{const e=window.google&&window.google.search&&window.google.search.cse&&window.google.search.cse.element;if(!e||!div)return;e.render({div:div,tag:"searchresults-only",gname:gname});setTimeout(()=>{try{const el=e.getElement(gname);if(el)el.execute(q);}catch(x){}},50);}catch(x){}};
-    if(window.google&&window.google.search&&window.google.search.cse)go();
-    else if(window.__csePending)window.__csePending.push(go);
-    else{window.__csePending=[go];const sc=document.createElement("script");sc.src="https://cse.google.com/cse.js?cx="+GOOGLE_CX_ID;sc.async=true;sc.onload=()=>{setTimeout(()=>{const list=window.__csePending||[];window.__csePending=null;list.forEach(f=>f());},300);};document.head.appendChild(sc);}
-  }
-  if(GOOGLE_CX_ID)setTimeout(()=>{if(k===Q&&!w.querySelector(".gsc-control-cse, .gsc-result")){const n=document.createElement("div");n.className="card mu";n.textContent="Google results දැනට load වුණේ නැහැ. cx ID සහ 'Search the entire web' settings පරීක්ෂා කරන්න.";w.appendChild(n)}},5000);
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
   const rs=await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(q):q;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}}));
   if(k!==Q)return;
