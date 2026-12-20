@@ -242,3 +242,13 @@ t("overview snippet must mention query",()=>{
   assert.equal(r.length,1);assert.equal(r[0].host,"a.lk");
 });
 console.log("ai-overview2 "+n+" passed");
+// LK teacher seeds + exam results (2026-12-20)
+t("exam curated many + junk dropped",()=>{
+  const r=curatedIntentResults("o/l maths past papers");
+  assert.ok(r.length>=8, "exam curated >=8, got "+r.length);
+  assert.ok(r.some(x=>x.url.includes("notes.lk")));
+  assert.ok(r.some(x=>x.url.includes("pastpaper.com.lk")));
+  assert.equal(queryIntent("2024 a/l results"),"exam");
+  assert.equal(isRelevant({title:"2024 Calendar – United States",url:"https://timeanddate.com/calendar/?year=2024",snippet:"2024 results"},"2024 a/l results"),false);
+  assert.equal(isRelevant({title:"Chemistry Highest Results",url:"https://echem.lk/images/banner.png",snippet:"2024 a/l results"},"2024 a/l results"),false);
+});

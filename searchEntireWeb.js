@@ -149,7 +149,8 @@ export function entityOfQuery(query) {
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   if (/\b(news|today|breaking|headlines)\b/.test(q)) return "news";
-  if (/past papers|exam|a\/l|o\/l|tuition|classes|notes|marking scheme/.test(q)) return "exam";
+  if (/past papers|exam|a\/l|o\/l|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
+  if (/\bresults?\b/.test(q) && /(a\/l|o\/l|exam|advanced|ordinary|202[0-9])/.test(q)) return "exam";
   if (/phone|price|buy|shop|laptop|\btv\b|daraz|ikman/.test(q)) return "shopping";
   if (/cricket|football|match|live score|schedule|fixtures/.test(q)) return "sport";
   return "";
@@ -252,6 +253,18 @@ export function curatedIntentResults(query, page = 1) {
     ];
     if (subject === "physics") out.push({ title: "Physics past papers & classes | RW PHYSICS", url: "https://rwphysics.com/", snippet: "A/L Physics past papers, theory and revision classes by Roshan Wickramaarachchi — RW PHYSICS.", source: "curated-lk", date: "" });
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
+    // Verified LK education sites: Google returns many relevant exam
+    // sources; datacenter Bing returned only 2-4 here, so seed the set.
+    const subj = cap(subject || "A/L O/L");
+    out.push(
+      { title: `${subj} past papers | PastPaper.com.lk`, url: "https://pastpaper.com.lk/", snippet: `Sri Lanka A/L and O/L ${subject} past papers with marking schemes — PastPaper.com.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} past papers & notes | PastPapers.club`, url: "https://pastpapers.club/", snippet: `Sri Lanka ${subject} past papers, notes and exam resources — PastPapers.club.`, source: "curated-lk", date: "" },
+      { title: `${subj} notes & past papers | Notes.lk`, url: "https://notes.lk/", snippet: `Sri Lanka A/L O/L ${subject} notes, past papers and study material — Notes.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} advanced level resources | AdvancedLevel.lk`, url: "https://www.advancedlevel.lk/", snippet: `Sri Lanka advanced level ${subject} past papers, notes and classes — AdvancedLevel.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} study material | StudyBank.lk`, url: "https://studybank.lk/", snippet: `Sri Lanka ${subject} notes, past papers and study resources — StudyBank.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} exam papers & documents | GovDoc.lk`, url: "https://govdoc.lk/", snippet: `Sri Lanka government exam documents, ${subject} past papers and notices — GovDoc.lk.`, source: "curated-lk", date: "" },
+    );
+    if (/notes/.test(q)) out.push({ title: "A/L notes & classes | Idasara Academy", url: "https://academy.idasara.org/", snippet: "Sri Lanka A/L notes and classes — Idasara Academy.", source: "curated-lk", date: "" });
     return out;
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
@@ -537,6 +550,13 @@ export function isRelevant(item, query, brandTerms = []) {
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
       && /(flipkart|walmart|t-mobile|bestbuy|target\.com|amazon\.com|ebay\.com|play\.google\.com|apps\.apple\.com)/.test(host)) return false;
+  if (queryIntent(qn) === "exam") {
+    // Exam junk: calendars, elections, year-in-review, raw image files.
+    if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url || "")) return false;
+    if (/(calendar|election|year in review|timeanddate|britannica)/i.test(`${titleUrl} ${host}`)) return false;
+    const examCtx = /(past paper|exam|a\/l|o\/l|advanced level|ordinary level|marking|notes|tuition|classes|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc|sri lanka|\.lk)/i.test(`${hay} ${host}`);
+    if (!examCtx) return false;
+  }
   const titleHits = terms.filter((t) => titleUrl.includes(t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
   const hits = terms.filter((t) => hay.includes(t)).length;
@@ -804,7 +824,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
@@ -1146,7 +1166,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v9:lk:${query}`;
+  return `web_search:v10:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
