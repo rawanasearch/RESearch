@@ -28,6 +28,7 @@ function normalizeUrl(rawUrl) {
     const u = new URL(rawUrl.trim());
     if (!["http:", "https:"].includes(u.protocol)) return null;
     u.hash = "";
+    u.hostname = u.hostname.replace(/^www\./, ""); // www/non-www = same page (Google canonical)
     for (const k of [...u.searchParams.keys()])
       if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
     return u.toString();
@@ -262,6 +263,13 @@ export function curatedIntentResults(query, page = 1) {
       { title: `Smartphones${under} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `Mobile phones${under} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
       { title: `Mobile phones${under} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `Smartphones${under} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
     ];
+  }
+  if (intent === "sport" && /sri lanka/.test(q) && /cricket/.test(q)) {
+    // Google puts the official governing-body site first for this
+    // navigational query; Bing/Wikipedia alone buried it under wiki pages.
+    return [{ title: "Sri Lanka Cricket | Official Website", url: "https://srilankacricket.lk/",
+      snippet: "Official Sri Lanka Cricket website — national team news, fixtures, results and tickets.",
+      source: "curated-lk", date: "" }];
   }
   if (intent === "news") {
     return [
@@ -755,6 +763,7 @@ export function rankResults(items, query, brandTerms = []) {
       if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
+      if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12;
@@ -767,6 +776,24 @@ export function rankResults(items, query, brandTerms = []) {
     return { it, i, score };
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
+}
+/* Google-style host diversity: one site (e.g. Wikipedia) must not fill the
+   whole first page. Max 2 results per host in the top 10 for non-entity
+   queries; the rest are deferred, not dropped. Entity/domain queries keep
+   many pages from the official site, like Google sitelinks. */
+export function diversifyHosts(ranked, query = "") {
+  if (entityOfQuery(query) || ranked.length <= 3) return ranked;
+  const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "");
+    return /(wikipedia|youtube|facebook)\.(org|com)$/.test(h) ? h.split(".").slice(-2).join(".") : h; } catch { return ""; } };
+  const counts = new Map(), head = [], deferred = [];
+  for (const x of ranked) {
+    const h = hostOf(x), n = counts.get(h) || 0;
+    if (head.length < 10 && n >= 2) { deferred.push(x); continue; }
+    counts.set(h, n + 1); head.push(x);
+    if (head.length === 10) { /* remaining keep ranked order after deferred */ }
+  }
+  // Deferred items go right after the first page, before deeper results.
+  return [...head.slice(0, 10), ...deferred, ...head.slice(10)];
 }
 function dedupeAndRank(items, query = "", brandTerms = []) {
   const seen = new Set();
@@ -795,6 +822,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
       ...grp("youtube"), ...pages.slice(6),
       ...ranked.filter((x) => !/^official-|^youtube$/.test(x.source || ""))];
   }
+  ranked = diversifyHosts(ranked, query);
   // Sitelinks: other pages from the top result's host, Google-style.
   if (ranked.length) {
     try {
@@ -1051,7 +1079,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v2/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v3/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1074,7 +1102,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v8:lk:${query}`;
+  return `web_search:v9:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
