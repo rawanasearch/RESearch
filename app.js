@@ -4768,7 +4768,13 @@ setTimeout(async()=>{
 .tt-scroll{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .tt-scroll::-webkit-scrollbar{display:none}
 .tt-slide{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;background:#000;overflow:hidden}
-.tt-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;border:0}
+.tt-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:linear-gradient(160deg,#1a1d29,#000 70%);border:0}
+/* rs-poster12: first-frame poster + loading spinner, no black Shorts frame */
+.tt-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tt-load{position:absolute;top:50%;left:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fe2c55;z-index:3;pointer-events:none;opacity:0;animation:ttSpin .8s linear infinite,ttLoadIn .01s linear .35s forwards}
+@keyframes ttSpin{to{transform:rotate(360deg)}}
+@keyframes ttLoadIn{to{opacity:1}}
+.tt-slide.rs-ready .tt-load{display:none}
 .tt-media.contain{object-fit:contain}
 .tt-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:14px;padding:calc(10px + env(safe-area-inset-top)) 14px 22px;background:linear-gradient(rgba(0,0,0,.55),transparent);pointer-events:none}
 /* rs-tap48: Google 48dp tap targets; 16px inputs stop iPhone focus-zoom */
@@ -4793,7 +4799,7 @@ setTimeout(async()=>{
 .tt-cap .tt-user{font-size:17px;font-weight:800;margin-bottom:6px}
 .tt-cap .tt-user span{font-weight:500;font-size:13px;opacity:.85}
 .tt-cap .tt-title{font-size:14px;line-height:1.45;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.tt-cap .tt-music{font-size:13px;white-space:nowrap;overflow:hidden}
+.tt-cap .tt-music{font-size:13px;white-space:nowrap;overflow:hidden;max-width:min(62vw,300px);-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
 .tt-cap .tt-music b{display:inline-block;padding-left:100%;animation:ttMarq 9s linear infinite;font-weight:500}
 @keyframes ttMarq{to{transform:translateX(-100%)}}
 .tt-prog{position:absolute;left:0;right:0;bottom:0;height:14px;z-index:6;cursor:pointer}
@@ -4865,13 +4871,13 @@ setTimeout(async()=>{
       media=it.kind==="image"
         ?`<img class="tt-media contain" data-tt-media src="${esc(src)}" alt="Shared photo" decoding="async" ${i===start?'fetchpriority="high"':'loading="lazy"'}>`
         :ttNear
-          ?`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" src="${esc(src)}" loop playsinline preload="${i===start?"auto":"metadata"}" ${window.TT_MUTED?"muted":""}></video>`
+          ?`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" src="${esc(src)}#t=0.1" loop playsinline preload="${i===start?"auto":"metadata"}" ${window.TT_MUTED?"muted":""}></video>`
           :`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" loop playsinline preload="none" ${window.TT_MUTED?"muted":""}></video>`;
     }else{
-      media=`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
+      media=(it.p==="yt"?`<img class="tt-poster" loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg">`:"")+`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
     }
     return `<section class="tt-slide" data-tt-i="${i}" data-tt-key="${esc(k)}" aria-label="Short ${i+1}">
-      ${media}
+      ${media}<div class="tt-load" data-tt-load aria-hidden="true"></div>
       <div class="tt-flash" data-tt-flash>▶</div><div class="tt-heart" data-tt-heart>❤️</div>
       <div class="tt-cap"><div class="tt-user">@${esc(ttUser(it))} <span>· ${esc(ttLabel(it))}</span></div>
         <div class="tt-title">${esc(ttTitle(it))}</div>
@@ -4902,7 +4908,8 @@ setTimeout(async()=>{
       if(v){
         v.muted=!!window.TT_MUTED;
         const ttNear=Math.abs(i-ttActive)<=1;
-        if(ttNear&&!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
+        if(ttNear&&!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc+"#t=0.1");
+        if(!v.dataset.rsReadyBound){v.dataset.rsReadyBound="1";const rsR=()=>sl.classList.add("rs-ready");v.addEventListener("canplay",rsR);v.addEventListener("playing",rsR);if(v.readyState>=3)rsR();}
         v.preload=i===ttActive?"auto":ttNear?"metadata":"none";
         if(i===ttActive){const p=v.play();if(p&&p.catch)p.catch(()=>{});}
         else v.pause();
@@ -4922,7 +4929,7 @@ setTimeout(async()=>{
   }
   function ttTogglePlay(sl){
     const v=sl&&sl.querySelector("video[data-tt-media]");if(!v)return;
-    if(!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
+    if(!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc+"#t=0.1");
     const fl=sl.querySelector("[data-tt-flash]");
     if(v.paused){const p=v.play();if(p&&p.catch)p.catch(()=>{});if(fl)fl.textContent="▶";}
     else{v.pause();if(fl)fl.textContent="⏸";}
@@ -7908,72 +7915,17 @@ td,th{overflow-wrap:anywhere}
     }else if(bar)bar.remove();
     return{pages,cur};
   }
-
-  /*RS_FEATURED_START*/
-  /* Google featured-snippet shapes (robot 4 run 10): how-to/recipe queries
-     get a numbered steps list extracted from sourced text (never invented);
-     when no real steps are in the snippets, the box lists the step-by-step
-     source pages instead of a definition. Definition queries get one short
-     paragraph (~60 words), not four bullets. */
-  function rsFeatured(q,sm,results){
-    const raw=String(q||"").trim();
-    const text=String((sm&&sm.text)||"").trim();
-    const sents=t=>String(t||"").split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>x.length>20);
-    const howto=/^(how\s+(to|do\s+i|can\s+i)|steps?\s+to|recipe\s+for)\b/i.test(raw)||/\b(recipe|step[-\s]by[-\s]step|ingredients)\b/i.test(raw);
-    const heading=howto?(raw.charAt(0).toUpperCase()+raw.slice(1)):((sm&&sm.title)||"Summary");
-    if(howto){
-      const verbs=/^(wash|rinse|soak|drain|add|pour|mix|stir|cook|boil|heat|preheat|place|put|cut|chop|combine|bring|reduce|cover|let|serve|open|click|select|choose|enter|fill|submit|visit|download|install|turn|press|set|remove|check|go\s+to|sign|create|upload|apply)\b/i;
-      const seen=new Set(),steps=[];
-      const pool=[text].concat((results||[]).filter(r=>!/youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url||"")).map(r=>r.snippet||""));
-      for(const chunk of pool){
-        const parts=String(chunk).split(/(?<=[.!?])\s+|\s*;\s*|\s+\d+[.)]\s+/);
-        for(let part of parts){
-          part=part.replace(/^step\s*\d+\s*[:.\-]\s*/i,"").trim();
-          if(part.length<15||part.length>190)continue;
-          if(!verbs.test(part))continue;
-          const key=part.toLowerCase().slice(0,60);
-          if(seen.has(key))continue;
-          seen.add(key);steps.push(part.replace(/\s+/g," "));
-          if(steps.length>=8)break;
-        }
-        if(steps.length>=8)break;
-      }
-      const intro=sents(text).slice(0,2).join(" ").slice(0,340);
-      if(steps.length>=3)return{kind:"steps",heading,intro,steps,sources:[]};
-      const sources=(results||[]).filter(r=>r.url&&!/wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url)
-        &&/recipe|how\s+to|step|ingredients|method|guide/i.test((r.title||"")+" "+(r.snippet||"")))
-        .slice(0,4).map(r=>{let host="";try{host=new URL(r.url).hostname.replace(/^www\./,"");}catch(e){}return{title:r.title||r.url,url:r.url,host};});
-      if(sources.length)return{kind:"howto-sources",heading,intro,steps:[],sources};
-      return{kind:"para",heading,intro,steps:[],sources:[]};
-    }
-    if(/^(what\s+is|what\s+are|define|definition\s+of|meaning\s+of|explain)\b/i.test(raw)||/\b(definition|meaning)\s*$/.test(raw)){
-      let para="",words=0;
-      for(const sent of sents(text)){
-        const w=sent.split(/\s+/).length;
-        if(words&&words+w>70)break;
-        para+=(para?" ":"")+sent;words+=w;
-        if(words>=45)break;
-      }
-      return{kind:"para",heading,intro:para||text.slice(0,340),steps:[],sources:[]};
-    }
-    return{kind:"bullets",heading,intro:"",steps:[],sources:[],bullets:sents(text).filter(x=>x.length>30).slice(0,3)};
-  }
-  /*RS_FEATURED_END*/
-  if(typeof window!=="undefined")window.RS_FEATURED=rsFeatured;
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb)return;
     if(wb.dataset.k&&wb.dataset.k!==lastK){lastK=wb.dataset.k;curPage=1;pending=0;}
     if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
     if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
       const sm=window.WEB_SUMMARY;
-      const f=rsFeatured((typeof Q==="string"&&Q)||"",sm,(typeof WEB_RS!=="undefined"&&WEB_RS)||[]);
-      const box=document.createElement("div");box.className="rs-summary";box.dataset.kind=f.kind;
-      box.innerHTML=`<h3>${esc(f.heading)}</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
-        +(f.intro?`<p>${esc(f.intro)}</p>`:"")
-        +(f.kind==="steps"?`<ol style="margin:10px 0 0;padding-left:22px">${f.steps.map(x=>`<li style="margin:6px 0;line-height:1.55">${esc(x)}</li>`).join("")}</ol>`:"")
-        +(f.kind==="howto-sources"?`<div style="margin-top:10px;font-weight:600">Step-by-step pages:</div><ol style="margin:6px 0 0;padding-left:22px">${f.sources.map(x=>`<li style="margin:6px 0;line-height:1.55"><a href="${esc(x.url)}">${esc(x.title)}</a>${x.host?` <span class="mu">— ${esc(x.host)}</span>`:""}</li>`).join("")}</ol>`:"")
-        +(f.kind==="bullets"&&f.bullets.length>1?`<ul style="margin:0;padding-left:20px">${f.bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:"")
-        +(f.kind==="bullets"&&f.bullets.length<=1?`<p>${esc(sm.text||"")}</p>`:"")
+      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
+      const box=document.createElement("div");box.className="rs-summary";
+      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
+                          :`<p>${esc(sm.text||"")}</p>`)
         +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
       const stats=wb.querySelector(".stats");
       if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
@@ -8033,18 +7985,7 @@ td,th{overflow-wrap:anywhere}
     if(!terms.length||topic.split(/\s+/).length>5)return [];
     if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
     const T=topic.charAt(0).toUpperCase()+topic.slice(1);
-    /* How-to queries: topic still carries the verb ("make kiribath"), so the
-       definition templates produced "What is make kiribath?". Use recipe/
-       how-to questions about the thing itself instead. */
-    const howto=/^how\s+(to|do\s+i|can\s+i)\b/i.test(raw)||/\brecipe\b/i.test(raw);
-    const thing=topic.replace(/^(make|cook|prepare|bake|create|do)\s+/i,"").trim()||topic;
-    const templates=howto?[
-      {q:`What ingredients do you need for ${thing}?`,kw:["ingredients","ingredient","need","needs"]},
-      {q:`How long does ${thing} take to make?`,kw:["minutes","minute","hours","hour","mins"]},
-      {q:`What is ${thing} served with?`,kw:["served","serve with","serving"]},
-      {q:`What is ${thing}?`,kw:["means","definition","traditional","is a ","is the "]},
-      {q:`${thing.charAt(0).toUpperCase()+thing.slice(1)} recipe in Sri Lanka`,kw:["sri lanka","lankan","sinhala"]},
-    ]:[
+    const templates=[
       {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
       {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
       {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
@@ -8175,7 +8116,7 @@ function ttHotelSearchCard(){
     </div>
     <button type="button" class="btn pri" data-ht-go style="margin-top:8px">🔎 මිල බලන්න</button>
     <div id="ht-result" role="status" style="margin-top:8px"></div>
-  </div>`+ttFreshStripHtml();
+  </div>`;
 }
 function ttHotelGo(){
   const v=id=>((document.getElementById(id)||{}).value||"").trim();
@@ -8186,7 +8127,7 @@ function ttHotelGo(){
   if(co&&co<=ci){out.innerHTML='<p class="mu" style="font-size:13px">Check-out දිනය, check-in දිනයට පස්සේ වෙන්න ඕන.</p>';return;}
   const checkout=co||ttIsoAdd(ci,1);
   const nights=Math.max(1,Math.round((new Date(checkout)-new Date(ci))/86400000));
-  try{localStorage.setItem("rs_hotel_search",JSON.stringify({dest,checkin:ci,checkout,adults:+adults,rooms:+rooms,children:+children,sort,freeCancel:fc}));}catch(e){}ttStamp("hotel");
+  try{localStorage.setItem("rs_hotel_search",JSON.stringify({dest,checkin:ci,checkout,adults:+adults,rooms:+rooms,children:+children,sort,freeCancel:fc}));}catch(e){}
   document.querySelectorAll("[data-ht-price]").forEach(a=>{const[nm,ar]=a.dataset.htPrice.split("|");a.href=ttHotelCardUrl(nm,ar);});
   const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
   out.innerHTML=`<b>${esc(dest)}</b> <span class="mu" style="font-size:12px">${esc(ci)} → ${esc(checkout)} · රාත්‍රී ${nights} · වැඩිහිටියන් ${esc(adults)} · කාමර ${esc(rooms)}${+children?` · ළමයින් ${esc(children)}`:""}</span>`
@@ -8203,7 +8144,7 @@ function ttWxLabel(code){
 }
 function ttTransportTab(){
   let st={};try{st=JSON.parse(localStorage.getItem("rs_transport")||"{}");}catch(e){}
-  const from=st.from||"Colombo",to=st.to||"Kandy",date=st.date&&st.date>=ttIsoPlus(0)?st.date:ttIsoPlus(7),ret=st.ret&&st.ret>=date?st.ret:"",pax=st.pax||1;
+  const from=st.from||"Colombo",to=st.to||"Kandy",date=st.date&&st.date>=ttIsoPlus(0)?st.date:ttIsoPlus(7),ret=st.ret||"",pax=st.pax||1;
   const opts=TT_PLACES.map(p=>`<option value="${esc(p[0])}">`).join("");
   const chips=TT_ROUTES.map(r=>`<button type="button" class="pill pill-btn" data-tr-route="${esc(r[0])}|${esc(r[1])}|${r[2]}" style="margin:2px;font-size:12px">${r[2]==="flights"?"✈️":r[2]==="train"?"🚆":"🚌"} ${esc(r[0])} → ${esc(r[1])}</button>`).join("");
   return `<p class="mu" style="font-size:13px">ගුවන් ගමන්, දුම්රිය, බස්, හෝටල් මිල සහ දින 7 කාලගුණය එකම තැනින්. මිල සහ වේලා partner/official site එකෙන් confirm කරන්න.</p>
@@ -8230,7 +8171,7 @@ function ttTransportTab(){
       <button type="button" class="btn" data-tr="maps">🧭 Map දිශා</button>
     </div>
     <div id="tr-out" role="status" style="margin-top:10px"></div>
-  </div>`+ttFreshStripHtml();
+  </div>`;
 }
 function ttTransportGo(mode){
   const v=id=>((document.getElementById(id)||{}).value||"").trim();
@@ -8238,9 +8179,9 @@ function ttTransportGo(mode){
   const out=document.getElementById("tr-out");if(!out)return;
   if(!from||!to){out.innerHTML='<p class="mu" style="font-size:13px">කොහෙන්ද සහ කොහෙටද කියලා දෙකම ලියන්න.</p>';return;}
   if(ret&&ret<date){out.innerHTML='<p class="mu" style="font-size:13px">එන දිනය, යන දිනයට පස්සේ දිනයක් වෙන්න ඕන.</p>';return;}
-  try{localStorage.setItem("rs_transport",JSON.stringify({from,to,date,ret,pax}));}catch(e){}ttStamp(mode);window.__ttLastMode=mode;
+  try{localStorage.setItem("rs_transport",JSON.stringify({from,to,date,ret,pax}));}catch(e){}
   const card=(href,title,sub)=>`<a class="btn" style="display:block;text-decoration:none;margin:6px 0;text-align:left" target="_blank" rel="noopener" href="${esc(href)}"><b>${title}</b><div class="mu" style="font-size:12px">${sub}</div></a>`;
-  const head=`<b>${esc(from)} → ${esc(to)}</b> <span class="mu" style="font-size:12px">${esc(date)}${ret?" → "+esc(ret):""} · මගීන් ${esc(pax)}</span>`+ttCheckedNote();
+  const head=`<b>${esc(from)} → ${esc(to)}</b> <span class="mu" style="font-size:12px">${esc(date)}${ret?" → "+esc(ret):""} · මගීන් ${esc(pax)}</span>`;
   if(mode==="flights"){
     out.innerHTML=head+card(ttFlightUrl(from,to,date,ret,pax,cabin),"✈️ Google Flights — මිල බලන්න","සියලු airlines, LKR මිල, දිනය අනුව")
       +card("https://www.srilankan.com","🇱🇰 SriLankan Airlines","Official site එකෙන් book කරන්න");
@@ -8263,7 +8204,17 @@ function ttTransportGo(mode){
   }else if(mode==="weather"){
     const c=ttPlaceCoord(to);
     if(!c){out.innerHTML=head+'<p class="mu" style="font-size:13px">මේ ස්ථානයට කාලගුණය නැහැ. ලැයිස්තුවේ නගරයක් තෝරන්න (උදා: Kandy, Ella, Dubai).</p>';return;}
-    ttWeather7(c,out,head,false);
+    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
+    gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000)
+      .then(d=>{
+        const dy=d&&d.daily;if(!dy||!dy.time){out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ.</p>';return;}
+        const rows=dy.time.map((t,i)=>{
+          const day=new Date(t+"T00:00:00").toLocaleDateString("si-LK",{weekday:"short",day:"numeric",month:"short"});
+          const rain=dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?` · 🌧️ ${dy.precipitation_probability_max[i]}%`:"";
+          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px"><span>${esc(day)}</span><span>${ttWxLabel(dy.weather_code[i])}</span><b>${Math.round(dy.temperature_2m_min[i])}°–${Math.round(dy.temperature_2m_max[i])}°C${rain}</b></div>`;
+        }).join("");
+        out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">Open-Meteo දත්ත. ගමනට කලින් නැවත බලන්න.</div></div>`;
+      }).catch(()=>{out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';});
   }
 }
 document.addEventListener("click",e=>{
@@ -8278,115 +8229,5 @@ document.addEventListener("click",e=>{
   if(e.target.closest("[data-ht-go]")){ttHotelGo();return;}
   const b=e.target.closest("[data-tr]");if(b)ttTransportGo(b.dataset.tr);
 });
-
-/*RS_TRAVEL_FRESH_START Travel data freshness: weather + exchange rates cached on device,
-   shown with an updated-at label, auto-refreshed at least hourly while Travel is open.
-   Flight/hotel/train/bus prices live on the partner/official site: links are rebuilt
-   fresh on every tap and stamped, so a stale price is never presented as current. */
-const TT_FRESH_MS=3600000; /* 1 hour */
-function ttAgeMin(at,now){return at?Math.max(0,Math.floor(((now||Date.now())-at)/60000)):null;}
-function ttIsStale(at,now,ms){return !at||((now||Date.now())-at)>(ms||TT_FRESH_MS);}
-function ttAgeLabel(at,now){
-  const m=ttAgeMin(at,now);if(m==null)return "තවම load කරලා නැහැ";
-  if(m<1)return "දැන්ම update වුණා";
-  if(m<60)return "විනාඩි "+m+"කට කලින් update වුණා";
-  const h=Math.floor(m/60);return "⚠️ පැය "+h+"කට කලින් update වුණේ — පරණයි, refresh කරන්න";
-}
-function ttClock(at){return at?new Date(at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";}
-function ttFreshGet(){try{return JSON.parse(localStorage.getItem("rs_travel_fresh")||"{}");}catch(e){return {};}}
-function ttStamp(k){try{const f=ttFreshGet();f[k]=Date.now();if(k!=="fx"&&k!=="weather")f.last=Date.now();localStorage.setItem("rs_travel_fresh",JSON.stringify(f));}catch(e){}ttUpdateFresh();}
-function ttCheckedNote(){const f=ttFreshGet();return f.last?` <span class="mu" style="font-size:11px">🕐 ${esc(ttClock(f.last))} ට check කළා · මිල partner site එකේ live, පැයකට වරක් නැවත බලන්න</span>`:"";}
-function ttFxCache(){try{return JSON.parse(localStorage.getItem("rs_travel_fx")||"null");}catch(e){return null;}}
-function ttFxRows(rates){
-  if(!rates||!rates.LKR)return "";
-  return ["USD","EUR","GBP","AED","SGD","INR"].filter(c=>rates[c]).map(c=>
-    `<span style="display:inline-block;margin:2px 8px 2px 0;font-size:13px"><b>${c}</b> Rs ${(rates.LKR/rates[c]).toFixed(2)}</span>`).join("");
-}
-function ttFreshStripHtml(){
-  const fx=ttFxCache(),f=ttFreshGet();
-  if((!fx||ttIsStale(fx.at))&&typeof setTimeout!=="undefined")setTimeout(()=>ttAutoFresh(),0);
-  const fxBody=fx&&fx.rates?ttFxRows(fx.rates):'<span class="mu" style="font-size:13px">මුදල් අනුපාත load වෙමින්…</span>';
-  return `<div class="card" data-tt-fresh style="margin-top:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <b>💱 මුදල් අනුපාත (LKR)</b>
-      <button type="button" class="btn" data-tt-refresh style="font-size:12px">↻ අලුත් කරන්න</button>
-    </div>
-    <div style="margin-top:4px">${fxBody}</div>
-    <div class="mu" style="font-size:11px;margin-top:4px">🕐 Exchange: ${esc(ttAgeLabel(fx&&fx.at))}${fx&&fx.at?" ("+esc(ttClock(fx.at))+")":""} · source open.er-api.com · පැයකට වරක් auto-refresh වෙනවා</div>
-    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))} · 🔎 අන්තිම මිල check එක: ${esc(ttAgeLabel(f.last))}</div>
-    <div class="mu" style="font-size:11px">✈️🏨🚆🚌 මිල සහ වේලා partner/official site එකේ live — link එක ඔබන හැම වතාවෙම අලුතින් හැදෙනවා. 🗺️ Map/ස්ථාන Google Maps live, 📷 photo ඔබපුවම load වෙනවා.</div>
-  </div>`;
-}
-function ttUpdateFresh(){
-  if(typeof document==="undefined")return;
-  document.querySelectorAll("[data-tt-fresh]").forEach(el=>{el.outerHTML=ttFreshStripHtml();});
-}
-let ttFxLoading=false,ttFxTriedAt=0;
-async function ttLoadFx(force){
-  const fx=ttFxCache();
-  if(!force&&fx&&!ttIsStale(fx.at)){ttUpdateFresh();return fx;}
-  if(ttFxLoading)return fx;
-  if(!force&&Date.now()-ttFxTriedAt<300000)return fx; /* failed recently: retry in 5 min, not in a loop */
-  ttFxLoading=true;
-  try{
-    const d=await gj("https://open.er-api.com/v6/latest/USD",9000);
-    if(d&&d.rates&&d.rates.LKR){
-      const rec={at:Date.now(),rates:d.rates};
-      try{localStorage.setItem("rs_travel_fx",JSON.stringify(rec));}catch(e){}
-      if(typeof RATES!=="undefined")RATES=d.rates;
-      ttStamp("fx");return rec;
-    }
-  }catch(e){ttFxTriedAt=Date.now();}
-  finally{ttFxLoading=false;ttUpdateFresh();}
-  return fx;
-}
-function ttWxCache(){try{return JSON.parse(localStorage.getItem("rs_travel_wx")||"null");}catch(e){return null;}}
-function ttRenderWx(c,dy,at,out,head){
-  const rows=dy.time.map((t,i)=>{
-    const day=new Date(t+"T00:00:00").toLocaleDateString("si-LK",{weekday:"short",day:"numeric",month:"short"});
-    const rain=dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?` · 🌧️ ${dy.precipitation_probability_max[i]}%`:"";
-    return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:13px"><span>${esc(day)}</span><span>${ttWxLabel(dy.weather_code[i])}</span><b>${Math.round(dy.temperature_2m_min[i])}°–${Math.round(dy.temperature_2m_max[i])}°C${rain}</b></div>`;
-  }).join("");
-  out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">🕐 ${esc(ttAgeLabel(at))} (${esc(ttClock(at))}) · Open-Meteo දත්ත · පැයකට වරක් auto-refresh වෙනවා</div></div>`;
-}
-async function ttWeather7(c,out,head,force){
-  const cache=ttWxCache();
-  if(!force&&cache&&cache.place===c.name&&cache.daily&&!ttIsStale(cache.at)){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
-  out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
-  try{
-    const d=await gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000);
-    const dy=d&&d.daily;if(!dy||!dy.time)throw new Error("no daily");
-    const rec={place:c.name,at:Date.now(),daily:dy};
-    try{localStorage.setItem("rs_travel_wx",JSON.stringify(rec));}catch(e){}
-    ttStamp("weather");ttRenderWx(c,dy,rec.at,out,head);
-  }catch(e){
-    if(cache&&cache.place===c.name&&cache.daily){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
-    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';
-  }
-}
-function ttAutoFresh(){
-  if(typeof document==="undefined"||document.hidden)return;
-  if(!document.querySelector("[data-tt-fresh]"))return;
-  const fx=ttFxCache();if(!fx||ttIsStale(fx.at))ttLoadFx(false);
-  const wx=ttWxCache();
-  if(window.__ttLastMode==="weather"&&wx&&ttIsStale(wx.at)){
-    const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
-    if(c&&out)ttWeather7(c,out,"",true);
-  }
-}
-if(typeof document!=="undefined"){
-  document.addEventListener("click",e=>{
-    if(!e.target.closest||!e.target.closest("[data-tt-refresh]"))return;
-    ttLoadFx(true);
-    const wx=ttWxCache();
-    if(window.__ttLastMode==="weather"&&wx){
-      const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
-      if(c&&out)ttWeather7(c,out,"",true);
-    }
-  });
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)ttAutoFresh();});
-  setInterval(ttAutoFresh,15000); /* checks every 15s; only fetches when data is over an hour old */
-}
-/*RS_TRAVEL_FRESH_END*/
-if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS};/*RS_HOTEL_SEARCH*/
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
