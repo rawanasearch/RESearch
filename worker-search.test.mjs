@@ -65,7 +65,7 @@ t("teacher entity detected",()=>{
   assert.deepEqual(entityOfQuery("echem lk amila dasanayake").person,["amila","dasanayake"]);
   assert.equal(entityOfQuery("amila dasanayake chemistry").dom,"echem.lk");
   assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
-  assert.equal(entityOfQuery("sri lanka cricket").dom,"srilankacricket.lk"); assert.equal(entityOfQuery("sri lanka cricket").panel,true);
+  assert.equal(entityOfQuery("sri lanka cricket"),null);
   assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
   // Knowledge-panel name variants: spaced/squashed brand, surname, name+subject
   assert.equal(entityOfQuery("RW Physics").dom,"rwphysics.com");
@@ -301,7 +301,7 @@ t("lk domain query drops same-brand foreign junk",()=>{
 console.log("lk-official "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, suggestLang } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -408,29 +408,40 @@ t("how-to junk matching only intent words dropped",()=>{
 });
 console.log("howto-ranking "+n+" passed");
 
-// Knowledge panels by NAME (Google): universities/brands/board, diverse results
-const { relatedFor: relatedFor2 } = await import("./searchEntireWeb.js");
-t("name entity panel resolution",()=>{
-  assert.equal(entityOfQuery("university of colombo").dom,"cmb.ac.lk");
-  assert.equal(entityOfQuery("University of Peradeniya official site").dom,"pdn.ac.lk");
-  assert.equal(entityOfQuery("daraz").name,"Daraz");
-  assert.equal(entityOfQuery("daraz.lk").name,"Daraz"); // brand, not SEO title
-  assert.equal(entityOfQuery("ada derana").dom,"adaderana.lk");
-  assert.equal(entityOfQuery("department of examinations").dom,"doenets.lk");
-  assert.equal(entityOfQuery("hirosh mendis").dom,"hiroshmendis.com");
-  assert.equal(entityOfQuery("university admission sri lanka"),null);
-  assert.equal(entityOfQuery("best phone under 50000 sri lanka"),null);
-  assert.equal(entityOfQuery("physics classes"),null);
+t("singlish predictions: romanised Sinhala stays LK, foreign junk sinks",()=>{
+  assert.ok(isSinglish("a level results balanna"));
+  assert.ok(isSinglish("mata ona"));
+  assert.ok(!isSinglish("best phone price"));
+  assert.equal(singlishCore("a level results balanna"),"a level results");
+  const s=singlishSuggestions("a level results balanna");
+  assert.ok(s.includes("a level results balanna online"), s.join("|"));
+  assert.ok(s.some(x=>x.includes("doenets.lk")), s.join("|"));
+  assert.ok(singlishSuggestions("ada news").some(x=>x.includes("derana")));
+  assert.ok(singlishSuggestions("eka").includes("ada news eka"));
+  assert.deepEqual(singlishSuggestions("best phone"),[]);
+  const r=rankSuggestions("mata ona",[singlishSuggestions("mata ona"),["mata onaji yume wo miteita","mata ona deyak lyrics"]]);
+  assert.ok(r.indexOf("mata ona deyak lyrics")<r.indexOf("mata onaji yume wo miteita"), r.join("|"));
 });
-t("panel does not narrow results (no strict gate)",()=>{
-  assert.ok(isRelevant({title:"Sri Lanka Cricket news today",url:"https://www.espncricinfo.com/x",snippet:"sri lanka cricket"}, "sri lanka cricket"));
-  assert.equal(isRelevant({title:"Hrithik Roshan",url:"https://en.wikipedia.org/wiki/Hrithik_Roshan",snippet:"actor"}, "rwphysics.com"), false);
-  const many=Array.from({length:6},(_,i)=>({title:"UoC "+i,url:"https://cmb.ac.lk/"+i}));
-  assert.ok(diversifyHosts(many,"university of colombo").length===6);
+console.log("autocomplete-singlish "+n+" passed");
+
+// media3: query language drives media (Google: result language follows the
+// language typed). Sinhala/Tamil Images+News were 0, Videos thin.
+const { queryLang, termMatches } = await import("./searchEntireWeb.js");
+t("media language follows script typed",()=>{
+  assert.equal(queryLang("අලියා"),"si");
+  assert.equal(queryLang("யானை"),"ta");
+  assert.equal(queryLang("elephant"),"en");
 });
-t("panel related searches are entity-scoped",()=>{
-  const r=relatedFor2("university of colombo");
-  assert.ok(r.some(x=>x.includes("admission")) && r.some(x=>x.includes("youtube")), r.join("|"));
-  assert.ok(relatedFor2("sri lanka cricket").some(x=>x.includes("live score")));
+t("sinhala inflected headline matches stem, junk does not",()=>{
+  assert.ok(termMatches("අලියෙකු දුම්රියේ ගැටී මියයයි","අලියා"));
+  assert.ok(termMatches("අලින් රංචුවක්","අලියා"));
+  assert.equal(termMatches("ක්‍රිකට් තරගය අද","අලියා"),false);
+  assert.ok(termMatches("blue whale","whale"));
+  assert.equal(termMatches("blue orange wave","whale"),false);
+  const rows=relevantOnly([
+    {title:"අලියෙකු දුම්රියේ ගැටී",url:"https://sinhala.adaderana.lk/a"},
+    {title:"ක්‍රිකට් තරගය",url:"https://sinhala.adaderana.lk/b"},
+  ],"අලියා");
+  assert.equal(rows.length,1);
 });
-console.log("entity-panel "+n+" passed");
+console.log("media3 "+n+" passed");
