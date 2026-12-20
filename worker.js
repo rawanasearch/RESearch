@@ -1446,11 +1446,21 @@ async function suggestFor(q) {
   // DuckDuckGo kl=lk-en and Google gl=lk return Sri-Lanka-localised
   // predictions keyless (verified: "best phone" -> "best phone in sri lanka",
   // "best phone mart negombo"); Bing has no working LK market param here.
-  const lists = await Promise.all([
+  const jobs = [
     grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=lk-en`),
     grab(`https://api.bing.com/osjson.aspx?query=${encodeURIComponent(q)}`),
     grab(`https://suggestqueries.google.com/complete/search?client=firefox&hl=en&gl=lk&q=${encodeURIComponent(q)}`),
-  ]);
+  ];
+  // Location signal the datacenter IP cannot give: for local/commercial
+  // intent ("best phone", "gold price") also ask for the Sri Lanka form of
+  // the query, the way Google localises predictions to where you are.
+  if (!/sri lanka|colombo|\.lk\b/i.test(q) &&
+      /\b(best|price|buy|shop|shops|near|under|cheap|deal|deals|offer|jobs|hotel|restaurant|weather|news|results|exam|course|classes|tuition|rent|salary)\b/i.test(q)) {
+    const first = q.toLowerCase().split(/\s+/)[0];
+    jobs.push(grab(`https://duckduckgo.com/ac/?q=${encodeURIComponent(q + " sri lanka")}&type=list&kl=lk-en`)
+      .then((l) => l.filter((x) => String(x).toLowerCase().startsWith(first))));
+  }
+  const lists = await Promise.all(jobs);
   const out = rankSuggestions(q, lists);
   if (out.length < 4) for (const t of relatedFor(q)) if (!out.includes(t.toLowerCase())) out.push(t.toLowerCase());
   return out.slice(0, 8);
@@ -2375,7 +2385,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2729,7 +2739,7 @@ export default {
       }
       const kbHits = kbSearch(query, 3);
       const sensitive = isSensitiveQuery(query);
-      const followups = overviewFollowups(query);
+      const followups = relatedFor(query).slice(0, 4);
       const disclaimer = sensitive
         ? "Health/money/legal topic ekak — sources check karala, professional advice ganna. AI overview eka weradi wenna puluwan."
         : "AI overview — sources check karanna, weradi thiyenna puluwan.";
@@ -2786,7 +2796,7 @@ export default {
       if (answer) return reply(answer, "ai");
       const extractive = extractiveOverview(sources);
       if (extractive) return reply(extractive, "extractive");
-      if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text} (${d.source || "RESearch knowledge"})`).join("\n"), "extractive");
+      if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text}`).join("\n"), "extractive");
       return reply("Top web search results found below:", "none");
     } catch (err) {
       return new Response(JSON.stringify({ error: err.message }), {
