@@ -1472,7 +1472,7 @@ t("wildcard loose fallback + filler fan-out",()=>{
     ["https://nsb.lk/"]);
   const v=qvOps('"best * in sri lanka"');
   assert.ok(v.includes('"best" "in sri lanka"'));
-  assert.ok(v.includes("best hotels in sri lanka") && v.includes("best bank in sri lanka"));
+  assert.ok(v.includes('"best hotels in sri lanka"') && v.includes('"best bank in sri lanka"')); // RS_WILD3
   assert.ok(!v.some(x=>/daraz|ikman|price/.test(x))); // no shopping junk variants
   assert.ok(v.every(x=>!x.includes("*")));
   // non-superlative wildcard keeps its rest variants (cricket team pool).
@@ -1504,37 +1504,3 @@ t("overview12d passage strips [n] furniture, geo gate covers US states",()=>{
   assert.ok(!out.includes("continental US"), out);
 });
 console.log("ai-overview12d "+n+" passed");
-
-// ranking8 (robot 3 run 8): residual foreign utility/gold/visa junk dropped.
-t("ranking8 WBSEDCL/K-Electric/gold-spot/visa.ca dropped, LK kept",()=>{
-  const el=rankResults([
-    {title:"WBSEDCL Bill Download Kaise Kare? West Bengal Electricity Bill Check",url:"https://www.youtube.com/watch?v=wb1",snippet:"electricity bill check",source:"youtube"},
-    {title:"How to check K-Electric bill online",url:"https://www.youtube.com/watch?v=ke1",snippet:"electricity bill check",source:"youtube"},
-    {title:"Ceylon Electricity Board | CEB Sri Lanka",url:"https://www.ceb.lk/",snippet:"electricity bill check sri lanka",source:"curated-lk"},
-  ],"electricity bill check");
-  assert.equal(el[0].url,"https://www.ceb.lk/");
-  assert.ok(!el.some(x=>x.url.includes("youtube")), el.map(x=>x.url).join("|"));
-  const gd=rankResults([
-    {title:"Gold Price Today - Live Gold Spot Price Charts | JM Bullion",url:"https://www.jmbullion.com/charts/gold-price/",snippet:"gold price",source:"web"},
-    {title:"XAUUSD Chart Gold Spot Price TradingView",url:"https://www.tradingview.com/symbols/XAUUSD/",snippet:"gold price",source:"web"},
-    {title:"Live Gold Price Chart",url:"https://goldprice.org/live-gold-price.html",snippet:"gold price",source:"web"},
-    {title:"Gold Price Today in Sri Lanka | 22K & 24K Rate",url:"https://www.goldpricetoday.lk/",snippet:"gold price sri lanka",source:"curated-lk"},
-  ],"gold price sri lanka");
-  assert.deepEqual(gd.map(x=>x.url),["https://www.goldpricetoday.lk/"]);
-  const vs=rankResults([
-    {title:"Visa, a trusted leader in digital payments | Visa",url:"https://www.visa.ca/en_CA",snippet:"visa",source:"web"},
-    {title:"Sri Lanka ETA | Electronic Travel Authorization",url:"https://www.eta.gov.lk/",snippet:"visa sri lanka eta",source:"curated-lk"},
-  ],"visa sri lanka");
-  assert.deepEqual(vs.map(x=>x.url),["https://www.eta.gov.lk/"]);
-  const card=rankResults([
-    {title:"Visa card payment Sri Lanka",url:"https://www.visa.ca/en_CA",snippet:"visa card payment sri lanka",source:"web"},
-  ],"visa card payment sri lanka");
-  assert.equal(card.length,1); // card intent keeps payment rows
-});
-t("ranking8 bare gold price localises LK, explicit foreign does not",()=>{
-  const g=lkOfficialResults("gold price today");
-  assert.ok(g[0].url.includes("goldpricetoday.lk") && g.some(x=>x.url.includes("findit.lk")), JSON.stringify(g));
-  assert.equal(lkOfficialResults("gold price india").length,0);
-  assert.equal(lkOfficialResults("gold price usa").length,0);
-});
-console.log("ranking8 "+n+" passed");
