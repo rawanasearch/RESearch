@@ -1163,7 +1163,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v3/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v4/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
