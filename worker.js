@@ -1381,13 +1381,13 @@ async function suggestFor(q) {
    Two backends, same code path:
    - D1 (env.DB, preferred): pages/postings/queue tables. Free tier ~100k rows
      written/day; a page costs ~32 rows (1 page + ~30 postings + queue churn),
-     so ~1,200 pages/day at 25 pages/run every 30 min is comfortably inside.
+     so ~1,248 pages/day at 13 pages/run every 15 min is comfortably inside.
      The real ceiling is Workers free subrequests (50/invocation): ~25 page
      fetches + robots/sitemaps per run fits; more needs Workers Paid.
    - KV fallback (POSTS_KV): postings are sharded into 16 idxs:<n> keys and a
      whole run's index is flushed once per shard, so a 20-page run costs
      ~20 page writes + <=16 shard writes + queue/stats ~= 40 writes (was ~21
-     writes PER PAGE). KV runs are throttled to every ~2h (cron is 30 min)
+     writes PER PAGE). KV runs are throttled to every ~2h (cron is 15 min)
      to stay far under the ~1,000 KV writes/day shared with posts/messages:
      ~240 pages/day. Legacy idx:<term> keys are still read by search.
    There are not "a million robots": CRAWL_CONCURRENCY parallel fetchers
@@ -1932,7 +1932,7 @@ export async function crawlStats(env) {
   return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
-    pagesPerDay: env.DB ? 1200 : 240,
+    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "13", 10) || 13) * 96 : 240,
     robots: Math.min(16, parseInt(env.CRAWL_CONCURRENCY || "8", 10) || 8),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
@@ -1943,10 +1943,10 @@ export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-  // KV write budget: cron fires every 30 min, KV mode crawls every ~2h.
+  // KV write budget: cron fires every 15 min, KV mode crawls every ~2h.
   if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
-  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
+  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "13" : "20"), 10) || 20;
   let queue = await loadQueue(env);
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
