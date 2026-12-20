@@ -27,6 +27,8 @@ export function normalizeQuery(raw) {
    query (අලියා) got setlang=en Bing, en Wikipedia and no LK news feeds,
    so Images/News returned 0. Detect the script typed and ask every
    upstream in that language (si/ta), like autocomplete already does. */
+/* queryLang/termMatches are defined once, below with termHit (duplicate
+   definitions from parallel whole-file pushes broke module load). */
 
 function normalizeUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
@@ -253,6 +255,92 @@ export function entityOfQuery(query) {
   }
   return null;
 }
+/* ---- Spelling correction (Google "Showing results for / Search instead for") ----
+   Google checks each query word against the most common spelling in its
+   index, corrects confident typos (transpositions, dropped letters) and
+   still offers the original wording. RESearch had only a tiny frontend
+   typo list, so "physcis", "sri lanka cricet" and "past papres" returned
+   0/junk live. Vocabulary = common search words + subjects + Sri Lanka
+   places/services + known teacher/brand entities. Strict gates so real
+   names are not hijacked: quoted/site:/domain/non-Latin queries untouched,
+   words already in the vocabulary untouched, same first letter, unique
+   best Damerau-Levenshtein candidate (distance 1, or 2 for long words). */
+const SPELL_VOCAB = new Set((`
+sri lanka colombo kandy galle jaffna negombo kurunegala anuradhapura trincomalee batticaloa matara
+physics chemistry biology maths mathematics science english sinhala tamil history geography
+commerce accounting economics business studies agriculture technology computing ict
+photosynthesis respiration gravity electricity magnetism algebra geometry calculus trigonometry
+exam exams results result past papers paper marking scheme syllabus notes tuition classes class
+teacher teachers school university admission scholarship ordinary advanced level grade
+cricket football rugby match matches score scores schedule fixtures highlights tournament
+news today latest breaking weather forecast rain temperature climate
+railway train timetable ticket tickets bus airport flight flights hotel hotels travel tour
+water board electricity ceb immigration passport visa police hospital doctor dengue symptoms
+phone phones price prices buy shop shopping daraz ikman keells singer abans laptop computer
+youtube facebook instagram tiktok whatsapp chatgpt gemini google research video videos image images
+official website login contact online download pdf free guide tutorial recipe recipes food
+kiribath sambol hoppers kottu rice curry chicken fish vegetable vegetables fruit fruits
+amila dasanayake roshan wickramaarachchi echem rwphysics
+what when where which who whom whose why how meaning definition define example examples
+best top under over near cheap quality review reviews offer offers sale discount
+government department examinations commission grants cut off marks zscore
+health medicine disease fever cough treatment vaccine blood pressure diabetes
+money bank loan interest salary jobs job vacancy vacancies course courses degree diploma
+movie movies song songs music lyrics singer actor actress drama serial episode
+sinhala medium english medium term test tests model question questions answer answers
+`).trim().split(/\s+/));
+const SPELL_FIXES = {
+  srilanka: "sri lanka", pastpapers: "past papers", pastpaper: "past paper",
+  fotosynthesis: "photosynthesis", photosyntesis: "photosynthesis",
+  chagpt: "chatgpt", catgpt: "chatgpt", watsapp: "whatsapp", youtub: "youtube",
+  facebok: "facebook", instgram: "instagram", tiktk: "tiktok",
+};
+function damerau(a, b, cap) {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > cap) return cap + 1;
+  let prev2 = null, prev = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= lb; j++) {
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        v = Math.min(v, prev2[j - 2] + 1); // transposition: physcis -> physics
+      cur.push(v); if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > cap) return cap + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[lb];
+}
+export function correctSpelling(rawQuery) {
+  const q = normalizeQuery(rawQuery);
+  if (!q || q.includes('"') || /(^|\s)site:/.test(q) || domainOfQuery(q)) return null;
+  if (/[^\x00-\x7F]/.test(q)) return null; // Sinhala/Tamil script: never guess
+  const words = q.split(" ");
+  const out = [], changed = [];
+  for (const w of words) {
+    if (SPELL_FIXES[w]) { out.push(SPELL_FIXES[w]); changed.push({ from: w, to: SPELL_FIXES[w] }); continue; }
+    if (w === "wether" && words.some((x) => SPELL_VOCAB.has(x) && /colombo|kandy|galle|jaffna|lanka|today|forecast/.test(x))) {
+      out.push("weather"); changed.push({ from: w, to: "weather" }); continue;
+    }
+    if (w.length < 4 || /\d/.test(w) || SPELL_VOCAB.has(w)
+      || (w.endsWith("s") && SPELL_VOCAB.has(w.slice(0, -1)))
+      || (w.endsWith("es") && SPELL_VOCAB.has(w.slice(0, -2)))) { out.push(w); continue; }
+    const cap = w.length >= 9 ? 2 : 1;
+    let best = null, bestD = cap + 1, secondD = cap + 1;
+    for (const cand of SPELL_VOCAB) {
+      if (cand[0] !== w[0] || Math.abs(cand.length - w.length) > cap) continue;
+      const d = damerau(w, cand, cap);
+      if (d < bestD) { secondD = bestD; bestD = d; best = cand; }
+      else if (d < secondD) secondD = d;
+    }
+    if (best && bestD <= cap && secondD > bestD) { out.push(best); changed.push({ from: w, to: best }); }
+    else out.push(w);
+  }
+  const corrected = out.join(" ");
+  return changed.length && corrected !== q ? { original: q, corrected, changed } : null;
+}
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   // Google matches the searcher's language: Sinhala/Tamil-script queries
@@ -317,6 +405,8 @@ export function relatedFor(query) {
   return [...new Set(base)].filter((x) => x !== q).slice(0, 8);
 }
 export function queryVariants(query, page = 1) {
+  const op = parseOperators(query);
+  if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
   const q = normalizeQuery(query);
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
@@ -759,10 +849,40 @@ export async function fetchWikipedia(query) {
 }
 /* Relevance gate: a result must match the query somewhere (title/url/snippet).
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
+/* Google search operators (restored: a parallel whole-file push dropped
+   these while their tests stayed): site:/filetype:/intitle:/-word/"phrase"
+   are filters, not topic terms. */
+export function parseOperators(query) {
+  const q = String(query || "");
+  const site = (q.match(/\bsite:([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || null;
+  const filetype = (q.match(/\bfiletype:([a-z0-9]+)/i) || [])[1]?.toLowerCase() || null;
+  const intitle = (q.match(/\bintitle:(\S+)/i) || [])[1]?.toLowerCase() || null;
+  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)/gi)].map((m) => m[1].toLowerCase());
+  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  const rest = q.replace(/\b(site|filetype|intitle):\S+/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+    .replace(/"/g, " ").replace(/\s+/g, " ").trim();
+  return { site, filetype, intitle, exclude, phrases, rest,
+    has: !!(site || filetype || intitle || exclude.length || phrases.length) };
+}
+export function applyOperators(items, query) {
+  const op = parseOperators(query);
+  if (!op.has) return items;
+  return (items || []).filter((it) => {
+    let host = "", path = "";
+    try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); } catch {}
+    if (op.site && !(host === op.site || host.endsWith("." + op.site) || host.endsWith(op.site))) return false;
+    if (op.filetype && !path.endsWith("." + op.filetype)) return false;
+    if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.exclude.some((w) => hay.includes(w))) return false;
+    if (op.phrases.some((ph) => !hay.includes(ph))) return false;
+    return true;
+  });
+}
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
   if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
-  return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
+  return [...new Set(normalizeQuery(parseOperators(query).rest).replace(/"/g, " ")
     .split(" ").filter((t) => (t.length > 2 || (/[^\x00-\x7F]/.test(t) && t.length >= 2)) && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
@@ -1626,8 +1746,16 @@ function startFresh(query, env, ctx, page = 1) {
   return job;
 }
 
-export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1) {
+export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1, opts = {}) {
   page = Math.min(10, Math.max(1, parseInt(page, 10) || 1));
+  // Google spelling: confident typos search the corrected query; the
+  // payload carries the correction so the SERP can show "Showing results
+  // for X / Search instead for Y" (exact=1 is that escape hatch).
+  const correction = opts.exact ? null : correctSpelling(rawQuery);
+  const payload = await searchCached(correction ? correction.corrected : rawQuery, env, ctx, page);
+  return correction ? { ...payload, correction } : payload;
+}
+async function searchCached(rawQuery, env = {}, ctx = null, page = 1) {
   const query = normalizeQuery(rawQuery) + (page > 1 ? `\u0001p${page}` : "");
   if (!query) return { query: "", results: [], cached: false, error: "empty query" };
 
