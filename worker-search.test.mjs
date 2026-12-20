@@ -270,3 +270,32 @@ t("wikipedia fetch capped per language", () => {
   assert.ok(src.includes("topHosts.size <= 3"));
 });
 console.log("wiki-cap " + n + " passed");
+
+// LK official/local coverage (2026-12-20): navigational local-service queries
+const { lkOfficialResults } = await import("./searchEntireWeb.js");
+t("lk official directory surfaces official sites",()=>{
+  assert.ok(lkOfficialResults("sri lanka railway timetable")[0].url.includes("railway.gov.lk"));
+  assert.ok(lkOfficialResults("a level results 2025 sri lanka")[0].url.includes("doenets.lk"));
+  assert.ok(lkOfficialResults("university admission sri lanka")[0].url.includes("ugc.ac.lk"));
+  assert.ok(lkOfficialResults("water board sri lanka")[0].url.includes("waterboard.lk"));
+  assert.ok(lkOfficialResults("immigration sri lanka")[0].url.includes("immigration.gov.lk"));
+  assert.ok(lkOfficialResults("colombo weather")[0].url.includes("meteo.gov.lk"));
+  assert.ok(curatedIntentResults("sri lanka railway timetable").length>=1);
+  assert.equal(lkOfficialResults("weather in london").length,0);
+  assert.equal(lkOfficialResults("indian passport").length,0);
+  assert.equal(lkOfficialResults("ugc.ac.lk").length,0); // domain query uses site itself
+});
+t("spelled a/o level + scholarship are exam intent",()=>{
+  assert.equal(queryIntent("a level results 2025 sri lanka"),"exam");
+  assert.equal(queryIntent("o level results sri lanka"),"exam");
+  assert.equal(queryIntent("grade 5 scholarship past papers sinhala"),"exam");
+  assert.ok(curatedIntentResults("a level results 2025 sri lanka").some(x=>x.url.includes("doenets.lk")));
+});
+t("lk domain query drops same-brand foreign junk",()=>{
+  assert.equal(isRelevant({title:"UGC",url:"https://ugc.com/",snippet:"user-generated content"},"ugc.ac.lk"),false);
+  assert.equal(isRelevant({title:"What is a UGC Creator?",url:"https://blog.example.com/ugc",snippet:""},"ugc.ac.lk"),false);
+  assert.ok(isRelevant({title:"University Grants Commission",url:"https://www.ugc.ac.lk/",snippet:""},"ugc.ac.lk"));
+  assert.ok(isRelevant({title:"Amila Chemistry",url:"https://www.facebook.com/AmilaChemistry",snippet:""},"echem.lk"));
+  assert.ok(isRelevant({title:"RW PHYSICS",url:"https://www.youtube.com/@rwphysics",snippet:""},"rwphysics.com"));
+});
+console.log("lk-official "+n+" passed");
