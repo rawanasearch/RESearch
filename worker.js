@@ -3417,7 +3417,7 @@ export default {
           ? "Me gana wishwasa karanna puluwan sources hambune na. Wena wachana walin search karala balanna."
           : "No reliable sources found for this yet. Try different search words.", "none");
       if (sensitive && sources.length < 2 && !kbHits.length)
-        return reply(extractiveOverview(sources) ||
+        return reply(extractiveOverview(sources, 4, query) ||
           "Sources madi nisa AI overview ekak denne na. Pahatha source eka balanna.", "extractive");
 
       const webContext = [
@@ -3458,7 +3458,7 @@ export default {
       // valid citation into the shown sources is not shown as AI text.
       if (answer && sources.length && !validCitations(answer, sources.length).length) answer = "";
       if (answer) return reply(answer, "ai");
-      const extractive = extractiveOverview(sources);
+      const extractive = extractiveOverview(sources, 4, query);
       if (extractive) return reply(extractive, "extractive");
       if (kbHits.length) return reply(kbHits.map((d) => `• ${d.text}`).join("\n"), "extractive");
       return reply("Top web search results found below:", "none");

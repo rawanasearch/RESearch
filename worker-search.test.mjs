@@ -966,3 +966,31 @@ t("news rss: itunes/image thumbs + publisher source tag",()=>{
   assert.equal(r[1].thumb,"https://img.example/b.jpg");
 });
 console.log("media6 "+n+" passed");
+
+// AI Overview run 10: furniture claims out, symptom list leads symptoms query
+t("overview10: primer/et-al furniture never a bullet, Read more off cards",()=>{
+  const src=overviewSources([
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+    {title:"Dengue virus infection",url:"https://nature.com/articles/x",snippet:"Dengue is an acute febrile disease caused by the Aedes mosquito-borne dengue viruses. In this Primer, Ooi et al. Read more"},
+    {title:"Symptoms of Dengue",url:"https://cdc.gov/dengue/signs-symptoms/index.html",snippet:"Symptoms of dengue can become severe within a few hours. Severe dengue is a medical emergency. Read more"},
+  ],6,"dengue");
+  const out=extractiveOverview(src,4,"dengue");
+  assert.ok(!/Primer|et al|Read more/i.test(out), out);
+  assert.ok(src.every(x=>!/read more/i.test(x.snippet)), JSON.stringify(src));
+  assert.ok(out.includes("high fever, headache"), out);
+});
+t("overview10: symptoms query leads with symptom list, not a statistic",()=>{
+  const src=overviewSources([
+    {title:"Symptoms of Dengue and Testing",url:"https://cdc.gov/dengue/signs-symptoms/index.html",snippet:"About 1 in 4 people infected with dengue will get sick. Symptoms typically begin 3 to 14 days after infection."},
+    {title:"Dengue fever",url:"https://en.wikipedia.org/wiki/Dengue_fever",snippet:"Dengue fever is a mosquito-borne disease caused by dengue virus. They may include a high fever, headache, vomiting, muscle and joint pains, and a characteristic skin rash."},
+    {title:"Dengue fever symptoms",url:"https://mayoclinic.org/dengue",snippet:"Mild dengue fever causes a high fever and flu-like symptoms. Most people recover within a week or so."},
+  ],6,"dengue symptoms");
+  const out=extractiveOverview(src,4,"dengue symptoms");
+  assert.ok(out.split("\n")[0].includes("high fever, headache"), out);
+});
+t("overview10: bare topic follow-ups do not re-ask the definition",()=>{
+  const f=overviewFollowups("photosynthesis");
+  assert.ok(!f.some(x=>x==="What is photosynthesis?"), JSON.stringify(f));
+  assert.ok(f.filter(x=>x.endsWith("?")).length>=3, JSON.stringify(f));
+});
+console.log("ai-overview10 "+n+" passed");

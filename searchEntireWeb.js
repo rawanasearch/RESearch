@@ -2342,7 +2342,8 @@ export function cleanSnippet(snippet) {
     // of the source text — cards must not show what the answer cleaned.
     .replace(/^key points?[:\s]+/i, "")
     .replace(/^pdf\s+[^.!?]{0,60}?\binfographic\s+/i, "")
-    .replace(/^(pdf|infographic)[:\s]+/i, "");
+    .replace(/^(pdf|infographic)[:\s]+/i, "")
+    .replace(/\s*\b(read|learn|see) more\s*$/i, "");
 }
 export function overviewSources(results, max = 6, query = "") {
   const ent = query ? entityOfQuery(query) : null;
@@ -2439,7 +2440,7 @@ function overviewFacet(t) {
   if (/caused by|spread by|transmitted|bite of|carried by/.test(x)) return "causes";
   return "other";
 }
-export function extractiveOverview(sources, maxBullets = 4) {
+export function extractiveOverview(sources, maxBullets = 4, query = "") {
   // Candidate claims: complete, cleaned sentences per source.
   const cands = [];
   (sources || []).forEach((src, si) => {
@@ -2452,6 +2453,8 @@ export function extractiveOverview(sources, maxBullets = 4) {
       // Hungry Lankan.") describe a page, they are not claims.
       .filter((t) => t.length >= 25
         && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
+        && !/^(in this|this) (primer|article|study|review|paper|guide|page|overview)\b/i.test(t)
+        && !/\bet al\.?$/i.test(t) && !/\b(read|learn) more\b/i.test(t)
         && !/website overview including|featured pages for/i.test(t)
         && !/\b(recipe|ingredients?|cooking tips)\b[^.!?]{0,50}—\s*\S/i.test(t));
     sentences.forEach((t, ti) => cands.push({ t, n: src.n, si, ti, facet: overviewFacet(t),
@@ -2463,12 +2466,17 @@ export function extractiveOverview(sources, maxBullets = 4) {
     const inter = [...c.words].filter((w) => p.words.has(w)).length;
     return c.words.size && inter / Math.min(c.words.size, p.words.size || 1) > 0.5;
   });
+  const symptomTerms = (t) => (t.toLowerCase().match(/high fever|headache|vomiting|muscle|joint pains?|skin rash|itching|nausea|fatigue|warning signs?/g) || []).length;
   const info = (c) => (c.facet !== "other" ? 2 : 0) + (/\d/.test(c.t) ? 1 : 0)
-    + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200;
+    + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200
+    + (symptomTerms(c.t) >= 2 ? 3 : 0) + (/\bmay include\b/i.test(c.t) ? 1 : 0);
   // Lead: first source's opening claim + its most informative
   // different-facet sentence (dengue: definition + the symptom list,
   // which the old first-sentences cut dropped).
-  const lead = cands[0];
+  const wantsSymptoms = /symptom|warning sign/i.test(query || "");
+  const lead = (wantsSymptoms
+    ? cands.filter((c) => c.facet === "symptoms").sort((a, b) => info(b) - info(a) || a.si - b.si)[0]
+    : null) || cands[0];
   chosen.push(lead); facets.add(lead.facet);
   const leadExtra = cands.filter((c) => c.si === lead.si && c !== lead
       && c.facet !== lead.facet && c.facet !== "definition" && !overlaps(c))
@@ -2531,7 +2539,7 @@ export function overviewFollowups(query) {
     return [`Which ${topic} is best value in Sri Lanka?`, `${cap} price in Sri Lanka`, `${cap} reviews`, `Where can I buy ${topic} in Sri Lanka?`];
   if (/^what (is|are)\b/.test(q))
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
-  return [`What is ${topic}?`, `Why is ${topic} important?`, `How does ${topic} work?`, `${cap} in Sri Lanka`];
+  return [`Why is ${topic} important?`, `How does ${topic} work?`, `What are examples of ${topic}?`, `${cap} in Sri Lanka`];
 }
 export function reconcileCitedSources(answer, sources) {
   // Google shows the pages that support the answer. Cards never cited
