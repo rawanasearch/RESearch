@@ -1515,19 +1515,56 @@ async function openWeather(){
     ${sug.length?`<div class="set-sec"><div class="set-h">අද ගැලපෙන දේවල්</div>${sug.map(([q,l])=>`<a class="btn" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="${esc(affLink(q))}">${esc(l)}</a>`).join("")}<p class="mu" style="font-size:12px">Affiliate links: මේවා මගින් ඔයාට ගාස්තුවක් නැතිව අපට කොමිෂන් ලැබිය හැකියි. (Affiliate disclosure)</p></div>`:""}`;
 }
 (function(){const el=document.getElementById("wx");if(!el)return;el.style.cursor="pointer";el.setAttribute("role","button");el.setAttribute("tabindex","0");el.addEventListener("click",openWeather);el.addEventListener("keydown",e=>{if(e.key==="Enter")openWeather();});})();
-/* Ads: only when config.js has your AdSense publisher id (ca-pub-...). Nothing loads otherwise. */
+/* RS_ADS_SLOTS1: Google AdSense slots ONLY inside Cricket + BANK tabs (Madusara 2026-12-21).
+   IDs live in config.js -> ads.adsenseClient (ca-pub-...) + ads.adsenseSlots.{cricketTop,cricketBottom,bankTop,bankBottom}.
+   No valid ID = labelled placeholder only, no Google script loads. AdMob IDs (config ads.admob) are for a future
+   native Android/iOS app: AdMob has no web SDK, so they are stored/validated here but never loaded in the PWA. */
 (function(){
-  const id=((window.RS_CONFIG||{}).adsenseClient||"").trim();
-  if(!/^ca-pub-\d+$/.test(id))return;
-  const s=document.createElement("script");
-  s.async=true;s.crossOrigin="anonymous";
-  s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(id);
-  document.head.appendChild(s);
-  const slot=document.createElement("div");slot.className="ad-slot";slot.setAttribute("aria-label","Advertisement");
-  slot.innerHTML=`<ins class="adsbygoogle" style="display:block" data-ad-client="${id}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
-  const feed=document.getElementById("feed");
-  if(feed)feed.appendChild(slot);
-  s.onload=()=>{try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}};
+  const cfg=()=>window.RS_CONFIG||{};
+  const adsCfg=()=>cfg().ads||{};
+  const client=()=>String(adsCfg().adsenseClient||cfg().adsenseClient||"").trim();
+  const slotId=n=>String((adsCfg().adsenseSlots||{})[n]||"").trim();
+  const validClient=id=>/^ca-pub-\d{10,}$/.test(id);
+  const validSlot=id=>/^\d{6,}$/.test(id);
+  const nodes={};let scriptDone=false;
+  function loadScript(){
+    if(scriptDone||!validClient(client()))return;scriptDone=true;
+    if(document.querySelector("script[data-rs-adsense]"))return;
+    const s=document.createElement("script");
+    s.async=true;s.crossOrigin="anonymous";s.dataset.rsAdsense="1";
+    s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(client());
+    document.head.appendChild(s);
+  }
+  window.rsAdSlot=function(name,tall){
+    return `<div class="rs-ad" data-rs-ad="${name}" aria-label="Advertisement" style="margin:14px 0">`
+      +`<div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:4px">Advertisement</div>`
+      +`<div style="min-height:${tall?250:90}px;display:grid;place-items:center;border:1px dashed var(--bd,#8886);border-radius:12px;padding:10px;text-align:center">`
+      +`<span class="mu" style="font-size:12px">📣 Google AdSense / AdMob ad space<br>Slot: ${name}</span></div></div>`;
+  };
+  window.rsAdsMount=function(root){
+    (root||document).querySelectorAll("[data-rs-ad]").forEach(box=>{
+      const name=box.getAttribute("data-rs-ad");
+      if(nodes[name]){box.replaceWith(nodes[name]);return;} /* keep filled ad across BANK re-renders */
+      const id=client(),slot=slotId(name);
+      if(!validClient(id)||!validSlot(slot))return; /* placeholder stays until Madusara adds IDs */
+      loadScript();
+      const wrap=document.createElement("div");
+      wrap.className="rs-ad";wrap.setAttribute("data-rs-ad",name);wrap.setAttribute("aria-label","Advertisement");wrap.style.margin="14px 0";
+      wrap.innerHTML=`<div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:4px">Advertisement</div>`
+        +`<ins class="adsbygoogle" style="display:block" data-ad-client="${id}" data-ad-slot="${slot}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+      box.replaceWith(wrap);nodes[name]=wrap;
+      try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}
+    });
+  };
+  window.rsAdsStatus=function(){
+    const a=adsCfg(),m=a.admob||{};
+    const appId=v=>/^ca-app-pub-\d{10,}~\d+$/.test(String(v||"").trim());
+    const unit=v=>/^ca-app-pub-\d{10,}\/\d+$/.test(String(v||"").trim());
+    return {adsenseClient:validClient(client()),
+      slots:Object.fromEntries(["cricketTop","cricketBottom","bankTop","bankBottom"].map(n=>[n,validSlot(slotId(n))])),
+      admob:{androidAppId:appId(m.androidAppId),iosAppId:appId(m.iosAppId),cricketBanner:unit(m.cricketBanner),bankBanner:unit(m.bankBanner)}};
+  };
+  loadScript(); /* Auto ads only when a real publisher id is configured */
 })();
 /* ---- Posts (Discover): composer + feed. Needs Google login, the subscription and a posts API to go live. ---- */
 (function(){
@@ -3855,10 +3892,11 @@ function openCricket(){
       <a class="btn pri" target="_blank" rel="noopener" href="https://www.espncricinfo.com/live-cricket-score" style="text-decoration:none;display:block">ESPNcricinfo — Live scores ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="https://www.cricbuzz.com/cricket-match/live-scores" style="text-decoration:none;display:block">Cricbuzz — Live scores ↗</a>
     </div>
+    ${rsAdSlot("cricketTop")}
     <h4 style="margin:14px 0 6px;font-size:15px">🏆 ජාතික කණ්ඩායම්</h4>
     <table style="width:100%;border-collapse:collapse;font-size:14px"><tbody>${rows}</tbody></table>
     <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>
-    <p class="mu" style="font-size:12px">Score සහ ශ්‍රේණි දත්ත ඒ වෙබ් අඩවිවලින් බලන්න. RESearch එකේ ඒවා cache කරන්නේ නැහැ.</p>`);
+    <p class="mu" style="font-size:12px">Score සහ ශ්‍රේණි දත්ත ඒ වෙබ් අඩවිවලින් බලන්න. RESearch එකේ ඒවා cache කරන්නේ නැහැ.</p>${rsAdSlot("cricketBottom",1)}`,()=>{if(window.rsAdsMount)rsAdsMount(document.getElementById("mbd"));});
 }
 
 
@@ -8496,6 +8534,7 @@ function rsBankRender(){
     <div style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
     <div style="font-size:12px;margin-top:6px">Payout threshold: ${RS_BANK_MIN.toLocaleString()} points (${pct}%)${ptsLeft?" · thawa "+ptsLeft.toLocaleString()+" points ona":" · ✅ payout ready!"}</div>
   </div>
+  ${rsAdSlot("bankTop")}
   <h4 style="margin:4px 0 8px">🎬 Creator Earnings</h4>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     ${stat("👥","Followers",rsBankFollowers===null?"…":followers.toLocaleString(),"Next Rs. reward: "+nextMs.toLocaleString())}
@@ -8563,7 +8602,8 @@ function rsBankRender(){
       <div id="bankAdminList" style="font-size:13px"></div>
     </div>
   </details>
-  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}`;
+  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}${rsAdSlot("bankBottom",1)}`;
+  if(window.rsAdsMount)rsAdsMount(mbd);
 }
 function openBank(){openM("🏦 BANK — Monetization","",()=>{rsBankRender();rsBankFetchFollowers();rsBankFetchMe();});}
 if(typeof window!=="undefined")window.openBank=openBank;

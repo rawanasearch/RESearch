@@ -1,0 +1,5 @@
+# RESearch app-ads.txt - Google AdMob authorized sellers (native app only).
+# After creating the AdMob app, replace the line below with your real publisher id, e.g.:
+# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+# NOTE: AdMob reads app-ads.txt at the developer website DOMAIN ROOT; a custom domain
+# (or root user site) is needed - the /RESearch/ project path alone will not verify.

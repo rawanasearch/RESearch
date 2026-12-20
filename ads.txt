@@ -1,2 +1,5 @@
-# Replace with your actual Google AdSense Publisher ID:
+# RESearch ads.txt - Google AdSense authorized sellers.
+# After AdSense approval, replace the line below with your real publisher id, e.g.:
 # google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+# NOTE: AdSense reads ads.txt at the DOMAIN ROOT. This site is a GitHub Pages project
+# path (/RESearch/), so a custom domain (or root user site) is needed for verification.
