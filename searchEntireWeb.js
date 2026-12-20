@@ -670,7 +670,7 @@ export const LK_OFFICIAL = [
     aliases: ["doenets", "examinations department", "department of examinations", "exam results sri lanka", "a level results", "o level results", "a/l results", "o/l results", "scholarship results", "උසස් පෙළ ප්‍රතිඵල", "සාමාන්‍ය පෙළ ප්‍රතිඵල", "විභාග ප්‍රතිඵල", "විභාග දෙපාර්තමේන්තුව", "உயர்தர முடிவுகள்", "சாதாரண தர முடிவுகள்", "பரீட்சை முடிவுகள்", "உயர்தர பெறுபேறுகள்", "சாதாரண தர பெறுபேறுகள்", "பெறுபேறுகள்"] },
   { url: "https://www.ugc.ac.lk/", title: "University Grants Commission Sri Lanka | UGC",
     snippet: "Official University Grants Commission of Sri Lanka — university admission, cut-off marks and state university information (ugc.ac.lk).",
-    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score cut off", "cut off marks sri lanka", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
+    aliases: ["ugc sri lanka", "university grants commission", "university admission sri lanka", "university admission", "z score sri lanka", "z-score sri lanka", "z score cut off", "university cut off marks", "z අගය", "විශ්වවිද්‍යාල ප්‍රතිපාදන", "විශ්වවිද්‍යාල ප්‍රවේශය"] },
   { url: "https://www.railway.gov.lk/", title: "Sri Lanka Railways | Train Timetable & Tickets",
     snippet: "Official Sri Lanka Railways website — train timetable, schedules, fares and seat reservations (railway.gov.lk).",
     aliases: ["railway timetable", "train timetable", "train timetable sri lanka", "sri lanka railway", "sri lanka railways", "train schedule sri lanka", "railway.gov.lk", "දුම්රිය කාලසටහන", "දුම්රිය", "ரயில் நேர அட்டவணை"] },
@@ -685,7 +685,7 @@ export const LK_OFFICIAL = [
     aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
-    aliases: ["meteo.gov.lk", "meteorology sri lanka", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
+    aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
     aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
@@ -777,9 +777,50 @@ export function curatedFoodResults(query) {
       snippet: `Authentic Sri Lankan ${topic} recipe, ingredients and cooking tips — Island Smile.`, source: "curated-lk", date: "" },
   ];
 }
+/* Google LK teacher directory: "<subject> teacher/classes sri lanka" means a
+   known Sri Lankan teacher's own site first, not a random YouTube video
+   (live: physics/maths teacher queries returned n=2, YouTube junk 1st,
+   rwphysics.com absent). Only verified teacher sites already in the index
+   seeds/entities; subjects without one fall through to normal search. */
+export function lkTeacherResults(query) {
+  const q = normalizeQuery(query);
+  if (!q || domainOfQuery(q)) return [];
+  if (/past papers?|marking scheme|\bresults?\b|ප්‍රතිඵල/.test(q)) return []; // exam intent keeps its set
+  if (/\b(india|indian|pakistan|usa|america|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+      && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
+  const wantsTeacher = /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති|ஆசிரியர்|வகுப்பு/.test(q);
+  if (!wantsTeacher) return [];
+  const subject = /physics|භෞතික|பௌதிக/.test(q) ? "physics"
+    : /chemistry|රසායන|இரசாயன/.test(q) ? "chemistry"
+    : /maths?\b|mathematics|ගණිත|கணித/.test(q) ? "maths"
+    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
+  if (!subject) return [];
+  const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
+    || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
+  if (!lkSignal) return [];
+  const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
+    snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
+  const bySubject = {
+    physics: [
+      { title: "RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes", url: "https://rwphysics.com/",
+        snippet: "A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).", source: "curated-lk", date: "" },
+      vertex],
+    chemistry: [
+      { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
+        snippet: "A/L Chemistry classes by Amila Dasanayake (අමිල දසනායක), Sri Lanka — Echem.lk.", source: "curated-lk", date: "" },
+      vertex],
+    maths: [vertex],
+    science: [
+      { title: "Hirosh Mendis | Science Classes Sri Lanka", url: "https://hiroshmendis.com/",
+        snippet: "Science classes by Hirosh Mendis, Sri Lanka — hiroshmendis.com.", source: "curated-lk", date: "" },
+      vertex],
+  };
+  return bySubject[subject] || [];
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
+  if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -844,6 +885,21 @@ export function curatedIntentResults(query, page = 1) {
       { title: `${capM} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka/mobile-phones?query=${encodeURIComponent(model)}`, snippet: `New and used ${model} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
       { title: `${capM} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capM} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
       { title: `${capM} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capM} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
+    ];
+  }
+  // Budget/category shopping is not only phones (live: "best laptop under
+  // 200000 sri lanka" n=1, a 2019 YouTube video). Google shows LK shops
+  // with prices for laptop/tv/fridge/tablet budget queries too.
+  const cat = (q.match(/\b(laptop|notebook|television|tv|fridge|refrigerator|washing machine|air conditioner|tablet|headphones|earbuds|smart ?watch|camera|printer|monitor)\b/) || [])[1];
+  if (intent === "shopping" && cat && !/phone|smartphone|mobile/.test(q)) {
+    const price = (q.match(/\d{4,7}/) || [""])[0];
+    const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
+    const capCat = cap(cat);
+    return [
+      { title: `${capCat}${under} in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(cat)}`, snippet: `Buy ${cat}${under} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka?query=${encodeURIComponent(cat)}`, snippet: `New and used ${cat}${under} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capCat}${under} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capCat}${under} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
     ];
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
@@ -1805,8 +1861,18 @@ export async function fetchYouTubeVideos(query) {
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
+/* Foreign utility junk: when the query is an LK local-utility lookup
+   (CEB/waterboard/NLB/railway/gold — lkOfficialResults hit), another
+   country's service is not a result, it is junk (live: electricity bill
+   check -> Pakistan PESCO/FESCO/LESCO + Texas; water bill -> NYC/Texas;
+   lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
+   gold -> US spot-price dealers). Explicit foreign queries never trigger
+   lkOfficialResults, so they are untouched. */
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|texas|dallas|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|india|indian|bangladesh|dubai|london)\b/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
+  const lkUtility = lkOfficialResults(query).length > 0;
+  const priceIntent = queryIntent(query) === "shopping";
   const siblings = panelEnt?.panel ? siblingEntityHosts(panelEnt) : new Set();
   const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3 && !["university", "sri", "lanka", "news", "super", "official"].includes(w));
@@ -1837,7 +1903,11 @@ export function rankResults(items, query, brandTerms = []) {
       let official = false;
       try { const hh = new URL(it.url).hostname.replace(/^www\./, "");
         official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh); } catch {}
-      score += official ? 150 : 60;
+      // Price intent: LK shops with prices are the answer, YouTube reviews
+      // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
+      let shop = false;
+      try { shop = /(^|\.)(daraz\.lk|ikman\.lk|singersl\.com|abansgroup\.com)$/i.test(new URL(it.url).hostname); } catch {}
+      score += official ? 150 : (priceIntent && shop) ? 135 : 60;
     }
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
@@ -1862,6 +1932,14 @@ export function rankResults(items, query, brandTerms = []) {
           || (/university/i.test(panelEnt.type || "") && /\.ac\.lk$/.test(h) && h !== panelEnt.dom);
         if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
       } catch {}
+    }
+    if (lkUtility && it.source !== "curated-lk") {
+      const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
+      let host = ""; try { host = new URL(it.url).hostname; } catch {}
+      if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
+      // "lottery results" is not an exam: exam-results pages are junk here.
+      if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
+      if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
     }
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score };
@@ -2206,7 +2284,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v24/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v25/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2229,7 +2307,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v34:lk:${query}`;
+  return `web_search:v35:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
