@@ -301,7 +301,7 @@ t("lk domain query drops same-brand foreign junk",()=>{
 console.log("lk-official "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, suggestLang } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -407,3 +407,19 @@ t("how-to junk matching only intent words dropped",()=>{
   assert.equal(r[0].url,"https://example.com/kiribath");
 });
 console.log("howto-ranking "+n+" passed");
+
+t("singlish predictions: romanised Sinhala stays LK, foreign junk sinks",()=>{
+  assert.ok(isSinglish("a level results balanna"));
+  assert.ok(isSinglish("mata ona"));
+  assert.ok(!isSinglish("best phone price"));
+  assert.equal(singlishCore("a level results balanna"),"a level results");
+  const s=singlishSuggestions("a level results balanna");
+  assert.ok(s.includes("a level results balanna online"), s.join("|"));
+  assert.ok(s.some(x=>x.includes("doenets.lk")), s.join("|"));
+  assert.ok(singlishSuggestions("ada news").some(x=>x.includes("derana")));
+  assert.ok(singlishSuggestions("eka").includes("ada news eka"));
+  assert.deepEqual(singlishSuggestions("best phone"),[]);
+  const r=rankSuggestions("mata ona",[singlishSuggestions("mata ona"),["mata onaji yume wo miteita","mata ona deyak lyrics"]]);
+  assert.ok(r.indexOf("mata ona deyak lyrics")<r.indexOf("mata onaji yume wo miteita"), r.join("|"));
+});
+console.log("autocomplete-singlish "+n+" passed");
