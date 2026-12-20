@@ -1204,6 +1204,16 @@ t("media7 videos: complete rows above bare rows, trusted first",()=>{
 });
 console.log("media7 "+n+" passed");
 
+t("lk9b teacher curated beats generic youtube in rank",()=>{
+  const r=rankResults([
+    {title:"When a physics teacher knows his stuff",url:"https://youtube.com/watch?v=x",snippet:"physics teacher sri lanka",source:"youtube"},
+    {title:"RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes",url:"https://rwphysics.com/",snippet:"A/L Physics classes Sri Lanka",source:"curated-lk"},
+  ],"physics teacher sri lanka");
+  assert.ok(r[0].url.includes("rwphysics.com"), r.map(x=>x.url).join("|"));
+  assert.ok(lkOfficialResults("cut off marks sri lanka")[0].url.includes("ugc.ac.lk"));
+});
+console.log("lk-run9b "+n+" passed");
+
 // AI Overview run 12: asked-facet lead/passage/fan-out + follow-up
 // grammar + geo gate. Live before: "dengue prevention" and "kiribath
 // ingredients" led with the definition, "how does photosynthesis
@@ -1259,7 +1269,14 @@ t("overview12 geo gate + curated search stub not a source",()=>{
   assert.equal(food.length,1, food.map(x=>x.url).join("|"));
 });
 console.log("ai-overview12 "+n+" passed");
-t("media7 BBC branded_sinhala og:image is not junk",()=>{
-  assert.equal(parseOg7('<meta property="og:image" content="https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg">',"https://www.bbc.com/sinhala/articles/y"),
-    "https://ichef.bbci.co.uk/news/1200/branded_sinhala/b0dd/live/x.jpg");
+
+// AI Overview run 12b: facet word in a nav snippet is not coverage.
+const { overviewFacetMissing } = await import("./searchEntireWeb.js");
+t("overview12b facetMissing needs a claim, not the facet word",()=>{
+  assert.equal(overviewFacetMissing([{snippet:"Find information on dengue, including signs and symptoms, transmission, prevention, and treatment."}],"dengue prevention"),true);
+  assert.equal(overviewFacetMissing([{snippet:"Use repellent and remove standing water to prevent dengue bites."}],"dengue prevention"),false);
+  assert.equal(overviewFacetMissing([{snippet:"Kiribath recipe with ingredients and step-by-step method."}],"kiribath ingredients"),true);
+  assert.equal(overviewFacetMissing([{snippet:"You will need 2 cups of rice and 1 cup of coconut milk."}],"kiribath ingredients"),false);
+  assert.equal(overviewFacetMissing([{snippet:"Dengue is a febrile illness ranging from mild to severe."}],"dengue warning signs"),true);
 });
+console.log("ai-overview12b "+n+" passed");

@@ -3294,7 +3294,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, reconcileCitedSources, curatedFoodResults, overviewPassage } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, overviewFollowups, reconcileCitedSources, curatedFoodResults, overviewPassage, overviewFacetMissing } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -3685,20 +3685,7 @@ export default {
       // the asked facet is missing from snippets (or coverage is
       // thin), read the top source pages (SSRF-guarded reader) and
       // ground on the passage that answers it, like Google does.
-      const facetMissing = /warning sign|severe/i.test(query)
-        ? !sources.some((x) => /warning signs?|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing/i.test(x.snippet))
-        : /symptom/i.test(query)
-        ? !sources.some((x) => /may include|high fever, headache/i.test(x.snippet)
-            || (x.snippet.toLowerCase().match(/high fever|headache|vomiting|skin rash|joint pains?/g) || []).length >= 2)
-        : /\bprevent(ion|ing)?\b|how to avoid\b/i.test(query)
-        ? !sources.some((x) => /prevent|repellent|mosquito bites|standing water/i.test(x.snippet))
-        : /\bingredients?\b/i.test(query)
-        ? !sources.some((x) => /ingredients?|cups? of|tablespoons?|you will need/i.test(x.snippet))
-        : /^how\b.*\b(make|cook|prepare|bake)\b/i.test(query)
-        ? !sources.some((x) => /\bcook|stir|simmer|boil/i.test(x.snippet) && !/prepared by cooking/i.test(x.snippet))
-        : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/i.test(query)
-        ? !sources.some((x) => /convert|light energy|chlorophyll|carbon dioxide/i.test(x.snippet))
-        : false;
+      const facetMissing = overviewFacetMissing(sources, query);
       if (sources.length && (facetMissing || sources.length < 3)) {
         await Promise.all(sources.slice(0, facetMissing ? 3 : 2).map(async (src) => {
           try {
