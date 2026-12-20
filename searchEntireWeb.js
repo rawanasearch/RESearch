@@ -846,6 +846,21 @@ export function curatedIntentResults(query, page = 1) {
       { title: `${capM} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capM} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
     ];
   }
+  // Budget/category shopping is not only phones (live: "best laptop under
+  // 200000 sri lanka" n=1, a 2019 YouTube video). Google shows LK shops
+  // with prices for laptop/tv/fridge/tablet budget queries too.
+  const cat = (q.match(/\b(laptop|notebook|television|tv|fridge|refrigerator|washing machine|air conditioner|tablet|headphones|earbuds|smart ?watch|camera|printer|monitor)\b/) || [])[1];
+  if (intent === "shopping" && cat && !/phone|smartphone|mobile/.test(q)) {
+    const price = (q.match(/\d{4,7}/) || [""])[0];
+    const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
+    const capCat = cap(cat);
+    return [
+      { title: `${capCat}${under} in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(cat)}`, snippet: `Buy ${cat}${under} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka?query=${encodeURIComponent(cat)}`, snippet: `New and used ${cat}${under} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capCat}${under} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
+      { title: `${capCat}${under} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capCat}${under} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
+    ];
+  }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,6}/) || [""])[0];
     const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
@@ -1762,8 +1777,18 @@ export async function fetchYouTubeVideos(query) {
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
+/* Foreign utility junk: when the query is an LK local-utility lookup
+   (CEB/waterboard/NLB/railway/gold — lkOfficialResults hit), another
+   country's service is not a result, it is junk (live: electricity bill
+   check -> Pakistan PESCO/FESCO/LESCO + Texas; water bill -> NYC/Texas;
+   lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
+   gold -> US spot-price dealers). Explicit foreign queries never trigger
+   lkOfficialResults, so they are untouched. */
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|texas|dallas|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|india|indian|bangladesh|dubai|london)\b/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
+  const lkUtility = lkOfficialResults(query).length > 0;
+  const priceIntent = queryIntent(query) === "shopping";
   const siblings = panelEnt?.panel ? siblingEntityHosts(panelEnt) : new Set();
   const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3 && !["university", "sri", "lanka", "news", "super", "official"].includes(w));
@@ -1794,7 +1819,11 @@ export function rankResults(items, query, brandTerms = []) {
       let official = false;
       try { const hh = new URL(it.url).hostname.replace(/^www\./, "");
         official = LK_OFFICIAL.some((e) => new URL(e.url).hostname.replace(/^www\./, "") === hh); } catch {}
-      score += official ? 150 : 60;
+      // Price intent: LK shops with prices are the answer, YouTube reviews
+      // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
+      let shop = false;
+      try { shop = /(^|\.)(daraz\.lk|ikman\.lk|singersl\.com|abansgroup\.com)$/i.test(new URL(it.url).hostname); } catch {}
+      score += official ? 150 : (priceIntent && shop) ? 135 : 60;
     }
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
@@ -1819,6 +1848,14 @@ export function rankResults(items, query, brandTerms = []) {
           || (/university/i.test(panelEnt.type || "") && /\.ac\.lk$/.test(h) && h !== panelEnt.dom);
         if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
       } catch {}
+    }
+    if (lkUtility && it.source !== "curated-lk") {
+      const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
+      let host = ""; try { host = new URL(it.url).hostname; } catch {}
+      if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
+      // "lottery results" is not an exam: exam-results pages are junk here.
+      if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
+      if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
     }
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score };
@@ -2163,7 +2200,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v23/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v24/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2186,7 +2223,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v33:lk:${query}`;
+  return `web_search:v34:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

@@ -921,3 +921,48 @@ t("curated stub is not a bullet; card snippet cleaned + not mid-word",()=>{
   assert.ok(card[0].snippet.startsWith("Photosynthesis is a critical"), card[0].snippet);
 });
 console.log("ai-overview9 "+n+" passed");
+
+// ranking6 (robot 3 run 6): foreign utility junk sink, shops above
+// YouTube on price intent, budget category shopping beyond phones.
+const { curatedIntentResults: curated6 } = await import("./searchEntireWeb.js");
+t("ranking6 foreign utility junk sinks below LK official",()=>{
+  const r=rankResults([
+    {title:"how to check electricity bill online on mobile in pakistan 2024",url:"https://youtube.com/watch?v=x",snippet:"pesco fesco bijli",source:"youtube"},
+    {title:"Ceylon Electricity Board | CEB Sri Lanka",url:"https://www.ceb.lk/",snippet:"electricity bills Sri Lanka",source:"curated-lk"},
+    {title:"Average Electric Bill in Dallas, TX",url:"https://powerwizard.com/electricity-costs/tx/dallas/",snippet:"electricity bill dallas texas",source:"web"},
+  ],"electricity bill check");
+  assert.equal(r[0].url,"https://www.ceb.lk/");
+  assert.ok(r.findIndex(x=>x.url.includes("ceb.lk"))<r.findIndex(x=>x.url.includes("youtube")), r.map(x=>x.url).join("|"));
+  const lot=rankResults([
+    {title:"Pennsylvania (PA) Lottery Results",url:"https://lotterypost.com/results/pa",snippet:"lottery results pennsylvania",source:"web"},
+    {title:"SLAS Open Exam Results 2021",url:"https://notes.lk/slas-open-exam-results",snippet:"exam results",source:"web"},
+    {title:"National Lotteries Board Sri Lanka | Lottery Results",url:"https://www.nlb.lk/results",snippet:"lottery results sri lanka",source:"curated-lk"},
+  ],"lottery results sri lanka");
+  assert.equal(lot[0].url,"https://www.nlb.lk/results");
+  assert.equal(lot[lot.length-1].url.includes("lotterypost")||lot[lot.length-1].url.includes("notes.lk"),true);
+  // explicit foreign query untouched: no LK utility sink
+  const pk=rankResults([
+    {title:"Pakistan electricity bill check pesco",url:"https://example.pk/bill",snippet:"pakistan electricity bill",source:"web"},
+    {title:"Random page",url:"https://example.com/",snippet:"electricity",source:"web"},
+  ],"electricity bill check pakistan");
+  assert.equal(pk[0].url,"https://example.pk/bill");
+});
+t("ranking6 price intent: LK shops above YouTube review",()=>{
+  const r=rankResults([
+    {title:"Samsung Galaxy A55 5G Review Price",url:"https://youtube.com/watch?v=y",snippet:"samsung galaxy a55 price",source:"youtube"},
+    {title:"Samsung Galaxy A55 price in Sri Lanka | Daraz.lk",url:"https://www.daraz.lk/catalog/?q=samsung%20galaxy%20a55",snippet:"samsung galaxy a55 price sri lanka",source:"curated-lk"},
+    {title:"Samsung Galaxy A55 for sale in Sri Lanka | ikman.lk",url:"https://ikman.lk/en/ads/sri-lanka/mobile-phones?query=a55",snippet:"samsung galaxy a55 sri lanka",source:"curated-lk"},
+  ],"samsung galaxy a55 price sri lanka");
+  assert.ok(r[0].url.includes("daraz.lk"), r.map(x=>x.url).join("|"));
+  assert.ok(r.findIndex(x=>x.url.includes("ikman"))<r.findIndex(x=>x.url.includes("youtube")));
+});
+t("ranking6 budget laptop/tv shopping curated LK shops",()=>{
+  const lap=curated6("best laptop under 200000 sri lanka");
+  assert.ok(lap.length>=3 && lap[0].url.includes("daraz.lk") && /laptop/i.test(lap[0].title), JSON.stringify(lap));
+  assert.ok(lap.some(x=>x.url.includes("ikman.lk")));
+  const tv=curated6("best tv under 100000 sri lanka");
+  assert.ok(tv.length>=3 && /tv/i.test(tv[0].title), JSON.stringify(tv));
+  // phone budget unchanged
+  assert.ok(curated6("best phone under 50000 sri lanka")[0].url.includes("daraz.lk/smartphones"));
+});
+console.log("ranking6 "+n+" passed");
