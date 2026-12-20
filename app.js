@@ -8146,6 +8146,15 @@ td,th{overflow-wrap:anywhere}
   .rs-paa-more{width:100%;border:0;border-top:1px solid var(--bd);background:transparent;color:var(--ac);padding:13px;font-size:15px;cursor:pointer;min-height:44px}`;
   document.head.appendChild(css);
   /*RS_PAA_BUILD_START*/
+  /* RS_PAA2 (robot 4 run 12): Google People also ask rows are real questions,
+     and the expanded answer is the passage that addresses that question.
+     Before: rows like "Photosynthesis in Sri Lanka" / "Photosynthesis past
+     papers and answers" (not questions), "What does photosynthesis need?",
+     "How to learn photosynthesis?", and the answer was the whole result
+     snippet even when the keyword signal was only in the page title.
+     Now: every row is a grammatical question (is/are by topic), the keyword
+     must appear in the answer sentence itself, and the answer is that
+     sentence (plus the next one when short), quoted from the snippet. */
   function rsPaaBuild(q,results){
     const raw=String(q||"").trim().replace(/\?+$/,"");
     if(raw.length<3||!Array.isArray(results)||results.length<3)return [];
@@ -8154,10 +8163,9 @@ td,th{overflow-wrap:anywhere}
     const terms=[...new Set(topic.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!stop.has(w)))];
     if(!terms.length||topic.split(/\s+/).length>5)return [];
     if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
-    const T=topic.charAt(0).toUpperCase()+topic.slice(1);
-    /* How-to queries: topic still carries the verb ("make kiribath"), so the
-       definition templates produced "What is make kiribath?". Use recipe/
-       how-to questions about the thing itself instead. */
+    const singularS=/\b(photosynthesis|physics|mathematics|maths|news|series|species|economics|politics|genetics|mechanics|optics|thermodynamics|business|process|gas|water|energy|electricity|gravity|friction|magnetism)$/i;
+    const plural=/s$/i.test(topic)&&!/ss$/i.test(topic)&&!singularS.test(topic);
+    const isAre=plural?"are":"is",doesDo=plural?"do":"does";
     const howto=/^how\s+(to|do\s+i|can\s+i)\b/i.test(raw)||/\brecipe\b/i.test(raw);
     const thing=topic.replace(/^(make|cook|prepare|bake|create|do)\s+/i,"").trim()||topic;
     const templates=howto?[
@@ -8165,40 +8173,50 @@ td,th{overflow-wrap:anywhere}
       {q:`How long does ${thing} take to make?`,kw:["minutes","minute","hours","hour","mins"]},
       {q:`What is ${thing} served with?`,kw:["served","serve with","serving"]},
       {q:`What is ${thing}?`,kw:["means","definition","traditional","is a ","is the "]},
-      {q:`${thing.charAt(0).toUpperCase()+thing.slice(1)} recipe in Sri Lanka`,kw:["sri lanka","lankan","sinhala"]},
+      {q:`How is ${thing} made in Sri Lanka?`,kw:["sri lanka","lankan","sinhala"]},
     ]:[
-      {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
-      {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
-      {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
+      {q:`What ${isAre} ${topic}?`,kw:["means","definition","refers to","is a ","is the ","are the "]},
+      {q:`Why ${isAre} ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
+      {q:`What is needed for ${topic}?`,kw:["need","needs","require","requires","necessary"]},
       {q:`What happens during ${topic}?`,kw:["during","converted","produces","produce","released","process"]},
-      {q:`How does ${topic} work?`,kw:["process","works","steps","through","during"]},
+      {q:`How ${doesDo} ${topic} work?`,kw:["process","works","steps","through"]},
       {q:`What are examples of ${topic}?`,kw:["example","examples","such as","including","types"]},
-      {q:`${T} in Sri Lanka`,kw:["sri lanka","lankan","colombo"]},
-      {q:`How to learn ${topic}?`,kw:["learn","guide","tutorial","lessons","classes","course","unit","study"]},
+      {q:`How is ${topic} taught in Sri Lanka?`,kw:["sri lanka","lankan","colombo","syllabus","taught"]},
+      {q:`How can you learn about ${topic}?`,kw:["learn","guide","tutorial","lessons","classes","course","unit","study"]},
       {q:`What are the types of ${topic}?`,kw:["types","kinds","categories","forms"]},
-      {q:`${T} past papers and answers`,kw:["past paper","past papers","marking scheme","answers","exam"]},
+      {q:`Where can you find ${topic} past papers and answers?`,kw:["past paper","past papers","marking scheme","answers","exam"]},
     ];
     const usedUrl=new Set();const usedAns=new Set();const out=[];
     for(const t of templates){
       if(t.q.toLowerCase()===raw.toLowerCase()+"?")continue;
-      if(t.q.endsWith("in Sri Lanka")&&/sri lanka/i.test(topic))continue;
-      let best=null,bestScore=0;
+      if(/Sri Lanka/i.test(t.q)&&/sri lanka/i.test(topic))continue;
+      let best=null,bestScore=0,bestAns="";
       for(const r of results){
-        const snip=String(r.snippet||"").trim();
+        const snip=String(r.snippet||"").trim().replace(/\s+/g," ");
         if(snip.length<60||!r.url||usedUrl.has(r.url))continue;
-        const hay=(String(r.title||"")+" "+snip).toLowerCase();
-        const termHits=terms.filter(w=>snip.toLowerCase().includes(w)).length;
-        if(!termHits||usedAns.has(snip.slice(0,80).toLowerCase()))continue;
-        const kwHits=t.kw.filter(w=>hay.includes(w)).length;
-        if(!kwHits)continue;
-        const score=termHits*3+kwHits*2+(snip.length<=320?1:0);
-        if(score>bestScore){bestScore=score;best=r;}
+        const sents=snip.split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>x.length>=30);
+        const pool=sents.length?sents:[snip];
+        for(let i=0;i<pool.length;i++){
+          const sent=pool[i],low=sent.toLowerCase();
+          if(usedAns.has(low.slice(0,80)))continue;
+          const kwHits=t.kw.filter(w=>low.includes(w)).length;
+          if(!kwHits)continue;
+          const termHits=terms.filter(w=>low.includes(w)).length;
+          const snipTerm=terms.some(w=>snip.toLowerCase().includes(w));
+          if(!snipTerm)continue;
+          const score=kwHits*3+termHits*2+(sent.length<=260?1:0);
+          if(score>bestScore){
+            bestScore=score;best=r;
+            bestAns=sent;
+            if(!termHits&&i>0&&pool[i-1].length+sent.length<=420)bestAns=pool[i-1]+" "+sent;
+            else if(sent.length<170&&pool[i+1]&&sent.length+pool[i+1].length<=420)bestAns=sent+" "+pool[i+1];
+          }
+        }
       }
-      /* Every question needs a topic match in the snippet plus a keyword
-         signal, so the quoted answer actually addresses the question. */
-      if(best&&bestScore>=5){
-        usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
-        let ans=String(best.snippet).trim();if(ans.length>420){ans=ans.slice(0,420);const cut=Math.max(ans.lastIndexOf(". "),ans.lastIndexOf("! "),ans.lastIndexOf("? "));ans=cut>180?ans.slice(0,cut+1):ans.replace(/\s+\S*$/,"")+"\u2026";}out.push({question:t.q,answer:ans,title:best.title||best.url,url:best.url});
+      if(best&&bestScore>=4&&bestAns.length>=30){
+        usedUrl.add(best.url);usedAns.add(bestAns.toLowerCase().slice(0,80));
+        let ans=bestAns;if(ans.length>420){ans=ans.slice(0,420);const cut=Math.max(ans.lastIndexOf(". "),ans.lastIndexOf("! "),ans.lastIndexOf("? "));ans=cut>180?ans.slice(0,cut+1):ans.replace(/\s+\S*$/,"")+"\u2026";}
+        out.push({question:t.q,answer:ans,title:best.title||best.url,url:best.url});
       }
     }
     return out.length>=2?out.slice(0,8):[];
