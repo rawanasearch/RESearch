@@ -200,6 +200,78 @@ export function entityOfQuery(query) {
   }
   return null;
 }
+/* Google search operators (Search Help "Refine Google searches"): quotes =
+   exact phrase, site: = only that site/domain suffix, -word = exclude,
+   filetype: = only that file type, before:/after: = date range; intitle:/
+   inurl: work in practice too. Live before: "site:gov.lk passport" leaked
+   usa.gov, "sri lanka cricket -wikipedia" and "intitle:cricket" collapsed
+   to 1 result because operator tokens were treated as topic words. Parse
+   them out, search the plain topic (+ native operator variants upstream),
+   then enforce the operators on the ranked pool. */
+export function parseOperators(raw) {
+  const q = normalizeQuery(raw);
+  const ops = { sites: [], excludeSites: [], filetypes: [], intitle: [], inurl: [],
+    exclude: [], phrases: [], before: "", after: "", plain: q, has: false };
+  let rest = q.replace(/-?"([^"]+)"/g, (m, phrase) => {
+    const p = phrase.trim(); if (!p) return " ";
+    if (m.startsWith("-")) { ops.exclude.push(p); return " "; }
+    ops.phrases.push(p); return ` ${p} `;
+  });
+  rest = rest.replace(/(^|\s)(-?)(site|filetype|ext|intitle|inurl|before|after):([^\s]+)/g,
+    (m, sp, neg, kind, val) => {
+      if (kind === "site") (neg ? ops.excludeSites : ops.sites).push(val.replace(/^www\./, ""));
+      else if (kind === "filetype" || kind === "ext") ops.filetypes.push(val.replace(/^\./, ""));
+      else if (kind === "intitle") { ops.intitle.push(val); return ` ${val} `; }
+      else if (kind === "inurl") { ops.inurl.push(val); return ` ${val} `; }
+      else if (kind === "before") ops.before = val;
+      else if (kind === "after") ops.after = val;
+      return " ";
+    });
+  rest = rest.replace(/(^|\s)-([^\s]+)/g, (m, sp, w) => {
+    if (w.length > 1) ops.exclude.push(w);
+    return " ";
+  });
+  ops.plain = rest.replace(/\s+/g, " ").trim();
+  ops.has = !!(ops.sites.length || ops.excludeSites.length || ops.filetypes.length ||
+    ops.intitle.length || ops.inurl.length || ops.exclude.length || ops.phrases.length ||
+    ops.before || ops.after);
+  return ops;
+}
+export function applyOperators(items, opsOrQuery) {
+  const ops = typeof opsOrQuery === "string" ? parseOperators(opsOrQuery) : opsOrQuery;
+  if (!ops?.has) return items;
+  const siteMatch = (host, site) => site.startsWith(".")
+    ? host.endsWith(site) : host === site || host.endsWith("." + site);
+  const beforeT = ops.before ? Date.parse(ops.before) : NaN;
+  const afterT = ops.after ? Date.parse(ops.after) : NaN;
+  return (items || []).filter((item) => {
+    let host = "", path = "";
+    try { const u = new URL(item.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); }
+    catch { return false; }
+    if (ops.sites.length && !ops.sites.some((site) => siteMatch(host, site))) return false;
+    if (ops.excludeSites.some((site) => siteMatch(host, site))) return false;
+    if (ops.filetypes.length && !ops.filetypes.some((ext) =>
+      path.endsWith("." + ext) || item.kind === ext)) return false;
+    const title = (item.title || "").toLowerCase();
+    const hay = `${title} ${item.url || ""} ${item.snippet || ""} ${host}`.toLowerCase();
+    if (!ops.intitle.every((w) => title.includes(w))) return false;
+    if (!ops.inurl.every((w) => (item.url || "").toLowerCase().includes(w))) return false;
+    if (!ops.phrases.every((p) => hay.includes(p))) return false;
+    for (const w of ops.exclude) {
+      const hit = w.includes(" ") ? hay.includes(w)
+        : new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(hay);
+      if (hit) return false;
+    }
+    // Dates are sparse in our pool: drop only results whose known date is
+    // outside the range, never empty the page over missing metadata.
+    const t = item.date ? Date.parse(item.date) : NaN;
+    if (!Number.isNaN(t)) {
+      if (!Number.isNaN(beforeT) && t >= beforeT) return false;
+      if (!Number.isNaN(afterT) && t < afterT) return false;
+    }
+    return true;
+  });
+}
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   // Google matches the searcher's language: Sinhala/Tamil-script queries
@@ -257,6 +329,17 @@ export function relatedFor(query) {
 }
 export function queryVariants(query, page = 1) {
   const q = normalizeQuery(query);
+  const ops = parseOperators(q);
+  if (ops.has) {
+    // Operator query: upstream gets the native operator form (Bing honours
+    // site:/filetype:) plus the plain topic; applyOperators enforces it.
+    const plain = ops.plain || q;
+    const sitePart = ops.sites[0] ? ` site:${ops.sites[0]}` : "";
+    const ftPart = ops.filetypes[0] ? ` filetype:${ops.filetypes[0]}` : "";
+    return [...new Set([q, `${plain}${sitePart}${ftPart}`.trim(), plain,
+      ops.sites[0] && `${plain} ${ops.sites[0]}`,
+      ops.filetypes[0] && `${plain} ${ops.filetypes[0]}`].filter(Boolean))].slice(0, 8);
+  }
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
   let v;
@@ -673,7 +756,7 @@ export async function fetchWikipedia(query) {
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
   if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
-  return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
+  return [...new Set(parseOperators(query).plain
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
@@ -1378,6 +1461,7 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
@@ -1406,7 +1490,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v7/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v8/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1429,15 +1513,17 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v16:lk:${query}`;
+  return `web_search:v17:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
-  const summary = page === 1 ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
+  const plainQ = parseOperators(query.replace(/\u0001p\d+$/, ""));
+  const summary = page === 1 && !plainQ.has
+    ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
   const payload = {
     query, page, hasMore: !!up.hasMore, summary, entity: up.entity || null,
-    related: page === 1 ? relatedFor(query.replace(/\u0001p\d+$/, "")) : [],
+    related: page === 1 ? relatedFor(plainQ.plain || query.replace(/\u0001p\d+$/, "")) : [],
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,

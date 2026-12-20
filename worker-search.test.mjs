@@ -18,6 +18,25 @@ t("extract readable",()=>{const d=extractReadable(`<html><head><title>Test &amp;
  assert.ok(d.blocks.some(b=>b.t==="p"&&b.text.includes("Long paragraph")));assert.ok(!JSON.stringify(d).includes("alert"));
  assert.equal(d.links[0].url,"https://example.com/next")});
 console.log(n+" passed");
+// Google search operators: site:/filetype:/intitle:/-word/"phrase" are filters
+const { parseOperators, applyOperators, relevanceTerms: relTermsOps, queryVariants: qvOps } = await import("./searchEntireWeb.js");
+t("operators parse+filter",()=>{
+  const items=[
+    {title:"Passport Sri Lanka",url:"https://www.immigration.gov.lk/passport",snippet:"apply"},
+    {title:"Passport USA",url:"https://travel.state.gov/passports",snippet:"apply"},
+    {title:"Sri Lanka Cricket Wikipedia",url:"https://en.wikipedia.org/wiki/Sri_Lanka_cricket",snippet:"team"},
+    {title:"Sri Lanka Cricket official",url:"https://srilankacricket.lk/",snippet:"team"},
+    {title:"Physics past paper",url:"https://notes.lk/a.pdf",snippet:"a level"},
+    {title:"Physics notes",url:"https://notes.lk/a",snippet:"a level"}];
+  assert.deepEqual(applyOperators(items,"site:gov.lk passport").map(x=>x.url),["https://www.immigration.gov.lk/passport"]);
+  assert.ok(!applyOperators(items,"sri lanka cricket -wikipedia").some(x=>x.url.includes("wikipedia")));
+  assert.deepEqual(applyOperators(items,"filetype:pdf physics").map(x=>x.url),["https://notes.lk/a.pdf"]);
+  assert.ok(applyOperators(items,"intitle:cricket sri lanka").every(x=>/cricket/i.test(x.title)));
+  assert.equal(parseOperators("sri lanka cricket").has,false);
+  assert.deepEqual(relTermsOps("sri lanka cricket -wikipedia"),["cricket"]);
+  assert.ok(qvOps("site:gov.lk passport").some(x=>x.includes("site:gov.lk")));
+});
+console.log("operators "+n+" passed");
 
 // v172: relevance gate, domain queries, query variants
 const { isRelevant, domainOfQuery, queryVariants } = await import("./searchEntireWeb.js");
@@ -65,7 +84,7 @@ t("teacher entity detected",()=>{
   assert.deepEqual(entityOfQuery("echem lk amila dasanayake").person,["amila","dasanayake"]);
   assert.equal(entityOfQuery("amila dasanayake chemistry").dom,"echem.lk");
   assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
-  assert.equal(entityOfQuery("sri lanka cricket"),null);
+  assert.equal(entityOfQuery("sri lanka cricket").dom,"srilankacricket.lk"); // knowledge-panel entity
   assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
   // Knowledge-panel name variants: spaced/squashed brand, surname, name+subject
   assert.equal(entityOfQuery("RW Physics").dom,"rwphysics.com");
