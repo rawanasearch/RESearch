@@ -9651,7 +9651,7 @@ body.javes-open #javesFab{display:none}
 #javesPanel iframe{flex:1;border:0;width:100%;background:#131314}
 #javesDrag{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:ew-resize;touch-action:none}
 @media(min-width:769px){body.javes-open{padding-right:var(--javes-w,400px)}}
-@media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{bottom:76px}}
+@media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{right:12px;bottom:calc(72px + env(safe-area-inset-bottom,0px));padding:10px 15px;font-size:13px}body.kb-open #javesFab{display:none}}
 </style>
 <button id="javesFab" type="button" aria-label="STARK side panel open karanna">⚡ Ask STARK</button>
 <aside id="javesPanel" aria-label="STARK AI side panel" aria-hidden="true">
