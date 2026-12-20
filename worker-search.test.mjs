@@ -329,7 +329,7 @@ t("lk domain query drops same-brand foreign junk",()=>{
 console.log("lk-official "+n+" passed");
 
 // autocomplete: LK-localised ranking + trending (Google-style)
-const { rankSuggestions, parseTrendingRss, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
+const { rankSuggestions, parseTrendingRss, rankTrending, suggestLang, isSinglish, singlishCore, singlishSuggestions } = await import("./worker.js");
 t("suggest ranking: agreement + LK + prefix win, deterministic",()=>{
   const r=rankSuggestions("best phone",[
     ["best phone in sri lanka","best phone mart negombo","best phones 2026"],
@@ -345,6 +345,22 @@ t("suggest ranking drops urls and exact query",()=>{
 t("trending rss parse",()=>{
   const r=parseTrendingRss("<rss><channel><title>Daily Search Trends</title><item><title>Sri Lanka Cricket</title></item><item><title><![CDATA[gold price &amp; lk]]></title></item></channel></rss>");
   assert.deepEqual(r,["sri lanka cricket","gold price & lk"]);
+});
+t("suggest junk filter + typed words kept + LK over US plans",()=>{
+  const ada=rankSuggestions("ada news",[["ada news sinhala","ada derana sinhala news"],[],["ada newspaper ada ok","ada newsletter","ada news crypto","ada news today"]]);
+  assert.ok(!ada.some(x=>/ada ok|newsletter|crypto/.test(x)), ada.join("|"));
+  assert.equal(ada[0],"ada news sinhala");
+  const al=rankSuggestions("a level results balanna",[["a level results balanna online","a level results balanna sri lanka"],[],["a level sri lanka","a level results sri lanka"]]);
+  assert.ok(al.indexOf("a level results sri lanka")<al.indexOf("a level sri lanka"), al.join("|"));
+  const bp=rankSuggestions("best phone",[[],["best phone plans","best phone sri lanka","best phone in sri lanka under 50000"],[]]);
+  assert.ok(bp.indexOf("best phone sri lanka")<bp.indexOf("best phone plans"), bp.join("|"));
+});
+t("trending LK-weighted, nothing dropped",()=>{
+  const r=rankTrending(["arsenal vs man utd","al-nassr vs al kholood","දිවයින","bigg boss tamil season 10","harshitha samarawickrama","sl w vs aus w"]);
+  assert.equal(r.length,6);
+  assert.equal(r[0],"දිවයින");
+  assert.ok(r.indexOf("sl w vs aus w")<r.indexOf("arsenal vs man utd"), r.join("|"));
+  assert.ok(r.indexOf("bigg boss tamil season 10")>r.indexOf("harshitha samarawickrama"), r.join("|"));
 });
 console.log("autocomplete "+n+" passed");
 
