@@ -30,4 +30,5 @@ ok(bot.includes("applyStarkMode")&&bot.includes('BOT_NAME = IS_STARK ? "STARK"')
 ok(bot.includes("starkGeminiChip"),"stark gemini chip main screen");
 ok(bot.includes("E wada **JAVES ta witharai**"),"stark no github/accounts");
 ok(bot.includes('ai: IS_STARK ? "stark"'),"stark payload ai");
+ok(bot.includes("starkUserName")&&bot.includes("never call everyone Madusara"),"stark user name only");
 console.log(`javes-panel ${n}/${n} pass`);

@@ -1471,8 +1471,24 @@
   var DEFAULT_WORKER = "https://madusara-ai-bot.amindamadusara93.workers.dev";
   /* ⚡ STARK mode (ai=stark): public AI assistant — GitHub/personal accounts na, ewa JAVES ta witharai */
   var IS_STARK = /[?&]ai=stark\b/.test(location.search);
-  var STARK_PERSONA = "You are STARK, a public AI assistant in RESearch. Help with chat, search, voice, photos, files, goals and reminders. You have NO access to Madusara's GitHub or personal accounts — those belong to JAVES only.";
+  var STARK_PERSONA = "You are STARK, a public AI assistant in RESearch for everyone. Help with chat, search, voice, photos, files, goals and reminders. Address the user by their own name only when it is provided to you; never assume the user is Madusara and never call everyone Madusara. You have NO access to anyone's GitHub or personal accounts — those belong to JAVES only.";
   var BOT_NAME = IS_STARK ? "STARK" : "JAVES";
+  /* STARK hamotama Madusara kiyanne na — login una user ge nama witharai, nathnam nama na */
+  function starkUserName(){
+    try{
+      var raw=localStorage.getItem("rs_user"); if(!raw) return "";
+      var u=JSON.parse(raw); var n=String((u&&(u.username||u.name||u.displayName))||"").trim();
+      return /^[A-Za-z][A-Za-z0-9_ .'-]{0,39}$/.test(n)?n:"";
+    }catch(e){ return ""; }
+  }
+  function starkNameFix(text){
+    if(!IS_STARK) return text;
+    var n=starkUserName();
+    if(n==="Madusara") return text;
+    var out=String(text);
+    if(n) return out.replace(/Madusara/g,n);
+    return out.replace(/, Madusara/g,"").replace(/Madusara, /g,"").replace(/ Madusara/g,"").replace(/Madusara/g,"oba");
+  }
   if (IS_STARK) document.title = "⚡ STARK — RESearch AI assistant";
   /* ⚡ STARK branding + hide GitHub/personal accounts (JAVES only) */
   function applyStarkMode(){
@@ -1483,7 +1499,7 @@
     var ht=document.getElementById("headTitle"); if(ht) ht.textContent="⚡ STARK";
     var inp=document.getElementById("input"); if(inp) inp.placeholder="STARK ta command ekak denna...";
     var vl=document.getElementById("voiceModeLabel"); if(vl) vl.textContent="✨ STARK Live — katha karanna";
-    var greet=document.querySelector("#greetBar span"); if(greet) greet.textContent="Ayubowan Madusara. Mama STARK — RESearch AI assistant. Oyata mokakda ona?";
+    var greet=document.querySelector("#greetBar span"); if(greet) greet.textContent="Ayubowan"+(starkUserName()?" "+starkUserName():"")+". Mama STARK — RESearch AI assistant. Oyata mokakda ona?";
     var orb=document.getElementById("orbWrap"); if(orb) orb.setAttribute("aria-label","STARK orb eka");
     ["accPanel","ghPanel","aboutPanel","ghChip","accChip","modeToggle","personas"].forEach(function(id){
       var el=document.getElementById(id); if(el) el.style.display="none"; });
@@ -2155,7 +2171,7 @@
   }
 
   function welcomeText(){
-    if (IS_STARK) return "Ayubowan Madusara. Mama **⚡ STARK** — RESearch AI assistant.\n\n- 🌐 Internet search sources ekka, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadanna, 📝 Canvas, 🎯 goals, ⏰ reminders\n- 🎨 Image, 🖼️ photo, 🎙️ voice, 🌤️ weather\n\n**API key ekak one na** — kamathi nam witharak ✨ Gemini key ekak connect karanna puluwan (key eka phone eke witharai).";
+    if (IS_STARK) return "Ayubowan"+(starkUserName()?" "+starkUserName():"")+". Mama **⚡ STARK** — RESearch AI assistant.\n\n- 🌐 Internet search sources ekka, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadanna, 📝 Canvas, 🎯 goals, ⏰ reminders\n- 🎨 Image, 🖼️ photo, 🎙️ voice, 🌤️ weather\n\n**API key ekak one na** — kamathi nam witharak ✨ Gemini key ekak connect karanna puluwan (key eka phone eke witharai).";
     var p = personaById(activeChat().persona);
     return "Ayubowan Madusara. Mama **JAVES** — Tony ekka ekathu una oyage **ekama AI assistant**. Dan inne **" + p.label + "** agent eke.\n\n" +
       "- Mama uththara denawa witharak nemei — **command dunnaama gihin wada karanawa** (GitHub, Cloudflare, RESearch, sites open karanna)\n" +
@@ -2485,7 +2501,7 @@
 
   function memoryPayload(){
     var p = personaById(activeChat().persona);
-    if (IS_STARK) return STARK_PERSONA + " User name: Madusara. Never ask for tokens/passwords/API keys in chat.";
+    if (IS_STARK) return STARK_PERSONA + (starkUserName() ? " User name: " + starkUserName() + "." : " User name is unknown — do not invent a name and do not call the user Madusara.") + " Never ask for tokens/passwords/API keys in chat.";
     var parts = ["User name: Madusara. Assistant name: JAVES — one unified assistant merging JAVES (voice, JARVIS-style personas/HUD, memory) and Tony (knowledge documents, searchable memory, tool agents, model routing, code runner). A personal agent that does work via tools when commanded, not just Q&A. Polite, short spoken-style answers in voice mode. Never ask for tokens/passwords in chat.",
                  "Agent: " + p.label + " — " + p.instruction];
     var notes = memoryEl.value.trim();
@@ -3148,6 +3164,7 @@
     return Math.round(out * 1e10) / 1e10;
   }
   function localReply(text, reply, opts){
+    reply = starkNameFix(reply);
     var botMsg = { role:"assistant", content:reply };
     pushMessage(botMsg);
     addMessageEl(botMsg);
@@ -6679,13 +6696,13 @@
     if (/(oya kawda|oba kawda|oyage nama|who are you)/i.test(t)) {
       claim();
       localReply(text, IS_STARK
-        ? "Mama **⚡ STARK**, Madusara — RESearch AI assistant. Chat, search, voice, photo, file, goals, reminders walata udaw karanawa. API key ekak one na."
+        ? "Mama **⚡ STARK** — RESearch AI assistant. Chat, search, voice, photo, file, goals, reminders walata udaw karanawa. API key ekak one na."
         : "Mama **JAVES**, Madusara — Tony ekka ekathu una oyage ekama AI assistant.", opts);
       return true;
     }
     if (IS_STARK && /(github|mage repos|cloudflare|mage accounts|accounts pennanna|token)/i.test(t)) {
       claim();
-      localReply(text, "E wada **JAVES ta witharai**, Madusara — mama STARK, mata GitHub/personal accounts na. Search, file, goals, reminders wage wada mata kiyanna.", opts);
+      localReply(text, "E wada **JAVES ta witharai** — mama STARK, mata GitHub/personal accounts na. Search, file, goals, reminders wage wada mata kiyanna.", opts);
       return true;
     }
 
