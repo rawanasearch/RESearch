@@ -543,8 +543,8 @@ body.compact .img-grid img{height:96px}
 </style>
 <link rel="preconnect" href="https://research.amindamadusara93.workers.dev" crossorigin>
 <link rel="preconnect" href="https://en.wikipedia.org" crossorigin>
-<link rel="dns-prefetch" href="https://i.ytimg.com">
-<link rel="dns-prefetch" href="https://www.google.com">
+<link rel="preconnect" href="https://i.ytimg.com" crossorigin>
+<link rel="preconnect" href="https://www.google.com" crossorigin>
 <link rel="dns-prefetch" href="https://api.open-meteo.com">
 <link rel="dns-prefetch" href="https://open.er-api.com">
 <style>.stats{font-size:13px;color:var(--mu);margin:4px 0 6px}
@@ -5524,7 +5524,13 @@ setTimeout(async()=>{
 .tt-scroll{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .tt-scroll::-webkit-scrollbar{display:none}
 .tt-slide{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;background:#000;overflow:hidden}
-.tt-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;border:0}
+.tt-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:linear-gradient(160deg,#1a1d29,#000 70%);border:0}
+/* rs-poster12: first-frame poster + loading spinner, no black Shorts frame */
+.tt-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tt-load{position:absolute;top:50%;left:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fe2c55;z-index:3;pointer-events:none;opacity:0;animation:ttSpin .8s linear infinite,ttLoadIn .01s linear .35s forwards}
+@keyframes ttSpin{to{transform:rotate(360deg)}}
+@keyframes ttLoadIn{to{opacity:1}}
+.tt-slide.rs-ready .tt-load{display:none}
 .tt-media.contain{object-fit:contain}
 .tt-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:14px;padding:calc(10px + env(safe-area-inset-top)) 14px 22px;background:linear-gradient(rgba(0,0,0,.55),transparent);pointer-events:none}
 /* rs-tap48: Google 48dp tap targets; 16px inputs stop iPhone focus-zoom */
@@ -5549,7 +5555,7 @@ setTimeout(async()=>{
 .tt-cap .tt-user{font-size:17px;font-weight:800;margin-bottom:6px}
 .tt-cap .tt-user span{font-weight:500;font-size:13px;opacity:.85}
 .tt-cap .tt-title{font-size:14px;line-height:1.45;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.tt-cap .tt-music{font-size:13px;white-space:nowrap;overflow:hidden}
+.tt-cap .tt-music{font-size:13px;white-space:nowrap;overflow:hidden;max-width:min(62vw,300px);-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
 .tt-cap .tt-music b{display:inline-block;padding-left:100%;animation:ttMarq 9s linear infinite;font-weight:500}
 @keyframes ttMarq{to{transform:translateX(-100%)}}
 .tt-prog{position:absolute;left:0;right:0;bottom:0;height:14px;z-index:6;cursor:pointer}
@@ -5621,13 +5627,13 @@ setTimeout(async()=>{
       media=it.kind==="image"
         ?`<img class="tt-media contain" data-tt-media src="${esc(src)}" alt="Shared photo" decoding="async" ${i===start?'fetchpriority="high"':'loading="lazy"'}>`
         :ttNear
-          ?`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" src="${esc(src)}" loop playsinline preload="${i===start?"auto":"metadata"}" ${window.TT_MUTED?"muted":""}></video>`
+          ?`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" src="${esc(src)}#t=0.1" loop playsinline preload="${i===start?"auto":"metadata"}" ${window.TT_MUTED?"muted":""}></video>`
           :`<video class="tt-media" data-tt-media data-tt-src="${esc(src)}" loop playsinline preload="none" ${window.TT_MUTED?"muted":""}></video>`;
     }else{
-      media=`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
+      media=(it.p==="yt"?`<img class="tt-poster" loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/hqdefault.jpg">`:"")+`<iframe class="tt-media" data-tt-frame title="${esc(ttLabel(it))} ${i+1}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" decoding="async"></iframe>`;
     }
     return `<section class="tt-slide" data-tt-i="${i}" data-tt-key="${esc(k)}" aria-label="Short ${i+1}">
-      ${media}
+      ${media}<div class="tt-load" data-tt-load aria-hidden="true"></div>
       <div class="tt-flash" data-tt-flash>▶</div><div class="tt-heart" data-tt-heart>❤️</div>
       <div class="tt-cap"><div class="tt-user">@${esc(ttUser(it))} <span>· ${esc(ttLabel(it))}</span></div>
         <div class="tt-title">${esc(ttTitle(it))}</div>
@@ -5658,7 +5664,8 @@ setTimeout(async()=>{
       if(v){
         v.muted=!!window.TT_MUTED;
         const ttNear=Math.abs(i-ttActive)<=1;
-        if(ttNear&&!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
+        if(ttNear&&!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc+"#t=0.1");
+        if(!v.dataset.rsReadyBound){v.dataset.rsReadyBound="1";const rsR=()=>sl.classList.add("rs-ready");v.addEventListener("canplay",rsR);v.addEventListener("playing",rsR);if(v.readyState>=3)rsR();}
         v.preload=i===ttActive?"auto":ttNear?"metadata":"none";
         if(i===ttActive){const p=v.play();if(p&&p.catch)p.catch(()=>{});}
         else v.pause();
@@ -5678,7 +5685,7 @@ setTimeout(async()=>{
   }
   function ttTogglePlay(sl){
     const v=sl&&sl.querySelector("video[data-tt-media]");if(!v)return;
-    if(!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc);
+    if(!v.getAttribute("src")&&v.dataset.ttSrc)v.setAttribute("src",v.dataset.ttSrc+"#t=0.1");
     const fl=sl.querySelector("[data-tt-flash]");
     if(v.paused){const p=v.play();if(p&&p.catch)p.catch(()=>{});if(fl)fl.textContent="▶";}
     else{v.pause();if(fl)fl.textContent="⏸";}
