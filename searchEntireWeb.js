@@ -618,13 +618,27 @@ export function queryVariants(query, page = 1) {
     // Wildcard: fan out the fixed parts as quoted phrases so the pool holds
     // pages with the pattern ("best" "in sri lanka" -> Best hotels in Sri
     // Lanka); rest-topic variants alone returned dictionary junk live.
+    let wildFill = false; // RS_WILD2
     for (const ph of op.wildcardPhrases || []) {
       const parts = ph.split(/\s*\*\s*/).filter(Boolean);
-      if (parts.length) extra.push(parts.map((p) => `"${p}"`).join(" "), `${parts.join(" ")} site:.lk`);
+      if (!parts.length) continue;
+      extra.push(parts.map((p) => `"${p}"`).join(" "));
+      // "best * in sri lanka" live n=0: rest-topic shopping variants
+      // (price/daraz/ikman) flooded the pool with pages that never match
+      // the pattern, and the one exact match (NSB "best bank in Sri
+      // Lanka") was lost. Google's * explores variations, so fan out
+      // concrete category fillers whose titles match the pattern.
+      const sup = ph.match(/^(best|top) \* (in|of) (.+)$/);
+      if (sup) {
+        wildFill = true;
+        for (const cat of ["hotels", "bank", "phone", "restaurants", "university", "school"])
+          extra.push(`${sup[1]} ${cat} ${sup[2]} ${sup[3]}`);
+        extra.push(op.rest);
+      } else extra.push(`${parts.join(" ")} site:.lk`);
     }
     if (op.before !== null) extra.push(`${op.rest} ${new Date(op.before).getUTCFullYear() - 1}`, `${op.rest} history`);
     if (op.after !== null) extra.push(`${op.rest} ${new Date(op.after).getUTCFullYear()}`, `${op.rest} latest`);
-    return [...new Set([...extra, ...queryVariants(op.rest, page)])].slice(0, 8);
+    return [...new Set(wildFill ? extra : [...extra, ...queryVariants(op.rest, page)])].slice(0, 8);
   }
   const q = normalizeQuery(query);
   const ent = entityOfQuery(q);
@@ -1304,8 +1318,8 @@ export function parseOperators(query) {
 export function applyOperators(items, query) {
   const op = parseOperators(query);
   if (!op.has) return items;
+  const runOps = (looseWild) => (items || []).filter((it) => {
   const hostMatch = (host, dom) => host === dom || host.endsWith("." + dom);
-  return (items || []).filter((it) => {
     let host = "", path = "";
     try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = (u.pathname + u.search).toLowerCase(); } catch {}
     if (op.site && !(hostMatch(host, op.site) || host.endsWith(op.site))) return false;
@@ -1350,10 +1364,15 @@ export function applyOperators(items, query) {
     // "best in sri lanka" and not "best phones deals in sri lanka").
     const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (op.wildcardPhrases?.some((ph) => !new RegExp(
-      ph.split(" ").map((w) => (w === "*" ? (op.wildcardLoose ? "\\S+(?:\\s+\\S+)*?" : "\\S+") : esc(w))).join("\\s+")).test(hay))) return false;
+      ph.split(" ").map((w) => (w === "*" ? (op.wildcardLoose ? "\\S+(?:\\s+\\S+)*?" : looseWild ? "\\S+(?:\\s+\\S+){0,3}?" : "\\S+") : esc(w))).join("\\s+")).test(hay))) return false;
     if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
+  const exactOps = runOps(false);
+  // RS_WILD2 loose fallback only when exact-one found nothing: exact
+  // matches keep their precision, empty pages get Google's one-or-more.
+  if (exactOps.length || !op.wildcardPhrases.length || op.wildcardLoose) return exactOps;
+  return runOps(true);
 }
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
@@ -2432,6 +2451,13 @@ async function runUpstream(query, env, page = 1) {
     if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
   }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
+  const opWild = parseOperators(query); // RS_WILD2
+  if (page === 1 && opWild.wildcardPhrases.length && results.length < 3) {
+    const wparts = opWild.wildcardPhrases[0].split(/\s*\*\s*/).filter(Boolean);
+    const wretry = await fetchBingWeb(wparts.map((p) => `"${p}"`).join(" "), 1).catch(() => ({ items: [] }));
+    if (wretry.items.length)
+      results = applyOperators(dedupeAndRank([...items, ...wretry.items], query, brandTerms), query);
+  }
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
@@ -2461,7 +2487,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v31/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v32/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2484,7 +2510,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v40:lk:${query}`;
+  return `web_search:v41:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
