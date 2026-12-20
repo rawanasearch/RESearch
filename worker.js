@@ -1671,6 +1671,7 @@ const CRAWL_SEEDS = [
   // Tourism / sport / classifieds
   "https://www.sltda.gov.lk/", "https://www.olympic.lk/", "https://www.riyasewana.com/",
   "https://www.patpat.lk/", "https://www.wow.lk/",
+  "https://www.nlb.lk/", "https://www.dlb.lk/", "https://goldpricetoday.lk/",
 ];
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
@@ -1695,6 +1696,23 @@ export function isLkHost(host) { return /\.lk$/i.test(String(host || "")); }
 export function isTeacherHost(host) {
   const h = String(host || "").replace(/^www\./, "").toLowerCase();
   return LK_TEACHER_HOSTS.some((t) => h === t || h.endsWith("." + t));
+}
+/* Madusara 2026-12-20: "ape index eke mulinma lankawata adala siyalu
+   web bitu ganna" — Sri Lanka first, ALL of it. LK-relevant = .lk,
+   teacher sites, and the known Sri Lankan sites that live on foreign
+   domains (tourism, EconomyNext, Abans/Keells/SriLankan, Sinhala/Tamil
+   Wikipedia + BBC Sinhala/Tamil). Everything else is foreign and waits
+   behind every LK page in the frontier. */
+export const LK_RELEVANT_HOSTS = ["srilanka.travel", "economynext.com", "abans.com",
+  "keellssuper.com", "srilankan.com", "riyasewana.com", "si.wikipedia.org", "ta.wikipedia.org"];
+export function isLkRelevantUrl(urlOrHost) {
+  let h = String(urlOrHost || "").toLowerCase(), path = "";
+  try { if (h.includes("://")) { const u = new URL(h); h = u.hostname; path = u.pathname; } } catch {}
+  h = h.replace(/^www\./, "");
+  if (isLkHost(h) || isTeacherHost(h)) return true;
+  if (LK_RELEVANT_HOSTS.some((t) => h === t || h.endsWith("." + t))) return true;
+  if (h === "bbc.com" && /^\/(sinhala|tamil)(\/|$)/.test(path)) return true;
+  return false;
 }
 /* Crawl budget is per SITE (Google hostload): www.example.lk and
    example.lk are one host for politeness, pause and batch caps, even
@@ -1723,7 +1741,7 @@ export function isThinPage({ url = "", text = "", structured = false } = {}) {
    Explicit demand (submit/search/seed/teacher/recrawl) is never capped. */
 export function queueHostCap(hostOrUrl) {
   const h = hostKey(hostOrUrl);
-  return isTeacherHost(h) ? 150 : isLkHost(h) ? 100 : 40;
+  return isTeacherHost(h) ? 150 : isLkHost(h) ? 100 : isLkRelevantUrl(h) ? 60 : 15;
 }
 const QUEUE_CAP_EXEMPT = new Set(["submit", "seed", "teacher", "recrawl"]);
 /* Search demand is real demand only for the sites RESearch exists for:
@@ -1735,8 +1753,7 @@ const QUEUE_CAP_EXEMPT = new Set(["submit", "seed", "teacher", "recrawl"]);
 export function queueCapExempt(src, url) {
   if (QUEUE_CAP_EXEMPT.has(src)) return true;
   if (src !== "search") return false;
-  const h = hostKey(url);
-  return isLkHost(h) || isTeacherHost(h);
+  return isLkRelevantUrl(url);
 }
 /* Frontier expiry (Google crawl demand: perceived inventory): a URL
    that sat queued 30+ days at low priority is inventory junk, not
@@ -1999,17 +2016,21 @@ async function getRobots(env, origin) {
 }
 function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 export function crawlPriority(url, depth = 0, src = "link") {
-  let p = { submit: 100, seed: 90, teacher: 88, feed: 78, sitemap: 70, commoncrawl: 65, search: 60, recrawl: 55, read: 50, link: 40, file: 35 }[src] ?? 40;
+  if (src === "submit") return 300; // a person explicitly asked for this site
+  let p = { seed: 90, teacher: 88, feed: 78, sitemap: 70, commoncrawl: 65, search: 60, recrawl: 55, read: 50, link: 40, file: 35 }[src] ?? 40;
   if (fileKind(url)) p -= 5; // pages first, documents right behind
-  p -= (depth || 0) * 10;
+  p -= (depth || 0) * 8;
   try {
-    const h = new URL(url).hostname;
-    if (/news|adaderana|hiru|derana|mirror|island|times|ft\.lk|lankadeepa|dinamina/i.test(h)) p += 10; // fresh first
-    if (isLkHost(h)) p += 15; // Sri Lankan sites first
-    if (/\.(gov|ac)\.lk$/i.test(h)) p += 8;
-    if (isTeacherHost(h)) p += 12; // guruwarunge sites
-    if (/\/(news|latest|breaking|202\d)\//i.test(new URL(url).pathname)) p += 6; // fresh paths first
-    if (/tuition|past.?paper|classes|courses/i.test(url)) p += 5;
+    const u = new URL(url), h = u.hostname;
+    if (isLkRelevantUrl(url)) {
+      p += 70; // Sri Lanka tier: every LK page ahead of every foreign page
+      if (u.pathname === "/" || u.pathname === "") p += 20; // new site home first (breadth)
+      if (/\.(gov|ac)\.lk$/i.test(h)) p += 10;
+      if (isTeacherHost(h)) p += 10; // guruwarunge sites
+      if (/news|adaderana|hiru|derana|mirror|island|times|ft\.lk|lankadeepa|dinamina/i.test(h)) p += 10; // fresh first
+      if (/\/(news|latest|breaking|202\d)\//i.test(u.pathname)) p += 6;
+      if (/tuition|past.?paper|classes|courses/i.test(url)) p += 5;
+    } else p -= 35; // foreign waits until the LK frontier is drained
   } catch {}
   return p;
 }
@@ -2289,19 +2310,22 @@ async function discoverSitemap(env, origin, robots) {
 /* Common Crawl index: discover *.lk URLs at scale (one rotating page per
    discovery run; host-diverse, max 2 URLs/host, robots still checked at
    crawl time). This is how "all Sri Lankan websites" get found, not by hand. */
-export function parseCommonCrawl(text, cap = 200) {
-  const perHost = new Map(), out = [];
+export function parseCommonCrawl(text, cap = 300) {
+  // Breadth first: ONE url per .lk host (its home/shortest path), so a
+  // discovery run finds ~300 different Sri Lankan sites, not deep pages
+  // of a few. Their own links/sitemaps expand each site after that.
+  const best = new Map();
   for (const line of String(text || "").split("\n")) {
-    if (out.length >= cap) break;
     let rec; try { rec = JSON.parse(line); } catch { continue; }
     const url = crawlableUrl(rec.url || "");
     if (!url) continue;
     const host = hostKey(url);
-    if (!isLkHost(host) || (perHost.get(host) || 0) >= 2) continue;
-    perHost.set(host, (perHost.get(host) || 0) + 1);
-    out.push(url);
+    if (!isLkHost(host)) continue;
+    let path = "/"; try { path = new URL(url).pathname || "/"; } catch {}
+    const prev = best.get(host);
+    if (!prev || path.length < prev.path.length) best.set(host, { url, path });
   }
-  return out;
+  return [...best.values()].map((x) => x.url).slice(0, cap);
 }
 async function discoverLkSites(env, stats) {
   let queued = 0;
@@ -2336,6 +2360,12 @@ async function discoverLkSites(env, stats) {
 /* Host-diverse batch: first pass 1 page/host (many different LK sites),
    then fill up to the politeness cap of 3/host. */
 export function selectBatch(queue, perRun, pausedHosts = null) {
+  // Recompute priority at selection time: rows queued under old rules
+  // (foreign seed/search ahead of LK links) sink immediately, no DB
+  // migration needed. Stable sort keeps FIFO inside equal priority.
+  queue = [...(queue || [])].sort((a, b) =>
+    crawlPriority(b.url, b.depth || 0, b.src || "link") - crawlPriority(a.url, a.depth || 0, a.src || "link")
+    || (a.at || 0) - (b.at || 0));
   const batch = [], perHost = new Map(), taken = new Set();
   const paused = pausedHosts ? new Set([...pausedHosts].map(hostKey)) : null;
   for (const cap of [1, 3]) {
@@ -2619,14 +2649,17 @@ export async function crawlStats(env) {
       var dueRecrawl = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ?").bind(Date.now()).first().catch(() => null))?.n ?? null;
       var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
         .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
-      var queueTopHosts = [];
+      var queueTopHosts = [], lkQueue = null, lkQueueDomains = null, foreignQueue = null;
       try {
         const hostExpr = "substr(substr(url,instr(url,'://')+3),1,instr(substr(url,instr(url,'://')+3)||'/','/')-1)";
-        const qh = (await env.DB.prepare(`SELECT ${hostExpr} AS h, COUNT(*) AS n FROM crawl_queue GROUP BY h ORDER BY n DESC LIMIT 20`).all()).results || [];
+        const qh = (await env.DB.prepare(`SELECT ${hostExpr} AS h, COUNT(*) AS n FROM crawl_queue GROUP BY h ORDER BY n DESC`).all()).results || [];
         const merged = new Map();
         for (const r of qh) merged.set(hostKey(r.h), (merged.get(hostKey(r.h)) || 0) + r.n);
         queueTopHosts = [...merged.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
           .map(([host, queued]) => ({ host, queued }));
+        lkQueue = 0; lkQueueDomains = 0;
+        for (const [h, n] of merged) if (isLkHost(h)) { lkQueue += n; lkQueueDomains++; }
+        foreignQueue = Math.max(0, (q?.n || 0) - lkQueue);
       } catch {}
       var queueStale = (await env.DB.prepare(
         "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
@@ -2652,10 +2685,13 @@ export async function crawlStats(env) {
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
     queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [], queuePruned: stats.queuePruned || 0,
+    lkQueue: typeof lkQueue !== "undefined" ? lkQueue : null,
+    lkQueueDomains: typeof lkQueueDomains !== "undefined" ? lkQueueDomains : null,
+    foreignQueue: typeof foreignQueue !== "undefined" ? foreignQueue : null,
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "cron-8min-4500-day"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2669,7 +2705,7 @@ export async function runCrawl(env, opts = {}) {
   let queue = await loadQueue(env);
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
-  if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 7 * 86400000) {
+  if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 86400000) {
     await enqueueUrls(env, CRAWL_SEEDS, 0, "seed");
     await enqueueUrls(env, LK_TEACHER_SEEDS, 0, "teacher");
     stats.lastSeed = new Date().toISOString();
@@ -2680,7 +2716,7 @@ export async function runCrawl(env, opts = {}) {
     try {
       await ensureD1(env);
       const { results } = await env.DB.prepare(
-        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND (COALESCE(next_crawl,0) <= ? OR at < ?) ORDER BY COALESCE(next_crawl,0) ASC, at ASC LIMIT 5")
+        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND (COALESCE(next_crawl,0) <= ? OR at < ?) ORDER BY (host LIKE '%.lk') DESC, COALESCE(next_crawl,0) ASC, at ASC LIMIT 5")
         .bind(Date.now(), Date.now() - 86400000).all();
       if (results?.length) { await enqueueUrls(env, results.map((r) => r.url), 1, "recrawl"); queue = await loadQueue(env); }
       if (queue.length > 6000) // prune lowest-priority tail, keep queue bounded
@@ -2688,9 +2724,10 @@ export async function runCrawl(env, opts = {}) {
           (SELECT url FROM crawl_queue ORDER BY priority ASC, at DESC LIMIT 1000)`).run().catch(() => {});
     } catch {}
   }
-  // Widen LK coverage: Common Crawl *.lk + teacher discovery, at most
-  // every 12h and only while the queue is not already huge.
-  if (queue.length < 5000 && (!stats.lastDiscovery || Date.now() - Date.parse(stats.lastDiscovery) > 12 * 3600000)) {
+  // Widen LK coverage: Common Crawl *.lk + teacher discovery every 3h
+  // (was 12h) while the queue is not already huge — all-LK breadth is
+  // the index's first job, and one discovery fetch is cheap.
+  if (queue.length < 5000 && (!stats.lastDiscovery || Date.now() - Date.parse(stats.lastDiscovery) > 3 * 3600000)) {
     await discoverLkSites(env, stats).catch(() => 0);
     queue = await loadQueue(env);
   }

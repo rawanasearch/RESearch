@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -212,7 +212,8 @@ await t("Common Crawl *.lk parse: host-diverse, non-LK dropped", () => {
     { url: "https://b.com.lk/x" }, { url: "https://example.com/y" }, { url: "https://c.lk/file.pdf" },
   ].map((o) => JSON.stringify(o)).join("\n") + "\nnot json";
   const urls = parseCommonCrawl(lines);
-  assert.deepEqual(urls.sort(), ["https://a.lk/1", "https://a.lk/2", "https://b.com.lk/x", "https://c.lk/file.pdf"]);
+  assert.deepEqual(urls.sort(), ["https://a.lk/1", "https://b.com.lk/x", "https://c.lk/file.pdf"],
+    "breadth: one url per .lk host, foreign dropped");
 });
 await t("host-diverse batch: many sites before deep pages", () => {
   const q = [
@@ -220,7 +221,7 @@ await t("host-diverse batch: many sites before deep pages", () => {
     { url: "https://small.lk/" }, { url: "https://rwphysics.com/" },
   ];
   const batch = selectBatch(q, 3).map((b) => b.url);
-  assert.deepEqual(batch, ["https://big.lk/p1", "https://small.lk/", "https://rwphysics.com/"]);
+  assert.deepEqual(batch, ["https://rwphysics.com/", "https://small.lk/", "https://big.lk/p1"], "teacher + new-site homes first, then deep pages");
 });
 await t("sitemap parse: lastmod newest first, entities decoded", () => {
   const xml = `<urlset><url><loc>https://a.lk/old?x=1&amp;y=2</loc><lastmod>2024-01-01</lastmod></url>
@@ -509,7 +510,8 @@ await t("host budget: www+apex one site, thin archives + thin pages skipped", as
   assert.ok(thin.links.some((l) => l.url.endsWith("/physics")), "thin-page links still followed");
 });
 await t("queue budget: per-host cap, www/apex twins, stale archive prune", async () => {
-  assert.equal(queueHostCap("https://en.wikipedia.org/wiki/X"), 40);
+  assert.equal(queueHostCap("https://en.wikipedia.org/wiki/X"), 15, "foreign queue budget small: LK first");
+  assert.equal(queueHostCap("https://economynext.com/"), 60, "LK-relevant foreign host mid budget");
   assert.equal(queueHostCap("https://ikman.lk/en"), 100);
   assert.equal(queueHostCap("https://rwphysics.com/"), 150, "teacher deepest");
   const t0 = Date.now();
@@ -524,7 +526,7 @@ await t("queue budget: per-host cap, www/apex twins, stale archive prune", async
   ];
   const { keep, drop } = pruneQueueItems(q);
   const wiki = keep.filter((it) => it.url.includes("en.wikipedia.org"));
-  assert.equal(wiki.length, 41, "40 link cap + exempt submit: " + wiki.length);
+  assert.equal(wiki.length, 16, "15 link cap + exempt submit: " + wiki.length);
   assert.ok(wiki.some((it) => it.url.endsWith("UserAsked")), "submit never capped");
   assert.ok(wiki.some((it) => it.url.endsWith("/P0")) && !wiki.some((it) => it.url.endsWith("/P49")),
     "highest priority kept, tail dropped");
@@ -535,7 +537,7 @@ await t("queue budget: per-host cap, www/apex twins, stale archive prune", async
   assert.ok(keep.some((it) => it.url.includes("rwphysics")), "teacher kept");
   const env = { POSTS_KV: fakeKV() };
   const many = Array.from({ length: 45 }, (_, i) => `https://en.wikipedia.org/wiki/Q${i}`);
-  assert.equal(await enqueueUrls(env, many, 1, "link"), 40, "enqueue stops at host cap");
+  assert.equal(await enqueueUrls(env, many, 1, "link"), 15, "enqueue stops at foreign host cap");
   assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/New"], 1, "link"), 0, "full host not refilled");
   assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/New"], 0, "submit"), 1, "submit exempt");
   assert.equal(await enqueueUrls(env, ["https://ikman.lk/en/new-ad"], 1, "link"), 1, "LK host still has room");
@@ -557,7 +559,7 @@ await t("search demand cap + stale frontier expiry", async () => {
     { url: "https://y.lk/no-at", src: "link", pri: 40 },
   ];
   const { keep, drop } = pruneQueueItems(q, now);
-  assert.equal(keep.filter((it) => it.url.includes("wikipedia")).length, 40,
+  assert.equal(keep.filter((it) => it.url.includes("wikipedia")).length, 15,
     "foreign search results capped at host budget");
   assert.ok(keep.some((it) => it.url.includes("ikman")), "LK search kept");
   assert.ok(drop.includes("https://x.lk/old-low"), "stale low-priority expired");
@@ -567,12 +569,33 @@ await t("search demand cap + stale frontier expiry", async () => {
     "fresh / undated kept");
   const env = { POSTS_KV: fakeKV() };
   const many = Array.from({ length: 45 }, (_, i) => `https://en.wikipedia.org/wiki/T${i}`);
-  assert.equal(await enqueueUrls(env, many, 1, "search"), 40, "search enqueue stops at foreign cap");
+  assert.equal(await enqueueUrls(env, many, 1, "search"), 15, "search enqueue stops at foreign cap");
   assert.equal(await enqueueUrls(env, ["https://en.wikipedia.org/wiki/More"], 1, "search"), 0,
     "full foreign host not refilled by search");
   assert.equal(await enqueueUrls(env, ["https://ikman.lk/en/from-search"], 1, "search"), 1,
     "LK search result still queued");
   assert.equal(await enqueueUrls(env, ["https://rwphysics.com/from-search"], 1, "search"), 1,
     "teacher search result still queued");
+});
+await t("LK-first frontier: all Sri Lanka before foreign", () => {
+  assert.ok(isLkRelevantUrl("https://www.gov.lk/") && isLkRelevantUrl("https://rwphysics.com/")
+    && isLkRelevantUrl("https://economynext.com/") && isLkRelevantUrl("https://www.bbc.com/sinhala")
+    && !isLkRelevantUrl("https://www.bbc.com/news") && !isLkRelevantUrl("https://en.wikipedia.org/wiki/X"));
+  // Deepest LK link still beats every foreign source except explicit submit.
+  const lkDeep = crawlPriority("https://small.lk/a/b/c", 3, "link");
+  for (const src of ["seed", "feed", "sitemap", "search", "recrawl", "link"])
+    assert.ok(lkDeep > crawlPriority("https://example.com/x", 0, src), "LK deep > foreign " + src);
+  assert.ok(crawlPriority("https://example.com/x", 0, "submit") > lkDeep, "explicit submit still first");
+  assert.ok(crawlPriority("https://new.lk/", 1, "commoncrawl") > crawlPriority("https://big.lk/deep/page", 1, "link"),
+    "new .lk site home before deep pages (breadth)");
+  // Stored old priorities are ignored at selection: foreign seed sinks.
+  const q = [
+    { url: "https://example.com/seeded", src: "seed", depth: 0, pri: 999, at: 1 },
+    { url: "https://en.wikipedia.org/wiki/X", src: "search", depth: 1, pri: 999, at: 2 },
+    { url: "https://a.lk/page", src: "link", depth: 2, pri: 1, at: 3 },
+    { url: "https://b.lk/", src: "commoncrawl", depth: 1, pri: 1, at: 4 },
+  ];
+  assert.deepEqual(selectBatch(q, 2).map((b) => b.url), ["https://b.lk/", "https://a.lk/page"],
+    "batch is all-LK while LK queue remains");
 });
 console.log(n + " passed");
