@@ -1972,7 +1972,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|texas|dallas|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|india|indian|bangladesh|dubai|london)\b/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|national-lottery|india|indian|bangladesh|dubai|london)\b/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0;
@@ -2046,6 +2046,14 @@ export function rankResults(items, query, brandTerms = []) {
       const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
       let host = ""; try { host = new URL(it.url).hostname; } catch {}
       if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
+      // General LK localisation (Google LK): on an LK utility lookup a
+      // result with no Sri Lanka signal at all is foreign filler (live:
+      // Saudi electric bill 2nd, lotterypost/national-lottery.co.uk 2nd/3rd,
+      // Durham/Carolina water, global gold spot charts). LK YouTube
+      // explainers and Wikipedia keep their place.
+      const lkSignal = /sri lanka|\blk\b|ceylon|colombo|sinhala|dialog|mobitel|ceb\b/i.test(hay)
+        || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
+      if (!lkSignal && !/\.lk$/i.test(host) && !/wikipedia\.org$/i.test(host)) score -= 90;
       // "lottery results" is not an exam: exam-results pages are junk here.
       if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
       if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
@@ -2427,7 +2435,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v38:lk:${query}`;
+  return `web_search:v39:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
