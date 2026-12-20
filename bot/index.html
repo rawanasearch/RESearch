@@ -1785,7 +1785,7 @@
 
   /* ---------- Rendering ---------- */
   function scrollToBottom(){ messagesEl.scrollTop = messagesEl.scrollHeight; }
-  function setStatus(text){ statusEl.textContent = text; }
+  function setStatus(text){ statusEl.textContent = starkNameFix(text); } /* RS_STARK_PERSONA10 */
   function setOrb(state){
     orbWrap.className = "orb-wrap" + (state ? " " + state : "");
   }
@@ -1814,7 +1814,7 @@
   function speak(text, onDone){
     if (!("speechSynthesis" in window)) { setStatus("Me browser eke voice na."); if (onDone) onDone(); return; }
     window.speechSynthesis.cancel();
-    var clean = plainText(text).slice(0, 600);
+    var clean = plainText(starkNameFix(text)).slice(0, 600); /* RS_STARK_PERSONA10 */
     if (!clean) { if (onDone) onDone(); return; }
     var u = new SpeechSynthesisUtterance(clean);
     var v = pickVoice(text);
@@ -5647,6 +5647,7 @@
     return postJson("/agent", {
       command: String(text).slice(0, 1000),
       connected: IS_STARK ? { github:false, cloudflare:false } : { github:ghConnected(), cloudflare:cfConnected() }, /* RS_STARK_HOME9 */
+      ai: IS_STARK ? "stark" : "javes", /* RS_STARK_PERSONA10 */
       token_free_default: true
     }, 30000).then(function(data){
       if (!data || !Array.isArray(data.steps)) throw new Error("bad-plan");
@@ -5677,7 +5678,7 @@
     }
     return postJson("/chat", {
       messages:[{ role:"system", content:systemText }, { role:"user", content:userText }],
-      memory:memoryPayload(), mode:mode || "smart"
+      memory:memoryPayload(), mode:mode || "smart", ai: IS_STARK ? "stark" : "javes" /* RS_STARK_PERSONA10 */
     }, 120000).then(function(data){
       var reply = data && (data.reply || data.response || data.content || data.message);
       if (!reply || !String(reply).trim()) throw new Error("empty");
