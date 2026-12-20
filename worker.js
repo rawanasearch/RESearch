@@ -1112,6 +1112,54 @@ async function shortsPublish(kv, env, item) {
   return "pending";
 }
 
+/* RS_DRIVE1 (Madusara 2026-12-21): Gmail Drive upload. Video eka user ge
+   OWN Google Drive eke save wenawa (Madusara ge R2 eke newei), e nisa
+   storage free. Browser eka direct Google Drive API ekata upload karala
+   anyone-with-link reader permission danawa; Worker ekata enne metadata
+   witharai. Google access token eka register welawata witharak verify
+   karanna Worker ekata enawa — log/save karanne na. Playback ekata
+   public Drive file eka /shorts/drive/<id> haraha range-stream karanawa. */
+export const DRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{10,100}$/;
+export function driveFileIdValid(id) { return DRIVE_FILE_ID_RE.test(String(id || "")); }
+export function driveDownloadUrl(id) {
+  return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
+}
+export function cleanDriveRegister(body, maxBytes) {
+  const fileId = String((body && body.fileId) || "").trim();
+  const type = String((body && body.type) || "").split(";")[0].trim().toLowerCase();
+  const size = Number(body && body.size) || 0;
+  if (!driveFileIdValid(fileId)) return null;
+  if (!SHORTS_MEDIA_TYPES[type]) return null;
+  if (!(size > 0) || size > maxBytes) return null;
+  return {
+    fileId, type, size,
+    kind: type.startsWith("video/") ? "video" : "image",
+    caption: String((body && body.caption) || "").trim().slice(0, 300),
+    channel: String((body && body.channel) || "").trim().replace(/\s+/g, " ").slice(0, 60),
+  };
+}
+const DRIVE_RATE = new Map();
+// Verify the Google access token (drive.file scope, our client) and return
+// {sub,name} or null. Token is used for this check + one metadata read only.
+async function verifyGoogleDriveToken(request, env) {
+  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "");
+  const tok = m ? m[1].trim() : "";
+  if (!tok || tok.length > 500 || !env.GOOGLE_CLIENT_ID) return null;
+  try {
+    const r = await fetchT(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(tok)}`, {}, 6000);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if ((d.audience || d.azp) !== env.GOOGLE_CLIENT_ID) return null;
+    if (!String(d.scope || "").split(/\s+/).includes("https://www.googleapis.com/auth/drive.file")) return null;
+    if (!(Number(d.expires_in) > 0)) return null;
+    const u = await fetchT("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + tok } }, 6000);
+    if (!u.ok) return null;
+    const p = await u.json();
+    if (!p.sub) return null;
+    return { sub: String(p.sub), name: String(p.name || "").slice(0, 60), token: tok };
+  } catch { return null; }
+}
+
 async function handleShorts(request, env, url) {
   const kv = env.POSTS_KV;
   if (!kv) return pj(503, { error: "Shared shorts storage is not connected" });
@@ -1280,6 +1328,83 @@ async function handleShorts(request, env, url) {
     const limit = shortsFreeLimitBytes(env);
     const gb = (n) => Math.round(n / 1073741824 * 100) / 100;
     return pj(200, { usedBytes: usage.bytes, usedGB: gb(usage.bytes), limitGB: gb(limit), freeGB: gb(Math.max(0, limit - usage.bytes)), objects: usage.objects || 0, full: usage.bytes >= limit });
+  }
+
+  // Gmail Drive upload: register a file the user uploaded to THEIR OWN
+  // Drive (browser -> Google direct). We verify the Google token + file
+  // metadata, then publish the link so it appears in the feed at once.
+  if (request.method === "POST" && path === "/shorts/drive/register") {
+    const who = await verifyGoogleDriveToken(request, env);
+    if (!who) return pj(401, { error: "Google login eka verify karanna ba. Aye Gmail eken login wela try karanna." });
+    const now = Date.now();
+    let win = DRIVE_RATE.get(who.sub);
+    if (!win || now >= win.resetAt) { win = { n: 0, resetAt: now + 60000 }; DRIVE_RATE.set(who.sub, win); }
+    win.n++;
+    if (win.n > 5) return pj(429, { error: "Too many uploads. Try again in a minute." });
+    let body = null;
+    try { body = await request.json(); } catch { return pj(400, { error: "Send JSON" }); }
+    const maxBytes = (parseInt(env.SHORTS_MAX_MB || "50", 10) || 50) * 1024 * 1024;
+    const clean = cleanDriveRegister(body, maxBytes);
+    if (!clean) return pj(400, { error: "Drive file details hari na (mp4/webm/jpg/png/webp, 50MB athule)." });
+    // Metadata read with the user's token proves the app can see the file
+    // it just created in their Drive; mime/size from Google win.
+    try {
+      const mr = await fetchT(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(clean.fileId)}?fields=id,name,mimeType,size,trashed`,
+        { headers: { Authorization: "Bearer " + who.token } }, 8000);
+      if (!mr.ok) return pj(400, { error: "Drive file eka hoyaganna ba. Aye upload karanna." });
+      const meta = await mr.json();
+      if (meta.trashed) return pj(400, { error: "Drive file eka delete karala." });
+      if (!SHORTS_MEDIA_TYPES[String(meta.mimeType || "").toLowerCase()]) return pj(415, { error: "Only mp4, webm, jpg, png or webp files" });
+      clean.type = String(meta.mimeType).toLowerCase();
+      clean.kind = clean.type.startsWith("video/") ? "video" : "image";
+      if (Number(meta.size) > 0) clean.size = Number(meta.size);
+      if (clean.size > maxBytes) return pj(413, { error: "File is too large" });
+    } catch { return pj(502, { error: "Google Drive check karanna ba. Tikakin try karanna." }); }
+    const key = `drive/${clean.fileId}`;
+    const item = {
+      p: "up", id: key, key, src: `/shorts/drive/${clean.fileId}`,
+      owner: "g_" + who.sub, channel: clean.channel || who.name || "",
+      kind: clean.kind, type: clean.type, size: clean.size, at: now,
+      caption: clean.caption, title: clean.caption, storage: "drive",
+    };
+    const status = await shortsPublish(kv, env, item);
+    return pj(201, { status, key, storage: "drive" });
+  }
+
+  // Public Drive playback: stream an approved public Drive file with Range
+  // support so <video> seeking works. Only files registered above (in the
+  // approved list) are proxied — never an arbitrary Drive id.
+  if ((request.method === "GET" || request.method === "HEAD") && path.startsWith("/shorts/drive/")) {
+    const fileId = decodeURIComponent(path.slice("/shorts/drive/".length));
+    if (!driveFileIdValid(fileId)) return new Response("Not found", { status: 404 });
+    const approved = await shortsRead(kv, SHORTS_APPROVED);
+    const hit = approved.find((x) => x.key === `drive/${fileId}`);
+    if (!hit) return new Response("Not found", { status: 404 });
+    const range = request.headers.get("range");
+    const wantsRange = !!range && /^bytes=\d*-\d*$/.test(range.trim()) && range.trim() !== "bytes=-";
+    let up;
+    try {
+      up = await fetch(driveDownloadUrl(fileId), {
+        method: request.method,
+        headers: { "User-Agent": UA, ...(wantsRange ? { Range: range.trim() } : {}) },
+        redirect: "follow",
+      });
+    } catch { return new Response("Drive file unavailable", { status: 502 }); }
+    const upType = (up.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    // HTML back = private/deleted/scan page, not media.
+    if (!up.ok && up.status !== 206) return new Response("Drive file unavailable", { status: 502 });
+    if (upType === "text/html") return new Response("Drive file unavailable", { status: 502 });
+    const headers = new Headers();
+    headers.set("Content-Type", hit.type || upType || "application/octet-stream");
+    headers.set("Accept-Ranges", "bytes");
+    headers.set("Content-Disposition", "inline");
+    headers.set("Cache-Control", "public, max-age=300");
+    headers.set("Access-Control-Allow-Origin", "*");
+    for (const h of ["content-length", "content-range", "etag", "last-modified"]) {
+      const v = up.headers.get(h);
+      if (v) headers.set(h, v);
+    }
+    return new Response(request.method === "HEAD" ? null : up.body, { status: up.status === 206 ? 206 : 200, headers });
   }
 
   // Admin only
