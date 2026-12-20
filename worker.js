@@ -461,6 +461,25 @@ export function maskAccount(account) {
   const a = String(account || "");
   return a.length > 4 ? "•••" + a.slice(-4) : "•••";
 }
+/* RS_BANK_FIX7: payout amount eka client eken forge karanna ba — server eke
+   followers count eken entitlement eka verify karanawa (1,000 followers =
+   Rs.1,000, Pending+Paid payout adu karala). Admin athin gewanna kalinuth
+   meka thama server truth eka. */
+export function bankEntitlement(followers, payouts, uid) {
+  const f = Math.max(0, Math.floor(+followers) || 0);
+  const earnedRs = Math.floor(f / 1000) * 1000;
+  const requestedRs = (Array.isArray(payouts) ? payouts : [])
+    .filter((p) => p && p.uid === uid && (p.status === "Pending" || p.status === "Paid"))
+    .reduce((s, p) => s + Math.max(0, Math.floor(+p.amount) || 0), 0);
+  return { followers: f, earnedRs, requestedRs, availableRs: Math.max(0, earnedRs - requestedRs) };
+}
+async function bankEntitlementFor(kv, su, payouts) {
+  try {
+    const resolved = await followResolveOwner(kv, su.username || su.uid);
+    const list = await followReadFollowers(kv, resolved);
+    return bankEntitlement(list.length, payouts, su.uid);
+  } catch (e) { return bankEntitlement(0, payouts, su.uid); }
+}
 async function sessionUser(request, env) {
   const uid = await verifiedUid(request, env);
   if (!uid) return null;
@@ -527,9 +546,11 @@ async function handleBank(request, env, url) {
   if (!su) return pj(401, { error: "Login required — BANK payout walata login wenna ona" });
   if (path === "/bank/me" && request.method === "GET") {
     const details = await kv.get("bank:details:" + su.uid, "json");
-    const payouts = ((await kv.get("bank:payouts", "json")) || []).filter((p) => p.uid === su.uid).slice(0, 20)
+    const allPayouts = (await kv.get("bank:payouts", "json")) || [];
+    const payouts = allPayouts.filter((p) => p.uid === su.uid).slice(0, 20)
       .map((p) => ({ id: p.id, amount: p.amount, status: p.status, at: p.at, paidAt: p.paidAt || null, bank: p.details.bank, accountMasked: maskAccount(p.details.account) }));
-    return pj(200, { username: su.username, details: details ? { name: details.name, bank: details.bank, branch: details.branch, accountMasked: maskAccount(details.account) } : null, payouts });
+    const entitlement = await bankEntitlementFor(kv, su, allPayouts);
+    return pj(200, { username: su.username, details: details ? { name: details.name, bank: details.bank, branch: details.branch, accountMasked: maskAccount(details.account) } : null, payouts, entitlement });
   }
   if (path === "/bank/details" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
@@ -550,7 +571,10 @@ async function handleBank(request, env, url) {
     if (!details) return pj(400, { error: "Mulinma bank account details add karanna" });
     const payouts = (await kv.get("bank:payouts", "json")) || [];
     if (payouts.some((p) => p.uid === su.uid && p.status === "Pending")) return pj(409, { error: "Oyata Pending payout request ekak thiyanawa. Eka Paid unama aluth ekak danna puluwan." });
-    const payout = { id: newId(), uid: su.uid, username: su.username, amount, status: "Pending", at: new Date().toISOString(), details: { name: details.name, bank: details.bank, branch: details.branch, account: details.account } };
+    if (amount % 1000 !== 0) return pj(400, { error: "Payout gana Rs. 1,000 gane wenna ona (1,000 followers = Rs. 1,000)." });
+    const entitlement = await bankEntitlementFor(kv, su, payouts);
+    if (amount > entitlement.availableRs) return pj(403, { error: "Server verify: oyage followers " + entitlement.followers.toLocaleString() + " — earn karala thiyenne Rs. " + entitlement.earnedRs.toLocaleString() + ", payout karanna puluwan Rs. " + entitlement.availableRs.toLocaleString() + " witharai. Followers 1,000k gane Rs. 1,000 labenawa.", entitlement });
+    const payout = { id: newId(), uid: su.uid, username: su.username, amount, status: "Pending", at: new Date().toISOString(), followers: entitlement.followers, earnedRs: entitlement.earnedRs, availableBeforeRs: entitlement.availableRs, details: { name: details.name, bank: details.bank, branch: details.branch, account: details.account } };
     payout.notify = await bankNotify(env, payout);
     payouts.unshift(payout);
     await kv.put("bank:payouts", JSON.stringify(payouts.slice(0, 200)));
