@@ -1281,3 +1281,13 @@ t("lk9b teacher curated beats generic youtube in rank",()=>{
   assert.ok(lkOfficialResults("cut off marks sri lanka")[0].url.includes("ugc.ac.lk"));
 });
 console.log("lk-run9b "+n+" passed");
+// Anuradha Perera physics login: ap.lk entity, sign-in intent page first
+const { entityOfQuery: eoqAp } = await import("./searchEntireWeb.js");
+t("anuradha perera physics login entity",()=>{
+  assert.equal(eoqAp("anuradha perera physics login")?.dom,"ap.lk");
+  assert.equal(entityIntent("anuradha perera physics login")?.key,"login");
+  assert.ok(isIntentPage({title:"Sign in",url:"https://ap.lk/sign-in"},"anuradha perera physics login"));
+  const links=esl2('<a href="https://ap.lk/sign-in">Sign in</a><a href="https://ap.lk/classes">Classes</a>',"ap.lk",true);
+  assert.equal(links.pages[0].url,"https://ap.lk/sign-in");
+});
+console.log(n+" passed total");
