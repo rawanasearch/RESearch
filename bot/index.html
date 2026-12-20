@@ -1410,7 +1410,9 @@
   var imageBtn = $("imageBtn"), micBtn = $("micBtn"), modeHint = $("modeHint"), charCountEl = $("charCount");
   var voiceModeBtn = $("voiceModeBtn"), voiceModeLabel = $("voiceModeLabel");
   var personaLine = $("personaLine"), hudClock = $("hudClock"), modeToggle = $("modeToggle");
-  if (STARK) { document.title = "STARK — Madusara ge command AI"; if (headTitle) headTitle.innerHTML = "⚡ STARK <span class=\"sub\">&mdash; command denna, mama wada karannam</span>"; if (input) input.placeholder = "STARK ta command ekak denna..."; if (statusEl) statusEl.textContent = geminiConnected() ? "✨ Gemini connect wela — command ekak denna" : "Ready — ✨ Gemini chip eken key eka connect karanna puluwan"; }
+  if (STARK) { document.title = "STARK — Madusara ge command AI"; if (headTitle) headTitle.innerHTML = "⚡ STARK <span class=\"sub\">&mdash; command denna, mama wada karannam</span>"; if (input) input.placeholder = "STARK ta command ekak denna..."; ["ghChip","accChip","ghPanel","accPanel"].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display="none";});
+    document.querySelectorAll('[data-menu="accPanel"],[data-menu="ghPanel"]').forEach(function(e){e.style.display="none";});
+    if (statusEl) statusEl.textContent = geminiConnected() ? "✨ Gemini connect wela — command ekak denna" : "Ready — ✨ Gemini chip eken key eka connect karanna puluwan"; }
   var voiceMode = false, speakReplies = false, voiceRecognition = null, voiceListening = false;
 
   var busy = false;
@@ -3029,7 +3031,7 @@
   var GH_DEFAULT_REPO = "rawanasearch/RESearch";
   var ghPanelMsgEl = $("ghPanelMsg");
 
-  function ghToken(){ return read(GH_TOKEN_KEY) || ""; }
+  function ghToken(){ return STARK ? "" : (read(GH_TOKEN_KEY) || ""); } /* STARK ta GitHub/personal na — JAVES ta witharai */
   function ghProfile(){
     try { var p = JSON.parse(read(GH_PROFILE_KEY) || "null"); return (p && p.login) ? p : null; }
     catch(e){ return null; }
@@ -3959,7 +3961,7 @@
     cloudflare: ["Cloudflare dashboard", "https://dash.cloudflare.com/"]
   };
 
-  function cfToken(){ return read(CF_TOKEN_KEY) || ""; }
+  function cfToken(){ return STARK ? "" : (read(CF_TOKEN_KEY) || ""); }
   function cfAccount(){
     try { var a = JSON.parse(read(CF_ACCOUNT_KEY) || "null"); return (a && a.id) ? a : null; }
     catch(e){ return null; }
@@ -4835,6 +4837,9 @@
 
   /* ---------- Executor: step ekak aththatama karanawa ---------- */
   function executeAgentStep(step, ctx){
+    if (STARK && /^(github|cloudflare|accounts)/.test(step.action || "")) {
+      return Promise.resolve({ summary:"STARK ta personal accounts na", context:"GitHub/personal accounts JAVES ta witharai allow. STARK ta ewa balanna/wenas karanna ba." });
+    }
     var p = step.params || {};
     var text = ctx.text;
     var opts = ctx.stepOpts;
