@@ -290,6 +290,20 @@ export function queryVariants(query, page = 1) {
       v = page === 1
         ? [q, `${q} news`, `${q} live score`, `${q} schedule fixtures`, lk ? "site:srilankacricket.lk" : `${q} official`, `${q} espncricinfo`]
         : [`${q} team players`, `${q} highlights`, `${q} facebook`, `${q} youtube`, `${q} results`, `${q} tickets`];
+    } else if (/^how (to|do|can)\b/.test(q) || /\b(recipe|cook|cooking)\b/.test(q)) {
+      // Google understands the intent and searches the core topic: variants
+      // around "kiribath", not the literal "how to make kiribath" phrase
+      // (which returned one generic Popular Mechanics page live).
+      const topic = q.replace(/^how (to|do i|can i)\s+/, "")
+        .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+        .replace(/\b(recipe|recipes)\b/g, " ").replace(/\s+/g, " ").trim() || q;
+      const food = /\b(kiribath|sambol|curry|rice|cake|bread|roti|hoppers|pittu|kottu|biryani|soup|salad|tea|coffee|pancake|noodles|pasta|chicken|fish|egg|dhal|parippu|mallum|achcharu|watalappan|kavum|kokis)\b/.test(topic)
+        || /\b(cook|cooking|recipe|bake|fry)\b/.test(q);
+      v = page === 1
+        ? [q, food ? `${topic} recipe` : `${topic} guide`, food ? `${topic} recipe sri lanka` : `${topic} step by step`,
+           `"${topic}"`, `${topic} sri lanka`, `${topic} youtube`]
+        : [food ? `${topic} ingredients` : `${topic} tips`, `${topic} sinhala`, `${topic} facebook`,
+           food ? `easy ${topic} recipe` : `${topic} tutorial`, `${topic} site:.lk`, `${topic} reviews`];
     } else {
       v = page === 1
         ? [q, `"${q}"`, lk ? `${q} latest` : `${q} sri lanka`, `${q} site:.lk`, words.length > 2 ? words.slice(0, -1).join(" ") : `${q} official`]
@@ -648,7 +662,10 @@ export function relevanceTerms(query) {
   return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
-const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
+const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
+  // Question/intent words carry the intent, not the topic: a result matching
+  // only these ("How to Make Anything" for "how to make kiribath") is junk.
+  "how what why when where which who whom whose does did can could should would make makes making made cook cooking prepare preparation recipe recipes step steps guide tutorial tutorials instructions").split(" "));
 /* Google indexes images separately (Images tab); a web result is the
    canonical PAGE, never the image file itself. RESearchBot stores image
    docs (logo.png, banner.png) in the same index, and they were surfacing
@@ -1026,7 +1043,7 @@ export async function fetchYouTubeVideos(query) {
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query, brandTerms = []) {
-  const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1))];
+  const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1 && !STOP_WORDS.has(t)))];
   const counts = new Map();
   for (const it of items) { const k = normalizeUrl(it.url); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
   const scored = items.map((it, i) => {
@@ -1394,7 +1411,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v13:lk:${query}`;
+  return `web_search:v15:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
