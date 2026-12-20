@@ -7673,18 +7673,18 @@ td,th{overflow-wrap:anywhere}
   .rsr-in li{font-size:16px;line-height:1.6;margin:6px 0}
   .rsr-in img{max-width:100%;height:auto;border-radius:12px;margin:12px 0}
   .rsr-links a{display:block;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.2);color:#1a73e8;text-decoration:none;font-size:16px}
-  .rsr-frame{width:100%;height:100%;min-height:100%;border:0;background:#fff;display:block}.rsr-body.site{padding:0;overflow:hidden;height:100%}.rsr-body.site .rsr-in{max-width:none;height:100%}.rsr-bar button.on{background:#1a73e8;color:#fff}
+  .rsr-frame{width:100%;height:100%;min-height:100%;border:0;background:#fff;display:block}.rsr-body.site{padding:0;overflow:hidden;height:100%}.rsr-body.site .rsr-in{max-width:none;height:100%}
   .rsr-loadmore{display:block;margin:18px auto;padding:12px 28px;border-radius:999px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;font-size:16px;cursor:pointer;min-height:48px}
   .rc-s mark{background:rgba(255,213,79,.55);color:inherit;border-radius:2px;padding:0 1px}`;
   document.head.appendChild(css);
   const box=document.createElement("div");box.id="rsReader";box.setAttribute("role","dialog");box.setAttribute("aria-label","Reader");
-  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="site">Site</button><button type="button" data-rsr="reader">Reader</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
+  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
   let stack=[],current="";
   const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
   let siteTimer=null,mode="site";
-  function setMode(m){mode=m;box.querySelectorAll("[data-rsr=site],[data-rsr=reader]").forEach(b=>b.classList.toggle("on",b.dataset.rsr===m));body.classList.toggle("site",m==="site");}
+  function setMode(m){mode=m;body.classList.toggle("site",m==="site");}
   function openSite(url){
     setMode("site");body.scrollTop=0;
     inner.innerHTML=`<iframe class="rsr-frame" title="Site" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer" src="${esc(workerBase())}/site?url=${encodeURIComponent(url)}"></iframe>`;
@@ -7724,7 +7724,7 @@ td,th{overflow-wrap:anywhere}
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
   box.addEventListener("click",e=>{
     const b=e.target.closest("[data-rsr]");
-    if(b){if(b.dataset.rsr==="site"&&current){openSite(current);return;}if(b.dataset.rsr==="reader"&&current){openReaderText(current);return;}if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}else if(b.dataset.rsr==="orig"&&current){openSite(current);return;}return;}
+    if(b){if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}return;}
     if(e.target.closest("[data-rsr-retry]")){openReader(current,false);return;}
     const a=e.target.closest("a[data-rsr-link]");
     if(a){e.preventDefault();openReader(a.href);}

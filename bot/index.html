@@ -7312,77 +7312,7 @@
       "try{\n" + safeCode + "\n}catch(e){send('error',e&&e.message?e.message:String(e));}" +
       "setTimeout(function(){send('done','');},400);" +
       "<\/script>";
-    frame.srcdoc = "<!doctype html><html><body>" + runner + "
-<style>
-#robotsOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-end;justify-content:center}
-#robotsOverlay[hidden]{display:none}
-.robots-sheet{background:#1f1f22;color:#f2f2f2;width:min(680px,100%);max-height:92dvh;overflow:auto;border-radius:24px 24px 0 0;padding:20px}
-.robots-sheet h2{margin:0 0 6px}.robots-sheet .sub{color:#bbb}
-.robots-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
-.robots-card{background:#2b2b30;border:1px solid #444;border-radius:16px;padding:12px}
-.robots-card b{font-size:1.3rem;display:block}
-.robots-sheet input,.robots-sheet select,.robots-sheet textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid #555;background:#111;color:#fff;padding:10px;margin:6px 0}
-.robots-sheet button{min-height:48px;border-radius:999px;border:0;padding:10px 18px;font-weight:800;background:#8ab4f8;color:#111}
-.robots-sheet .ghost{background:#333;color:#fff}
-#robotsList div{padding:8px 0;border-bottom:1px solid #444}
-</style>
-<div id="robotsOverlay" hidden><div class="robots-sheet" role="dialog" aria-label="Robots command center">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>🤖 Robots command center</h2><button class="ghost" id="robotsClose" type="button">✕</button></div>
-<p class="sub">Madusara, methanin robots lata command denna puluwan. Muse credit iwara unath command eka server eke save wenawa.</p>
-<div class="robots-grid" id="robotsStats"><div class="robots-card">Loading…</div></div>
-<div id="robotsList"></div>
-<h3>Site ekak index karanna danna</h3>
-<input id="robotsSite" type="url" placeholder="https://example.lk/" autocomplete="off">
-<button id="robotsSiteBtn" type="button">Site eka danna</button>
-<h3>Robot command ekak denna</h3>
-<select id="robotsSelect"><option value="crawl">Crawl robots 25</option><option value="study">Google study robots 10</option><option value="travel">Travel tab robot</option><option value="javes">JAVES agents 12</option></select>
-<textarea id="robotsCmd" rows="3" placeholder="Ud: Lankawe teacher sites wadi karanna"></textarea>
-<button id="robotsCmdBtn" type="button">Command eka yawanna</button>
-<p id="robotsStatus" role="status"></p>
-<h3>Yawapu commands</h3><div id="robotsCommands"></div>
-</div></div>
-<script>
-(function(){
-var API="https://research.amindamadusara93.workers.dev";
-var pageContext="";
-function $(id){return document.getElementById(id)}
-function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function msg(text,who){var box=$("messages");if(!box)return;var d=document.createElement("div");d.className="msg "+(who==="user"?"user":"bot");d.innerHTML='<div class="who">'+(who==="user"?"Oba":"JAVES")+'</div><div class="bubble"><div></div></div>';d.querySelector(".bubble div").textContent=text;box.appendChild(d);box.scrollTop=box.scrollHeight;}
-async function loadRobots(){
- var st=$("robotsStatus"); st.textContent="Loading…";
- try{var r=await fetch(API+"/robots");var d=await r.json();var s=d.stats||{};
-  $("robotsStats").innerHTML=[["Pages",s.pages],["🇱🇰 LK pages",s.lkPages],["🎓 Teacher",s.teacherPages],["Queue",s.queueSize],["Robots",s.robots],["Dinakata",s.pagesPerDay]].map(function(x){return '<div class="robots-card"><b>'+esc(x[1]==null?"—":x[1])+'</b>'+esc(x[0])+'</div>'}).join("");
-  $("robotsList").innerHTML=(d.robots||[]).map(function(x){return "<div><b>"+esc(x.name)+"</b> — "+esc(x.desc)+"</div>"}).join("");
-  $("robotsCommands").innerHTML=(d.commands||[]).map(function(c){return "<div>• ["+esc(c.robot)+"] "+esc(c.command)+" — <b>"+esc(c.status)+"</b></div>"}).join("")||"<div>Thawama commands na.</div>";
-  st.textContent="Ready ✅"; return d;
- }catch(e){st.textContent="Robots ganna bari una. Aye try karanna.";return null;}
-}
-function openRobots(){$("robotsOverlay").hidden=false;loadRobots();}
-$("robotsChip").addEventListener("click",openRobots);
-$("robotsClose").addEventListener("click",function(){$("robotsOverlay").hidden=true});
-$("robotsOverlay").addEventListener("click",function(e){if(e.target===this)this.hidden=true});
-$("shareChip").addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
-$("modelAutoBtn").addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
-$("atSourcesBtn").addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
-window.addEventListener("message",function(e){var d=e.data||{};if(d.type==="javes-context"||d.javesContext){pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");c.setAttribute("aria-pressed","true");c.textContent="✨ Sharing: RESearch ON";}});
-$("robotsSiteBtn").addEventListener("click",async function(){var u=$("robotsSite").value.trim();if(!u)return;$("robotsStatus").textContent="Dananawa…";try{var r=await fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});var d=await r.json();$("robotsStatus").textContent=d.ok?"Site eka queue ekata damma ✅":"Site eka danna bari una.";loadRobots();}catch(e){$("robotsStatus").textContent="Site eka danna bari una.";}});
-async function sendCommand(robot,command){var r=await fetch(API+"/robots/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({robot:robot,command:command})});return r.json();}
-$("robotsCmdBtn").addEventListener("click",async function(){var c=$("robotsCmd").value.trim();if(!c)return;$("robotsStatus").textContent="Yawanawa…";try{var d=await sendCommand($("robotsSelect").value,c);$("robotsStatus").textContent=d.ok?"Command eka save una ✅ Robots la eka gannawa.":"Command eka hari na.";if(d.ok)$("robotsCmd").value="";loadRobots();}catch(e){$("robotsStatus").textContent="Command eka yawanna bari una.";}});
-var form=$("composer"),input=$("input");
-if(form&&input)form.addEventListener("submit",function(e){
- var t=input.value.trim(),low=t.toLowerCase();
- var isRobots=/^(robots? pennanna|crawl stats|robots? stats|robots? command center)$/.test(low);
- var siteM=low.match(/^site ekak danna\s+(https?:\/\/\S+)$/);
- var cmdM=t.match(/^robot command:\s*(.+)$/i);
- if(!isRobots&&!siteM&&!cmdM)return;
- e.preventDefault();e.stopImmediatePropagation();input.value="";msg(t,"user");
- if(isRobots){openRobots();msg("Robots command center eka open kala Madusara 🤖");}
- else if(siteM){fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:siteM[1]})}).then(function(r){return r.json()}).then(function(d){msg(d.ok?"Site eka crawl queue ekata damma ✅":"Site eka danna bari una.")}).catch(function(){msg("Site eka danna bari una.")});}
- else{sendCommand("study",cmdM[1]).then(function(d){msg(d.ok?"Command eka robots lata save kala ✅":"Command eka hari na.")}).catch(function(){msg("Command eka yawanna bari una.")});}
-},true);
-})();
-</script>
-</body></html>";
+    frame.srcdoc = "<!doctype html><html><body>" + runner + "</body></html>";
     document.body.appendChild(frame);
     setTimeout(function(){
       if (!finished) { lines.push("(thathpara 5k giya — nawaththuwa)"); finish(true); }
@@ -8796,6 +8726,76 @@ if(form&&input)form.addEventListener("submit",function(e){
   setSearchOn(searchOn, true);
   if (greetingPending()) $("greetBar").classList.add("show");
   setStatus("Ready — prashnayak ahanna");
+})();
+</script>
+<style>
+#robotsOverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-end;justify-content:center}
+#robotsOverlay[hidden]{display:none}
+.robots-sheet{background:#1f1f22;color:#f2f2f2;width:min(680px,100%);max-height:92dvh;overflow:auto;border-radius:24px 24px 0 0;padding:20px}
+.robots-sheet h2{margin:0 0 6px}.robots-sheet .sub{color:#bbb}
+.robots-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
+.robots-card{background:#2b2b30;border:1px solid #444;border-radius:16px;padding:12px}
+.robots-card b{font-size:1.3rem;display:block}
+.robots-sheet input,.robots-sheet select,.robots-sheet textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid #555;background:#111;color:#fff;padding:10px;margin:6px 0}
+.robots-sheet button{min-height:48px;border-radius:999px;border:0;padding:10px 18px;font-weight:800;background:#8ab4f8;color:#111}
+.robots-sheet .ghost{background:#333;color:#fff}
+#robotsList div{padding:8px 0;border-bottom:1px solid #444}
+</style>
+<div id="robotsOverlay" hidden><div class="robots-sheet" role="dialog" aria-label="Robots command center">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>🤖 Robots command center</h2><button class="ghost" id="robotsClose" type="button">✕</button></div>
+<p class="sub">Madusara, methanin robots lata command denna puluwan. Muse credit iwara unath command eka server eke save wenawa.</p>
+<div class="robots-grid" id="robotsStats"><div class="robots-card">Loading…</div></div>
+<div id="robotsList"></div>
+<h3>Site ekak index karanna danna</h3>
+<input id="robotsSite" type="url" placeholder="https://example.lk/" autocomplete="off">
+<button id="robotsSiteBtn" type="button">Site eka danna</button>
+<h3>Robot command ekak denna</h3>
+<select id="robotsSelect"><option value="crawl">Crawl robots 25</option><option value="study">Google study robots 10</option><option value="travel">Travel tab robot</option><option value="javes">JAVES agents 12</option></select>
+<textarea id="robotsCmd" rows="3" placeholder="Ud: Lankawe teacher sites wadi karanna"></textarea>
+<button id="robotsCmdBtn" type="button">Command eka yawanna</button>
+<p id="robotsStatus" role="status"></p>
+<h3>Yawapu commands</h3><div id="robotsCommands"></div>
+</div></div>
+<script>
+(function(){
+var API="https://research.amindamadusara93.workers.dev";
+var pageContext="";
+function $(id){return document.getElementById(id)}
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function msg(text,who){var box=$("messages");if(!box)return;var d=document.createElement("div");d.className="msg "+(who==="user"?"user":"bot");d.innerHTML='<div class="who">'+(who==="user"?"Oba":"JAVES")+'</div><div class="bubble"><div></div></div>';d.querySelector(".bubble div").textContent=text;box.appendChild(d);box.scrollTop=box.scrollHeight;}
+async function loadRobots(){
+ var st=$("robotsStatus"); st.textContent="Loading…";
+ try{var r=await fetch(API+"/robots");var d=await r.json();var s=d.stats||{};
+  $("robotsStats").innerHTML=[["Pages",s.pages],["🇱🇰 LK pages",s.lkPages],["🎓 Teacher",s.teacherPages],["Queue",s.queueSize],["Robots",s.robots],["Dinakata",s.pagesPerDay]].map(function(x){return '<div class="robots-card"><b>'+esc(x[1]==null?"—":x[1])+'</b>'+esc(x[0])+'</div>'}).join("");
+  $("robotsList").innerHTML=(d.robots||[]).map(function(x){return "<div><b>"+esc(x.name)+"</b> — "+esc(x.desc)+"</div>"}).join("");
+  $("robotsCommands").innerHTML=(d.commands||[]).map(function(c){return "<div>• ["+esc(c.robot)+"] "+esc(c.command)+" — <b>"+esc(c.status)+"</b></div>"}).join("")||"<div>Thawama commands na.</div>";
+  st.textContent="Ready ✅"; return d;
+ }catch(e){st.textContent="Robots ganna bari una. Aye try karanna.";return null;}
+}
+function openRobots(){$("robotsOverlay").hidden=false;loadRobots();}
+$("robotsChip").addEventListener("click",openRobots);
+$("robotsClose").addEventListener("click",function(){$("robotsOverlay").hidden=true});
+$("robotsOverlay").addEventListener("click",function(e){if(e.target===this)this.hidden=true});
+$("shareChip").addEventListener("click",function(){var on=this.getAttribute("aria-pressed")!=="true";this.setAttribute("aria-pressed",on);this.textContent=on?"✨ Sharing: RESearch ON":"✨ Sharing: RESearch";msg(on?"Sharing ON — RESearch page eke wisthara mama balanawa.":"Sharing OFF kala.");});
+$("modelAutoBtn").addEventListener("click",function(){msg("Auto model ON — Tony routing eken Fast/Smart/Think auto thoranawa. API key ona na.");});
+$("atSourcesBtn").addEventListener("click",function(){msg("@ sources: link ekak, file ekak, photo ekak danna puluwan. Robots balanna 'robots pennanna' kiyanna.");});
+window.javesClosePanel=function(){parent.postMessage({type:"javes-close"},location.origin);};
+window.addEventListener("message",function(e){if(!e.data||(e.data.type !== "javes-context"&&!e.data.javesContext))return;var d=e.data;pageContext=String(d.context||d.text||d.query||"");var c=$("shareChip");c.setAttribute("aria-pressed","true");c.textContent="✨ Sharing: RESearch ON";});
+$("robotsSiteBtn").addEventListener("click",async function(){var u=$("robotsSite").value.trim();if(!u)return;$("robotsStatus").textContent="Dananawa…";try{var r=await fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});var d=await r.json();$("robotsStatus").textContent=d.ok?"Site eka queue ekata damma ✅":"Site eka danna bari una.";loadRobots();}catch(e){$("robotsStatus").textContent="Site eka danna bari una.";}});
+async function sendCommand(robot,command){var r=await fetch(API+"/robots/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({robot:robot,command:command})});return r.json();}
+$("robotsCmdBtn").addEventListener("click",async function(){var c=$("robotsCmd").value.trim();if(!c)return;$("robotsStatus").textContent="Yawanawa…";try{var d=await sendCommand($("robotsSelect").value,c);$("robotsStatus").textContent=d.ok?"Command eka save una ✅ Robots la eka gannawa.":"Command eka hari na.";if(d.ok)$("robotsCmd").value="";loadRobots();}catch(e){$("robotsStatus").textContent="Command eka yawanna bari una.";}});
+var form=$("composer"),input=$("input");
+if(form&&input)form.addEventListener("submit",function(e){
+ var t=input.value.trim(),low=t.toLowerCase();
+ var isRobots=/^(robots? pennanna|crawl stats|robots? stats|robots? command center)$/.test(low);
+ var siteM=low.match(/^site ekak danna\s+(https?:\/\/\S+)$/);
+ var cmdM=t.match(/^robot command:\s*(.+)$/i);
+ if(!isRobots&&!siteM&&!cmdM)return;
+ e.preventDefault();e.stopImmediatePropagation();input.value="";msg(t,"user");
+ if(isRobots){openRobots();msg("Robots command center eka open kala Madusara 🤖");}
+ else if(siteM){fetch(API+"/crawl/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:siteM[1]})}).then(function(r){return r.json()}).then(function(d){msg(d.ok?"Site eka crawl queue ekata damma ✅":"Site eka danna bari una.")}).catch(function(){msg("Site eka danna bari una.")});}
+ else{sendCommand("study",cmdM[1]).then(function(d){msg(d.ok?"Command eka robots lata save kala ✅":"Command eka hari na.")}).catch(function(){msg("Command eka yawanna bari una.")});}
+},true);
 })();
 </script>
 </body>
