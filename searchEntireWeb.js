@@ -512,7 +512,17 @@ export function relevanceTerms(query) {
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
+/* Google indexes images separately (Images tab); a web result is the
+   canonical PAGE, never the image file itself. RESearchBot stores image
+   docs (logo.png, banner.png) in the same index, and they were surfacing
+   as web results. Drop image-file URLs / kind=image from web results;
+   PDFs/docs stay (Google shows those as web results too). */
+export function isImageFileUrl(raw) {
+  try { return /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(new URL(raw).pathname); }
+  catch { return false; }
+}
 export function isRelevant(item, query, brandTerms = []) {
+  if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "")) return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
@@ -545,7 +555,7 @@ export function isRelevant(item, query, brandTerms = []) {
   let host = ""; try { host = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch {}
   const qn = normalizeQuery(query);
   // Intent-mismatch junk: dictionary/travel/wallpaper pages for other intents.
-  if (/(thesaurus|dictionary|merriam-webster|vocabulary)\.com$/.test(host) && !/meaning|synonym|definition|dictionary/.test(qn)) return false;
+  if (/(thesaurus|dictionary|merriam-webster|vocabulary|grammarly|oxfordlearnersdictionaries|cambridge\.org$|collinsdictionary)/.test(host) && !/meaning|synonym|definition|dictionary|grammar/.test(qn)) return false;
   if (/(lonelyplanet|tripadvisor|thecommonwanderer|booking\.com|expedia|agoda)/.test(host) && !/travel|hotel|visit|tour|things to do|holiday|trip/.test(qn)) return false;
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
@@ -1186,7 +1196,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v10:lk:${query}`;
+  return `web_search:v11:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
