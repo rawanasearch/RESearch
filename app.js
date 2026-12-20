@@ -7965,17 +7965,72 @@ td,th{overflow-wrap:anywhere}
     }else if(bar)bar.remove();
     return{pages,cur};
   }
+
+  /*RS_FEATURED_START*/
+  /* Google featured-snippet shapes (robot 4 run 10): how-to/recipe queries
+     get a numbered steps list extracted from sourced text (never invented);
+     when no real steps are in the snippets, the box lists the step-by-step
+     source pages instead of a definition. Definition queries get one short
+     paragraph (~60 words), not four bullets. */
+  function rsFeatured(q,sm,results){
+    const raw=String(q||"").trim();
+    const text=String((sm&&sm.text)||"").trim();
+    const sents=t=>String(t||"").split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>x.length>20);
+    const howto=/^(how\s+(to|do\s+i|can\s+i)|steps?\s+to|recipe\s+for)\b/i.test(raw)||/\b(recipe|step[-\s]by[-\s]step|ingredients)\b/i.test(raw);
+    const heading=howto?(raw.charAt(0).toUpperCase()+raw.slice(1)):((sm&&sm.title)||"Summary");
+    if(howto){
+      const verbs=/^(wash|rinse|soak|drain|add|pour|mix|stir|cook|boil|heat|preheat|place|put|cut|chop|combine|bring|reduce|cover|let|serve|open|click|select|choose|enter|fill|submit|visit|download|install|turn|press|set|remove|check|go\s+to|sign|create|upload|apply)\b/i;
+      const seen=new Set(),steps=[];
+      const pool=[text].concat((results||[]).filter(r=>!/youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url||"")).map(r=>r.snippet||""));
+      for(const chunk of pool){
+        const parts=String(chunk).split(/(?<=[.!?])\s+|\s*;\s*|\s+\d+[.)]\s+/);
+        for(let part of parts){
+          part=part.replace(/^step\s*\d+\s*[:.\-]\s*/i,"").trim();
+          if(part.length<15||part.length>190)continue;
+          if(!verbs.test(part))continue;
+          const key=part.toLowerCase().slice(0,60);
+          if(seen.has(key))continue;
+          seen.add(key);steps.push(part.replace(/\s+/g," "));
+          if(steps.length>=8)break;
+        }
+        if(steps.length>=8)break;
+      }
+      const intro=sents(text).slice(0,2).join(" ").slice(0,340);
+      if(steps.length>=3)return{kind:"steps",heading,intro,steps,sources:[]};
+      const sources=(results||[]).filter(r=>r.url&&!/wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url)
+        &&/recipe|how\s+to|step|ingredients|method|guide/i.test((r.title||"")+" "+(r.snippet||"")))
+        .slice(0,4).map(r=>{let host="";try{host=new URL(r.url).hostname.replace(/^www\./,"");}catch(e){}return{title:r.title||r.url,url:r.url,host};});
+      if(sources.length)return{kind:"howto-sources",heading,intro,steps:[],sources};
+      return{kind:"para",heading,intro,steps:[],sources:[]};
+    }
+    if(/^(what\s+is|what\s+are|define|definition\s+of|meaning\s+of|explain)\b/i.test(raw)||/\b(definition|meaning)\s*$/.test(raw)){
+      let para="",words=0;
+      for(const sent of sents(text)){
+        const w=sent.split(/\s+/).length;
+        if(words&&words+w>70)break;
+        para+=(para?" ":"")+sent;words+=w;
+        if(words>=45)break;
+      }
+      return{kind:"para",heading,intro:para||text.slice(0,340),steps:[],sources:[]};
+    }
+    return{kind:"bullets",heading,intro:"",steps:[],sources:[],bullets:sents(text).filter(x=>x.length>30).slice(0,3)};
+  }
+  /*RS_FEATURED_END*/
+  if(typeof window!=="undefined")window.RS_FEATURED=rsFeatured;
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb)return;
     if(wb.dataset.k&&wb.dataset.k!==lastK){lastK=wb.dataset.k;curPage=1;pending=0;}
     if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
     if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
       const sm=window.WEB_SUMMARY;
-      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
-      const box=document.createElement("div");box.className="rs-summary";
-      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
-        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
-                          :`<p>${esc(sm.text||"")}</p>`)
+      const f=rsFeatured((typeof Q==="string"&&Q)||"",sm,(typeof WEB_RS!=="undefined"&&WEB_RS)||[]);
+      const box=document.createElement("div");box.className="rs-summary";box.dataset.kind=f.kind;
+      box.innerHTML=`<h3>${esc(f.heading)}</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+        +(f.intro?`<p>${esc(f.intro)}</p>`:"")
+        +(f.kind==="steps"?`<ol style="margin:10px 0 0;padding-left:22px">${f.steps.map(x=>`<li style="margin:6px 0;line-height:1.55">${esc(x)}</li>`).join("")}</ol>`:"")
+        +(f.kind==="howto-sources"?`<div style="margin-top:10px;font-weight:600">Step-by-step pages:</div><ol style="margin:6px 0 0;padding-left:22px">${f.sources.map(x=>`<li style="margin:6px 0;line-height:1.55"><a href="${esc(x.url)}">${esc(x.title)}</a>${x.host?` <span class="mu">— ${esc(x.host)}</span>`:""}</li>`).join("")}</ol>`:"")
+        +(f.kind==="bullets"&&f.bullets.length>1?`<ul style="margin:0;padding-left:20px">${f.bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:"")
+        +(f.kind==="bullets"&&f.bullets.length<=1?`<p>${esc(sm.text||"")}</p>`:"")
         +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
       const stats=wb.querySelector(".stats");
       if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
@@ -8035,7 +8090,18 @@ td,th{overflow-wrap:anywhere}
     if(!terms.length||topic.split(/\s+/).length>5)return [];
     if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
     const T=topic.charAt(0).toUpperCase()+topic.slice(1);
-    const templates=[
+    /* How-to queries: topic still carries the verb ("make kiribath"), so the
+       definition templates produced "What is make kiribath?". Use recipe/
+       how-to questions about the thing itself instead. */
+    const howto=/^how\s+(to|do\s+i|can\s+i)\b/i.test(raw)||/\brecipe\b/i.test(raw);
+    const thing=topic.replace(/^(make|cook|prepare|bake|create|do)\s+/i,"").trim()||topic;
+    const templates=howto?[
+      {q:`What ingredients do you need for ${thing}?`,kw:["ingredients","ingredient","need","needs"]},
+      {q:`How long does ${thing} take to make?`,kw:["minutes","minute","hours","hour","mins"]},
+      {q:`What is ${thing} served with?`,kw:["served","serve with","serving"]},
+      {q:`What is ${thing}?`,kw:["means","definition","traditional","is a ","is the "]},
+      {q:`${thing.charAt(0).toUpperCase()+thing.slice(1)} recipe in Sri Lanka`,kw:["sri lanka","lankan","sinhala"]},
+    ]:[
       {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
       {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
       {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
@@ -8590,7 +8656,7 @@ function rsBankRender(){
     ${row("📅","Daily check-in",claimed?"✅ Ada kala":"+"+RS_BANK_DAILY+" points ada")}
     ${row("🎬","Creator bonus (uploads)",uploadEarned.toLocaleString()+" pts"+(creatorDue?" · claim "+creatorDue:" · claimed"))}
     ${row("👥","Followers reward claimed","Rs. "+claimedRs.toLocaleString())}
-    ${row("🎯","Next milestone",nextMs.toLocaleString()+" followers = Rs. "+nextMs.toLocaleString()+(folLeft?" (thawa "+folLeft.toLocaleString()+")":""))}
+    ${row("🎯","Next milestone",nextMs.toLocaleString()+" followers = +Rs. 1,000" /*RS_BANK_FIX3*/+(folLeft?" (thawa "+folLeft.toLocaleString()+")":""))}
   </div>
   <p class="mu" style="font-size:12px;margin:8px 2px 0">1️⃣ Shorts upload karanna &nbsp; 2️⃣ Followers wadi karaganna &nbsp; 3️⃣ Rs. 1,000 gane claim karala Visa ekata payout karanna</p>
   ${user?"":`<p class="mu" style="font-size:13px">⚠️ Login unoth oyage BANK points account ekata save wenawa. Dan points me phone eke witharai.</p>`}
@@ -8632,8 +8698,8 @@ function rsBankRender(){
   <h4 style="margin:16px 0 6px">💸 Payout request</h4>
   <div class="row" style="gap:8px;flex-wrap:wrap">
     <select id="bankMethod" class="fi" style="flex:1;min-width:160px;min-height:48px" aria-label="Payout method"><option>Visa card</option><option>Bank transfer</option><option>eZ Cash</option><option>mCash</option></select>
-    <button type="button" class="btn pri" data-bank-payout ${b.points>=RS_BANK_MIN?"":"disabled"} style="min-height:48px">Request payout</button>
-    <button type="button" class="btn pri" data-bank-rupee-payout ${b.rupees>=1000&&b.bankAcct?"":"disabled"} style="min-height:48px">🏦 Bank account ekata Rs. ${b.rupees.toLocaleString()} payout request</button>
+    <button type="button" class="btn pri" data-bank-payout ${b.points>=RS_BANK_MIN?"":"disabled"} style="min-height:48px${b.points>=RS_BANK_MIN?"":";opacity:.55"}">Request payout</button>
+    <button type="button" class="btn pri" data-bank-rupee-payout ${b.rupees>=1000&&b.bankAcct?"":"disabled"} style="min-height:48px${b.rupees>=1000&&b.bankAcct?"":";opacity:.55"}">🏦 Bank account ekata Rs. ${b.rupees.toLocaleString()} payout request</button>
   </div>
   <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+"k unama payout request karanna puluwan."} Rs. 1,000 reward balance ekai bank account ekai thiyanawanam payout request karanna puluwan. Admin ta notify wela, bank app eken athin gewanawa.</p>
   <div id="bankMsg" role="status" style="font-size:13px;min-height:18px"></div>
@@ -8663,10 +8729,10 @@ document.addEventListener("click",e=>{
   if(c.hasAttribute("data-bank-acct-remove")){rsBankApi("/bank/details",{method:"DELETE"}).catch(()=>{});b.bankAcct=null;rsBankSave(b);rsBankRender();return;}
   if(c.hasAttribute("data-bank-admin-load")){const tok=((document.getElementById("bankAdminToken")||{}).value||"").trim();const box=document.getElementById("bankAdminList");if(box)box.textContent="⏳ Load karanawa…";fetch(rsBankBase()+"/bank/admin/payouts",{headers:{"x-admin-token":tok}}).then(r=>r.json()).then(d=>{if(!box)return;if(d.error){box.textContent="⚠️ "+d.error;return;}box.innerHTML=(d.payouts||[]).length?d.payouts.map(p=>`<div style="border:1px solid var(--line,#3333);border-radius:12px;padding:10px;margin:6px 0"><b>Rs. ${(+p.amount).toLocaleString()}</b> · @${esc(p.username||p.uid)} · ${esc(p.status)}<br>${esc(p.details.bank)}${p.details.branch?" · "+esc(p.details.branch):""}<br>${esc(p.details.name)}<br>Account: <b>${esc(p.details.account)}</b><br><span class="mu">${new Date(p.at).toLocaleString()}</span>${p.status!=="Paid"?`<br><button type="button" class="btn pri" data-bank-admin-paid="${esc(p.id)}" style="min-height:48px;margin-top:8px">✅ Gewuwa — Paid mark karanna</button>`:""}</div>`).join(""):"Payout requests na.";}).catch(e=>{if(box)box.textContent="⚠️ "+e.message;});return;}
   if(c.hasAttribute("data-bank-admin-paid")){const tok=((document.getElementById("bankAdminToken")||{}).value||"").trim();const id=c.getAttribute("data-bank-admin-paid");fetch(rsBankBase()+"/bank/admin/paid",{method:"POST",headers:{"Content-Type":"application/json","x-admin-token":tok},body:JSON.stringify({id:id})}).then(r=>r.json()).then(d=>{const m=document.getElementById("bankMsg");if(m)m.textContent=d.error?("⚠️ "+d.error):"✅ Paid mark kala.";const lb=document.querySelector("[data-bank-admin-load]");if(lb&&!d.error)lb.click();}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
-  if(c.hasAttribute("data-bank-rupee-payout")){if(b.rupees<1000||!b.bankAcct)return;const amt=b.rupees;const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Payout request eka yawanawa…";rsBankApi("/bank/payout",{method:"POST",body:JSON.stringify({amount:amt})}).then(()=>{b.rupees=0;b.history.unshift({at:Date.now(),pts:-amt,label:"Bank payout request Rs. "+amt.toLocaleString()});rsBankSave(b);rsBankRender();rsBankFetchMe();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Rs. "+amt.toLocaleString()+" payout request eka yawwa. Admin ta notify kala, athin gewanawa.";}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
+  if(c.hasAttribute("data-bank-rupee-payout")){if(b.rupees<1000||!b.bankAcct)return;const amt=b.rupees;if(!confirm("Rs. "+amt.toLocaleString()+" payout request eka bank account ekata yawannada?\nReward balance eka 0 wenawa, admin review ekata yanawa."))return;const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Payout request eka yawanawa…";rsBankApi("/bank/payout",{method:"POST",body:JSON.stringify({amount:amt})}).then(()=>{b.rupees=0;b.history.unshift({at:Date.now(),pts:-amt,label:"Bank payout request Rs. "+amt.toLocaleString()});rsBankSave(b);rsBankRender();rsBankFetchMe();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Rs. "+amt.toLocaleString()+" payout request eka yawwa. Admin ta notify kala, athin gewanawa.";}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
   if(c.hasAttribute("data-bank-payout")){
     if(b.points<RS_BANK_MIN)return;
-    const m=(document.getElementById("bankMethod")||{}).value||"Bank transfer";
+    const m=(document.getElementById("bankMethod")||{}).value||"Bank transfer";const pmsg=document.getElementById("bankMsg");if(m.startsWith("Visa")&&!b.card){if(pmsg)pmsg.textContent="⚠️ Issella Visa card eka add karanna (anthima digits 4 witharai), ita passe payout request karanna.";return;}if(m==="Bank transfer"&&!b.bankAcct){if(pmsg)pmsg.textContent="⚠️ Issella bank account eka add karanna, ita passe payout request karanna.";return;}
     if(!confirm(b.points.toLocaleString()+" points payout request eka "+m+" haraha yawannada?\nPoints balance eka 0 wenawa, admin review ekata yanawa."))return;
     b.payouts.unshift({at:Date.now(),points:b.points,method:m,status:"Pending"});
     rsBankAdd(b,-b.points,"Payout request ("+m+")");rsBankSave(b);rsBankRender();
