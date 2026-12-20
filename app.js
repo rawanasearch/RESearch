@@ -4771,24 +4771,25 @@ setTimeout(async()=>{
 .tt-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;border:0}
 .tt-media.contain{object-fit:contain}
 .tt-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:14px;padding:calc(10px + env(safe-area-inset-top)) 14px 22px;background:linear-gradient(rgba(0,0,0,.55),transparent);pointer-events:none}
-.tt-top button{pointer-events:auto;background:none;border:0;color:rgba(255,255,255,.75);font-size:16px;font-weight:600;cursor:pointer;padding:4px 2px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+/* rs-tap48: Google 48dp tap targets; 16px inputs stop iPhone focus-zoom */
+.tt-top button{pointer-events:auto;background:none;border:0;color:rgba(255,255,255,.75);font-size:16px;font-weight:600;cursor:pointer;min-width:48px;min-height:48px;padding:10px 8px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 .tt-top button.on{color:#fff;border-bottom:3px solid #fff}
 .tt-top .tt-sp{flex:1}
 .tt-top .tt-ic{font-size:21px}
 .tt-addbar{position:absolute;top:calc(56px + env(safe-area-inset-top));left:10px;right:10px;z-index:7;display:none;gap:6px;background:rgba(20,20,20,.92);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:8px}
 .tt-addbar.open{display:flex;flex-wrap:wrap}
-.tt-addbar input{flex:1;min-width:150px;background:#222;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:9px 10px;font-size:14px}
+.tt-addbar input{flex:1;min-width:150px;background:#222;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:9px 10px;font-size:16px}
 .tt-addbar button{background:#fe2c55;color:#fff;border:0;border-radius:10px;padding:9px 12px;font-weight:700;cursor:pointer}
 .tt-addbar button.alt{background:#333}
 .tt-msg{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:8;max-width:88%;background:rgba(0,0,0,.78);color:#fff;border-radius:999px;padding:8px 16px;font-size:13px;text-align:center;pointer-events:none}
 .tt-addbar.open~.tt-msg{top:calc(126px + env(safe-area-inset-top))}
-.tt-rail{position:absolute;right:8px;bottom:22px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:16px}
+.tt-rail{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:22px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:10px}
 .tt-rail .tt-act{display:flex;flex-direction:column;align-items:center;gap:2px}
-.tt-rail button{background:none;border:0;color:#fff;font-size:32px;line-height:1;cursor:pointer;padding:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9))}
+.tt-rail button{background:none;border:0;color:#fff;font-size:32px;line-height:1;cursor:pointer;padding:0;width:48px;height:48px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9))}
 .tt-rail small{font-size:12px;font-weight:600;text-shadow:0 1px 3px #000}
 .tt-ava{position:relative;width:48px;height:48px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:#fff;background:linear-gradient(135deg,#25f4ee,#fe2c55);text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .tt-ava i{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);width:18px;height:18px;border-radius:50%;background:#fe2c55;color:#fff;font-size:14px;font-style:normal;display:flex;align-items:center;justify-content:center;line-height:1}
-.tt-cap{position:absolute;left:12px;right:84px;bottom:20px;z-index:5;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.95)}
+.tt-cap{position:absolute;left:max(12px,env(safe-area-inset-left));right:84px;bottom:20px;z-index:5;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.95)}
 .tt-cap .tt-user{font-size:17px;font-weight:800;margin-bottom:6px}
 .tt-cap .tt-user span{font-weight:500;font-size:13px;opacity:.85}
 .tt-cap .tt-title{font-size:14px;line-height:1.45;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -4804,7 +4805,7 @@ setTimeout(async()=>{
 .tt-heart.go{animation:ttHeart .8s ease}
 @keyframes ttHeart{0%{opacity:0;transform:scale(.4) rotate(-10deg)}35%{opacity:1;transform:scale(1.15) rotate(4deg)}60%{transform:scale(1)}100%{opacity:0;transform:scale(1.05) translateY(-26px)}}
 .tt-nav{flex:none;display:flex;background:#000;border-top:1px solid rgba(255,255,255,.14);padding-bottom:env(safe-area-inset-bottom);z-index:6}
-.tt-nav button{flex:1;background:none;border:0;color:rgba(255,255,255,.75);font-size:11px;padding:7px 0 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tt-nav button{flex:1;background:none;border:0;color:rgba(255,255,255,.75);font-size:11px;min-height:52px;padding:7px 0 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 .tt-nav button b{font-size:21px;line-height:1;font-weight:400}
 .tt-nav button.on{color:#fff}
 .tt-plus{position:relative;width:44px;height:30px}
@@ -4824,10 +4825,10 @@ setTimeout(async()=>{
 .tt-sheet .tt-c{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;line-height:1.45}
 .tt-sheet .tt-c b{color:#25f4ee}
 .tt-sheet .tt-crow{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.12)}
-.tt-sheet input{flex:1;background:#262626;color:#fff;border:0;border-radius:999px;padding:11px 15px;font-size:14px}
+.tt-sheet input{flex:1;background:#262626;color:#fff;border:0;border-radius:999px;padding:11px 15px;font-size:16px}
 .tt-sheet .tt-post{background:#fe2c55;color:#fff;border:0;border-radius:999px;padding:0 18px;font-weight:800;cursor:pointer}
-.tt-sheet .tt-x{position:absolute;right:10px;top:8px;background:none;border:0;color:#fff;font-size:19px;cursor:pointer}
-.tt-del{pointer-events:auto;background:rgba(0,0,0,.5);color:#fff;border:0;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;margin-top:6px}
+.tt-sheet .tt-x{position:absolute;right:4px;top:2px;background:none;border:0;color:#fff;font-size:19px;cursor:pointer;width:48px;height:48px}
+.tt-del{pointer-events:auto;background:rgba(0,0,0,.5);color:#fff;border:0;border-radius:999px;min-height:40px;padding:8px 14px;font-size:12px;cursor:pointer;margin-top:6px}
 @media(min-width:700px){.tt-feed{border-left:1px solid #222;border-right:1px solid #222}}
 `;
     document.head.appendChild(st);
@@ -5151,7 +5152,7 @@ setTimeout(async()=>{
 .tt-side{flex:none;width:220px;background:#000;color:#fff;display:flex;flex-direction:column;gap:4px;padding:18px 12px;overflow-y:auto;z-index:20;font-family:inherit}
 .tt-side-search{display:flex;align-items:center;gap:8px;background:#1f1f1f;border-radius:999px;padding:10px 14px;margin-bottom:16px}
 .tt-side-search svg{flex:none;opacity:.75}
-.tt-side-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font-size:15px}
+.tt-side-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font-size:16px}
 .tt-side-search input::placeholder{color:rgba(255,255,255,.55)}
 .tt-side-item{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;color:#fff;font-size:17px;font-weight:600;text-align:left;padding:11px 14px;border-radius:10px;cursor:pointer;position:relative}
 .tt-side-item:hover{background:#1a1a1a}
@@ -7685,8 +7686,7 @@ td,th{overflow-wrap:anywhere}
   box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
-  let stack=[],current="",metaByUrl={};
-  /*RS_READER_FALLBACK*/ function rsMetaFor(url,el){try{const card=el&&el.closest?el.closest(".rc"):null;if(card){const t=card.querySelector(".rc-t"),sn=card.querySelector(".rc-s");if(t||sn)metaByUrl[url]={title:t?t.textContent.trim():"",snippet:sn?sn.textContent.trim():""};}if(!metaByUrl[url]&&typeof WEB_RS!=="undefined"&&Array.isArray(WEB_RS)){const r=WEB_RS.find(x=>x.url===url);if(r)metaByUrl[url]={title:r.title||"",snippet:String(r.snippet||"").trim()};}}catch(e){}return metaByUrl[url]||null;}
+  let stack=[],current="";
   const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
   let siteTimer=null,mode="site";
   function setMode(m){mode=m;body.classList.toggle("site",m==="site");}
@@ -7718,10 +7718,7 @@ td,th{overflow-wrap:anywhere}
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      const meta=rsMetaFor(url,null);
-      inner.innerHTML=`<h1>${esc((meta&&meta.title)||siteEl.textContent)}</h1><p style="opacity:.75;font-size:14px">${esc(siteEl.textContent)}</p>`
-        +((meta&&meta.snippet)?`<p style="background:rgba(128,128,128,.12);padding:12px 14px;border-radius:12px">${esc(meta.snippet)}</p><p style="opacity:.75;font-size:13px">Meeka search result eke summary eka. Full page eka site eken block karala wage.</p>`:`<p>Site eka athulen pennanna bari una (site eken block karala wage).</p>`)
-        +`<p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
+      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una (site eken block karala wage).</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
     }
   }
   window.addEventListener("message",e=>{
@@ -7748,7 +7745,7 @@ td,th{overflow-wrap:anywhere}
     let u;try{u=new URL(a.href)}catch(x){return}
     if(/(youtube\.com|youtu\.be|tiktok\.com|dailymotion\.com|vimeo\.com|google\.[a-z.]+\/(search|maps)|maps\.google|openstreetmap\.org)/i.test(u.hostname+u.pathname))return;
     if(/\.(pdf|zip|apk|exe|mp4|mp3)($|\?)/i.test(u.pathname))return;
-    e.preventDefault();rsMetaFor(a.href,a);openReader(a.href);
+    e.preventDefault();openReader(a.href);
   },true);
   /* Load more web results (page 2,3… from the worker) */
   let page=1,loading=false,forQ="";
@@ -8013,7 +8010,7 @@ td,th{overflow-wrap:anywhere}
          signal, so the quoted answer actually addresses the question. */
       if(best&&bestScore>=5){
         usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
-        let ans=String(best.snippet).trim();if(ans.length>420){ans=ans.slice(0,420);const cut=Math.max(ans.lastIndexOf(". "),ans.lastIndexOf("! "),ans.lastIndexOf("? "));ans=cut>180?ans.slice(0,cut+1):ans.replace(/\s+\S*$/,"")+"\u2026";}out.push({question:t.q,answer:ans,title:best.title||best.url,url:best.url});
+        out.push({question:t.q,answer:String(best.snippet).trim().slice(0,420),title:best.title||best.url,url:best.url});
       }
     }
     return out.length>=2?out.slice(0,8):[];
