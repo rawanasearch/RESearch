@@ -38,7 +38,10 @@ function normalizeUrl(rawUrl) {
     u.hash = "";
     u.hostname = u.hostname.replace(/^www\./, ""); // www/non-www = same page (Google canonical)
     for (const k of [...u.searchParams.keys()])
-      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
+      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$|cbrd$|ucbcb$|feature$|si$|igshid$|_branch)/i.test(k)) u.searchParams.delete(k);
+    // Same channel, two URLs: youtube.com/@X/featured == youtube.com/@X
+    // (live: Sri Lanka Cricket channel listed twice, once ?cbrd=1&ucbcb=1).
+    if (/youtube\.com$/i.test(u.hostname)) u.pathname = u.pathname.replace(/\/(featured|videos|shorts|streams|playlists|community)\/?$/i, "/");
     return u.toString();
   } catch {
     return null;
@@ -346,6 +349,10 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  // "today" is freshness, not always news: "gold price sri lanka today"
+  // filled with news homepages live, "lottery results" hit exam sites.
+  if (/\b(gold price|exchange rate|dollar rate|lottery|powerball)\b|රත්තරන් මිල|ඩොලර්/.test(q)) return ""; // official LK source, not news/exam/shopping
+  if (/\bprice\b/.test(q) && !/\b(news|headlines)\b/.test(q)) return "shopping";
   // "gold price today" / "lottery results" / "dollar rate today" are
   // local utility lookups, not news (live: news homepages / doenets won).
   if (/lottery|ලොතරැයි|லாட்டரி|gold price|gold rate|රත්තරන් මිල|රන් මිල|தங்க விலை|exchange rate|dollar rate|usd to lkr|ඩොලර් මිල/.test(q)) return "";
@@ -611,6 +618,12 @@ export const LK_OFFICIAL = [
   { url: "https://seatreservation.railway.gov.lk/", title: "Sri Lanka Railways | Seat Reservation",
     snippet: "Official Sri Lanka Railways seat reservation — book train tickets online (seatreservation.railway.gov.lk).",
     aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
+  { url: "https://www.dialog.lk/", title: "Dialog Sri Lanka | Mobile, Data Packages & Broadband",
+    snippet: "Official Dialog Sri Lanka website — mobile data packages, broadband, TV and offers (dialog.lk).",
+    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog.lk", "ඩයලොග්"] },
+  { url: "https://www.sltmobitel.lk/", title: "SLT-MOBITEL Sri Lanka | Mobile & Data Packages",
+    snippet: "Official SLT-MOBITEL Sri Lanka website — mobile data packages, broadband and offers (sltmobitel.lk).",
+    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "slt mobitel", "mobitel.lk"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -709,6 +722,22 @@ export function curatedIntentResults(query, page = 1) {
     );
     if (/notes/.test(q)) out.push({ title: "A/L notes & classes | Idasara Academy", url: "https://academy.idasara.org/", snippet: "Sri Lanka A/L notes and classes — Idasara Academy.", source: "curated-lk", date: "" });
     return out;
+  }
+  // A named model + price is a product search, not a generic phone list:
+  // "samsung galaxy a55 price sri lanka" returned Wikipedia Galaxy
+  // M-series/Star/C7 live. LK shop search pages for that exact model.
+  const model = q.replace(/\b(price|prices|buy|online|best|cheap|under|over|rs|lkr|sri lanka|lk|in|the|for)\b/g, " ")
+    .replace(/\d{4,6}/g, " ").replace(/\s+/g, " ").trim();
+  if (intent === "shopping" && model
+      && /\b(samsung|galaxy|iphone|apple|redmi|xiaomi|oppo|vivo|realme|honor|infinix|tecno|nokia|pixel|oneplus|huawei)\b/.test(model)
+      && !/\b(phone|smartphone|mobile)\b/.test(model)) {
+    const capM = cap(model);
+    return [
+      { title: `${capM} price in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(model)}`, snippet: `Buy ${model} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
+      { title: `${capM} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka/mobile-phones?query=${encodeURIComponent(model)}`, snippet: `New and used ${model} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
+      { title: `${capM} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capM} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
+      { title: `${capM} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capM} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
+    ];
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,6}/) || [""])[0];
@@ -1119,6 +1148,15 @@ export function isRelevant(item, query, brandTerms = []) {
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
       && /(flipkart|walmart|t-mobile|bestbuy|target\.com|amazon\.com|ebay\.com|play\.google\.com|apps\.apple\.com)/.test(host)) return false;
+  // Foreign Daraz siblings are not Sri Lanka results ("daraz sri lanka"
+  // listed daraz.pk live); Google localises to the LK store.
+  if (/^daraz\.(pk|bd|np|mm)$/.test(host) && /sri lanka|\blk\b/.test(qn)) return false;
+  // Model tokens are the meaning of a product query: "galaxy a55" must not
+  // match Galaxy M-series/Star/C7 pages that share only brand words.
+  if (/\b(price|buy)\b/.test(qn)) {
+    const models = qn.split(" ").filter((t) => /^[a-z]+\d+[a-z]*$/.test(t) && t.length >= 3);
+    if (models.length && !models.some((m) => termHit(titleUrl, m))) return false;
+  }
   if (queryIntent(qn) === "exam") {
     // Exam junk: calendars, elections, year-in-review, raw image files.
     if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url || "")) return false;
@@ -1913,6 +1951,20 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  if (page === 1 && results.length < 5 && !(dom && !ent.panel)) {
+    // Thin-pool fan-out (Google query fan-out): core-topic YouTube +
+    // Wikipedia + verified LK recipe sites, relevance-gated in
+    // dedupeAndRank, so this adds depth, not junk (kiribath was n=1).
+    const topic = coreTopic(query);
+    const [yt, wikiCore] = await Promise.all([
+      fetchYouTubeSearch(topic).catch(() => []),
+      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
+    ]);
+    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
+      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
+    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
+    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
+  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1947,7 +1999,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v14/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v18/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1970,7 +2022,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v24:lk:${query}`;
+  return `web_search:v28:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
