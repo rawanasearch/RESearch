@@ -124,6 +124,35 @@ export function domainOfQuery(query) {
 export const TEACHER_ENTITIES = [
   { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry" },
   { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics" },
+  { dom: "hiroshmendis.com", person: ["hirosh", "mendis"], subject: "science" },
+];
+/* Google knowledge panels trigger on the entity NAME (person, organisation,
+   university, brand), not only its domain. These verified Sri Lankan
+   name -> official-site entities get a panel (name, type, description,
+   image, official/social links from the official site itself) while the
+   result list stays diverse like Google's — a panel must not narrow
+   "sri lanka cricket" to only srilankacricket.lk pages, so panel entities
+   skip the strict teacher/domain relevance gate. */
+export const NAME_ENTITIES = [
+  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"] },
+  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"] },
+  { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
+  { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
+  { dom: "kln.ac.lk", name: "University of Kelaniya", type: "University · Sri Lanka", aliases: ["university of kelaniya", "kelaniya university"] },
+  { dom: "uom.lk", name: "University of Moratuwa", type: "University · Sri Lanka", aliases: ["university of moratuwa", "moratuwa university"] },
+  { dom: "ruh.ac.lk", name: "University of Ruhuna", type: "University · Sri Lanka", aliases: ["university of ruhuna", "ruhuna university"] },
+  { dom: "jfn.ac.lk", name: "University of Jaffna", type: "University · Sri Lanka", aliases: ["university of jaffna", "jaffna university"] },
+  { dom: "ousl.ac.lk", name: "Open University of Sri Lanka", type: "University · Sri Lanka", aliases: ["open university of sri lanka", "open university sri lanka"] },
+  { dom: "ugc.ac.lk", name: "University Grants Commission", type: "Government · Sri Lanka", aliases: ["university grants commission"] },
+  { dom: "doenets.lk", name: "Department of Examinations", type: "Government · Sri Lanka", aliases: ["department of examinations", "examinations department sri lanka", "doenets"] },
+  { dom: "police.lk", name: "Sri Lanka Police", type: "Government · Sri Lanka", aliases: ["sri lanka police"] },
+  { dom: "daraz.lk", name: "Daraz", type: "Online shopping · Sri Lanka", aliases: ["daraz"] },
+  { dom: "ikman.lk", name: "ikman", type: "Classifieds · Sri Lanka", aliases: ["ikman"] },
+  { dom: "adaderana.lk", name: "Ada Derana", type: "News · Sri Lanka", aliases: ["ada derana"] },
+  { dom: "hirunews.lk", name: "Hiru News", type: "News · Sri Lanka", aliases: ["hiru news"] },
+  { dom: "keellssuper.com", name: "Keells Super", type: "Supermarket · Sri Lanka", aliases: ["keells super", "keells"] },
+  { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
+  { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
 ];
 const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
 export function entityOfQuery(query) {
@@ -131,7 +160,9 @@ export function entityOfQuery(query) {
   const dom = domainOfQuery(q);
   if (dom) {
     const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
-    return { dom, person: reg?.person || [], subject: reg?.subject || "", candidate: false };
+    const named = NAME_ENTITIES.find((e) => e.dom === dom);
+    return { dom, person: reg?.person || [], subject: reg?.subject || named?.type || "",
+      name: named?.name || "", type: named?.type || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
   /* Google's knowledge panel triggers on the entity's NAME, not only its
@@ -151,6 +182,16 @@ export function entityOfQuery(query) {
       || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
       || (surname && surname.length >= 7 && words.includes(surname)))
       return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
+  }
+  // Name entities: the query is the entity name plus only panel context
+  // words ("university of colombo official site", "daraz login",
+  // "sri lanka cricket live score"). Longer topical queries stay topical.
+  const PANEL_CTX = new Set("official website site youtube facebook instagram tiktok login contact news lk sri lanka online admission courses course fees results live score fixtures team tickets".split(" "));
+  for (const e of NAME_ENTITIES) {
+    for (const a of e.aliases) {
+      if (q === a || (q.startsWith(a + " ") && q.slice(a.length + 1).split(" ").every((w) => PANEL_CTX.has(w))))
+        return { dom: e.dom, person: [], subject: e.type, name: e.name, type: e.type, panel: true, candidate: false };
+    }
   }
   // "<brand> lk <person...>" e.g. "echem lk amila dasanayake" -> echem.lk
   if (words.length >= 3 && words[1] === "lk" && /^[a-z0-9][a-z0-9-]{2,}$/.test(words[0])) {
@@ -174,6 +215,17 @@ export function relatedFor(query) {
   // queries: other searches people do around that entity. Generate the same
   // honest, entity-scoped set instead of returning nothing.
   const ent = entityOfQuery(q);
+  if (ent?.panel) {
+    // People also search for: around the named entity, not teacher classes.
+    const n = ent.name.toLowerCase();
+    const rel = [`${n} official site`, `${n} youtube`, `${n} facebook`, `${n} contact`,
+      `${n} news`, `${ent.dom} login`,
+      /university/i.test(ent.type) && `${n} admission`,
+      /cricket/i.test(ent.type) && "sri lanka cricket live score",
+      /cricket/i.test(ent.type) && "sri lanka cricket fixtures",
+    ].filter(Boolean);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+  }
   if (ent) {
     const brand = brandSpaced(ent.dom);
     const person = (ent.person || []).join(" ");
@@ -205,7 +257,12 @@ export function queryVariants(query, page = 1) {
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
   let v;
-  if (dom) {
+  if (ent?.panel) {
+    const n = ent.name.toLowerCase();
+    v = page === 1
+      ? [q, dom, `site:${dom}`, `${n} official`, `${n} youtube`, `${n} facebook`, `${n} news`]
+      : [`${n} contact`, `${n} instagram`, `site:${dom} news`, `${n} sri lanka`, `${dom.split(".")[0]} login`];
+  } else if (dom) {
     const base = dom.split(".")[0];
     const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
     const person = (ent.person || []).join(" ");
@@ -601,7 +658,7 @@ export async function fetchWikipedia(query) {
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
-  if (ent) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
+  if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
   return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
@@ -624,7 +681,7 @@ export function isRelevant(item, query, brandTerms = []) {
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
   const dom = ent?.dom;
-  if (dom) {
+  if (dom && !ent.panel) {
     // STRICT: only the site itself, its spaced brand ("RW PHYSICS"), or its
     // brand name (e.g. Wickramaarachchi) count. Generic physics = unrelated.
     let host = ""; try { host = new URL(item.url).hostname.replace(/^www\./, "").toLowerCase(); } catch {}
@@ -690,7 +747,7 @@ export function relevantOnly(items, query) {
   const ent = entityOfQuery(query);
   const terms = relevanceTerms(query).filter((t) => t !== "lk");
   return items.filter((x) => {
-    if (ent) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
+    if (ent && !ent.panel) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
     if (!terms.length) return true;
     const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""} ${x.snippet || ""}`.toLowerCase();
     const hits = terms.filter((t) => hay.includes(t)).length;
@@ -1020,7 +1077,8 @@ export function rankResults(items, query, brandTerms = []) {
    queries; the rest are deferred, not dropped. Entity/domain queries keep
    many pages from the official site, like Google sitelinks. */
 export function diversifyHosts(ranked, query = "") {
-  if (entityOfQuery(query) || ranked.length <= 3) return ranked;
+  const ent = entityOfQuery(query);
+  if ((ent && !ent.panel) || ranked.length <= 3) return ranked;
   const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "");
     return /(wikipedia|youtube|facebook)\.(org|com)$/.test(h) ? h.split(".").slice(-2).join(".") : h; } catch { return ""; } };
   const counts = new Map(), head = [], deferred = [];
@@ -1053,7 +1111,8 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   const relevant = clean.filter((it) => isRelevant(it, query, brandTerms));
   const pool = relevant; // relevant only — an honest short page beats unrelated junk
   let ranked = rankResults(pool, query, brandTerms);
-  if (entityOfQuery(query)) {
+  const rankEnt = entityOfQuery(query);
+  if (rankEnt && !rankEnt.panel) {
     const grp = (src) => ranked.filter((x) => x.source === src);
     const pages = grp("official-page");
     ranked = [...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
@@ -1274,13 +1333,19 @@ async function runUpstream(query, env, page = 1) {
     fetchOwnIndex(query, env), fetchLocalIndex(query, env), // own index on every page
     fetchBrave(query, env), fetchBingWebBatch(query, page),
     dom ? fetchDomainSite(query, page).catch(() => null) : Promise.resolve(null),
-    page > 1 || dom ? Promise.resolve([]) : fetchWikipedia(query),
+    page > 1 || (dom && !ent.panel) ? Promise.resolve([]) : fetchWikipedia(query),
   ]);
   if (brave.error) errors.push(brave.error);
   if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
   const brandTerms = site?.brandTerms || [];
-  let items = [...(site?.home ? [site.home] : []), ...(site?.items || []),
+  // Panel entities: official home + a few sitelinks/social/videos for the
+  // panel, not 14 official pages flooding a diverse result list.
+  const siteItems = ent?.panel
+    ? [...(site?.items || []).filter((x) => x.source === "official-page").slice(0, 4),
+       ...(site?.items || []).filter((x) => x.source !== "official-page")]
+    : (site?.items || []);
+  let items = [...(site?.home ? [site.home] : []), ...siteItems,
     ...curatedIntentResults(query, page),
     ...own.items, ...local.items, ...brave.items, ...bing.items, ...wiki];
   if (items.length === 0) {
@@ -1291,11 +1356,11 @@ async function runUpstream(query, env, page = 1) {
   }
   let results = dedupeAndRank(items, query, brandTerms);
   const topHosts = new Set(results.slice(0, 10).map((r) => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } }));
-  if (page === 1 && (results.length < 5 || (!dom && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+  if (page === 1 && (results.length < 5 || (!(dom && !ent.panel) && results.length >= 5 && topHosts.size <= 3))) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
-  const hasMore = dom
+  const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
   // Google-style entity blocks for the SERP: channel + videos, images row,
@@ -1307,7 +1372,8 @@ async function runUpstream(query, env, page = 1) {
     const channel = socialAll.find((x) => /youtube\.com\/@|youtube\.com\/channel\//.test(x.url || "")) || null;
     const seenS = new Set();
     entity = {
-      dom, brand: site.brand || dom, person: (ent.person || []).join(" "),
+      dom, brand: ent.name || site.brand || dom, person: (ent.person || []).join(" "),
+      name: ent.name || "", type: ent.type || "",
       // Knowledge-panel facts, sourced from the official site itself.
       subject: ent.subject || "", officialUrl: site.home.url,
       description: (site.home.snippet || "").slice(0, 300),
@@ -1322,7 +1388,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v5/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v6/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1345,7 +1411,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v14:lk:${query}`;
+  return `web_search:v15:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1451,7 +1517,7 @@ export function overviewSources(results, max = 6, query = "") {
   // Entity grounding must be strong: "Roshan" alone pulled Hrithik Roshan /
   // Dota Roshan into the rwphysics.com overview. Require the domain, the
   // brand, or the person's full name in the snippet or host.
-  const strong = ent ? [ent.dom, ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
+  const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
     let host = "";
@@ -1478,7 +1544,8 @@ export function overviewSources(results, max = 6, query = "") {
 }
 export function fanOutQueries(query) {
   const q = normalizeQuery(query);
-  if (!q || entityOfQuery(q)) return [];
+  const fanEnt = entityOfQuery(q);
+  if (!q || (fanEnt && !fanEnt.panel)) return [];
   const vs = q.split(/\s+(?:vs\.?|versus)\s+/);
   if (vs.length === 2 && vs.every((x) => x.length > 1))
     return [`${vs[0]} pros and cons`, `${vs[1]} pros and cons`];
