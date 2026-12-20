@@ -2640,7 +2640,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations } from "./searchEntireWeb.js";
+import { searchEntireWeb, applyOperators, fetchBingWeb, fetchBingImages, fetchBingVideos, fetchYouTubeVideos, fetchNews, fetchImages, relatedFor, pageId, termWeights, idxShard, isRelevant, domainOfQuery, entityOfQuery, relevantOnly, normalizeQuery, overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2963,7 +2963,7 @@ export default {
         if (page === 1 && results.length < 5 && !entityOfQuery(effQuery)) {
           // Extra free sources must pass the same strict relevance gate —
           // unfiltered, this is where Microsoft/Crossref junk leaked in.
-          const extra = (await freeWeb(effQuery, env)).filter((r) => isRelevant(r, effQuery));
+          const extra = applyOperators((await freeWeb(effQuery, env)).filter((r) => isRelevant(r, effQuery)), effQuery); // operators filter extras too (site: leak)
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
         }

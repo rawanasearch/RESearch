@@ -1723,6 +1723,7 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 10 || (page === 1 && results.length >= 3 && !!queryIntent(query));
