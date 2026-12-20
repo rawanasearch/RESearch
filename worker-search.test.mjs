@@ -762,3 +762,31 @@ console.log("entity5 "+n+" passed");
   });
   console.log("ai-overview7 "+n+" passed");
 }
+
+// echem login: navigational intent promotes student login, PAA junk gate data
+const { entityIntent, isIntentPage, extractSiteLinks: esl2 } = await import("./searchEntireWeb.js");
+t("echem login intent",()=>{
+  assert.equal(entityIntent("echem login")?.key,"login");
+  assert.equal(entityIntent("amila dasanayake"),null);
+  assert.ok(isIntentPage({title:"Student Login",url:"https://student.echem.lk/student/login"},"echem login"));
+  assert.equal(isIntentPage({title:"Echem",url:"https://echem.lk/"},"echem login"),false);
+  const r=rankResults([
+    {title:"Echem.lk | Amila Dasanayake",url:"https://echem.lk/",snippet:"chemistry",source:"official-site"},
+    {title:"2026 Revision | Amila Dasanayake",url:"https://echem.lk/2026_revision/",snippet:"",source:"official-page"},
+    {title:"Amila Dasanayake on Facebook",url:"https://facebook.com/AmilaChemistry",snippet:"",source:"official-social"},
+    {title:"Instructor Login",url:"https://echem.lk/instructor/login",snippet:"",source:"bing"},
+    {title:"Student Login",url:"https://student.echem.lk/student/login",snippet:"",source:"bing"},
+  ],"echem login");
+  assert.equal(r[0].url,"https://student.echem.lk/student/login");
+  assert.equal(r[1].url,"https://echem.lk/instructor/login");
+  assert.ok(r.findIndex(x=>x.url.includes("facebook"))>r.findIndex(x=>x.url==="https://echem.lk/"));
+  // no intent: homepage still first
+  const r2=rankResults([
+    {title:"Student Login",url:"https://student.echem.lk/student/login",snippet:"",source:"bing"},
+    {title:"Echem.lk | Amila Dasanayake",url:"https://echem.lk/",snippet:"chemistry",source:"official-site"},
+  ],"amila dasanayake");
+  assert.equal(r2[0].url,"https://echem.lk/");
+  const {pages}=esl2(`<a href="https://student.echem.lk/student/login">Login</a><a href="/classes/">Classes</a>`,"echem.lk",true);
+  assert.equal(pages[0].url,"https://student.echem.lk/student/login");
+});
+console.log("echem-login "+n+" passed");
