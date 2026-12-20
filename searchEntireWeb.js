@@ -149,7 +149,8 @@ export function entityOfQuery(query) {
 export function queryIntent(query) {
   const q = normalizeQuery(query);
   if (/\b(news|today|breaking|headlines)\b/.test(q)) return "news";
-  if (/past papers|exam|a\/l|o\/l|tuition|classes|notes|marking scheme/.test(q)) return "exam";
+  if (/past papers|exam|a\/l|o\/l|tuition|classes|notes|marking scheme|advanced level|ordinary level/.test(q)) return "exam";
+  if (/\bresults?\b/.test(q) && /(a\/l|o\/l|exam|advanced|ordinary|202[0-9])/.test(q)) return "exam";
   if (/phone|price|buy|shop|laptop|\btv\b|daraz|ikman/.test(q)) return "shopping";
   if (/cricket|football|match|live score|schedule|fixtures/.test(q)) return "sport";
   return "";
@@ -250,13 +251,20 @@ export function curatedIntentResults(query, page = 1) {
       { title: `${cap(subject || "Exam")} past papers with answers | Past Paper LK`, url: "https://pastpaper.lk/", snippet: `Sri Lanka O/L and A/L ${subject} past papers, marking schemes and answers — Past Paper LK.`, source: "curated-lk", date: "" },
       { title: `${cap(subject || "Exam")} past papers | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka examinations department — ${subject} past papers, results and exam notices.`, source: "curated-lk", date: "" },
     ];
-    out.push(
-      { title: `${cap(subject || "Exam")} past papers & notes | Notes.lk`, url: "https://notes.lk/", snippet: `Sri Lanka A/L and O/L ${subject} notes, past papers and study material — Notes.lk.`, source: "curated-lk", date: "" },
-      { title: `${cap(subject || "Exam")} past papers | AdvancedLevel.lk`, url: "https://www.advancedlevel.lk/", snippet: `Sri Lanka Advanced Level ${subject} past papers, notes and exam resources — AdvancedLevel.lk.`, source: "curated-lk", date: "" },
-      { title: `${cap(subject || "Exam")} study material | StudyBank.lk`, url: "https://studybank.lk/", snippet: `Sri Lanka ${subject} study material, past papers and notes for A/L and O/L students — StudyBank.lk.`, source: "curated-lk", date: "" },
-    );
     if (subject === "physics") out.push({ title: "Physics past papers & classes | RW PHYSICS", url: "https://rwphysics.com/", snippet: "A/L Physics past papers, theory and revision classes by Roshan Wickramaarachchi — RW PHYSICS.", source: "curated-lk", date: "" });
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
+    // Verified LK education sites: Google returns many relevant exam
+    // sources; datacenter Bing returned only 2-4 here, so seed the set.
+    const subj = cap(subject || "A/L O/L");
+    out.push(
+      { title: `${subj} past papers | PastPaper.com.lk`, url: "https://pastpaper.com.lk/", snippet: `Sri Lanka A/L and O/L ${subject} past papers with marking schemes — PastPaper.com.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} past papers & notes | PastPapers.club`, url: "https://pastpapers.club/", snippet: `Sri Lanka ${subject} past papers, notes and exam resources — PastPapers.club.`, source: "curated-lk", date: "" },
+      { title: `${subj} notes & past papers | Notes.lk`, url: "https://notes.lk/", snippet: `Sri Lanka A/L O/L ${subject} notes, past papers and study material — Notes.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} advanced level resources | AdvancedLevel.lk`, url: "https://www.advancedlevel.lk/", snippet: `Sri Lanka advanced level ${subject} past papers, notes and classes — AdvancedLevel.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} study material | StudyBank.lk`, url: "https://studybank.lk/", snippet: `Sri Lanka ${subject} notes, past papers and study resources — StudyBank.lk.`, source: "curated-lk", date: "" },
+      { title: `${subj} exam papers & documents | GovDoc.lk`, url: "https://govdoc.lk/", snippet: `Sri Lanka government exam documents, ${subject} past papers and notices — GovDoc.lk.`, source: "curated-lk", date: "" },
+    );
+    if (/notes/.test(q)) out.push({ title: "A/L notes & classes | Idasara Academy", url: "https://academy.idasara.org/", snippet: "Sri Lanka A/L notes and classes — Idasara Academy.", source: "curated-lk", date: "" });
     return out;
   }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
@@ -552,6 +560,13 @@ export function isRelevant(item, query, brandTerms = []) {
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
       && /(flipkart|walmart|t-mobile|bestbuy|target\.com|amazon\.com|ebay\.com|play\.google\.com|apps\.apple\.com)/.test(host)) return false;
+  if (queryIntent(qn) === "exam") {
+    // Exam junk: calendars, elections, year-in-review, raw image files.
+    if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url || "")) return false;
+    if (/(calendar|election|year in review|timeanddate|britannica)/i.test(`${titleUrl} ${host}`)) return false;
+    const examCtx = /(past paper|exam|a\/l|o\/l|advanced level|ordinary level|marking|notes|tuition|classes|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc|sri lanka|\.lk)/i.test(`${hay} ${host}`);
+    if (!examCtx) return false;
+  }
   const titleHits = terms.filter((t) => titleUrl.includes(t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
   const hits = terms.filter((t) => hay.includes(t)).length;
@@ -739,7 +754,7 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
 }
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
-  const [site, bing, web, commons] = await Promise.allSettled([
+  const [site, bing, web, commons, wiki] = await Promise.allSettled([
     ent ? fetchDomainSite(query) : Promise.resolve(null),
     fetchBingImages(query),
     fetchBingWebBatch(query, 1),
@@ -752,6 +767,16 @@ export async function fetchImages(query) {
         const ii = pg.imageinfo?.[0]; if (!ii) return null;
         return { title: pg.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, ""), url: ii.descriptionurl, thumb: ii.thumburl || ii.url, source: "commons" };
       }).filter(Boolean);
+    })(),
+    (async () => {
+      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+        thumb: pg.thumbnail.source, source: "wikipedia-image",
+      }));
     })(),
   ]);
   const out = [], seen = new Set();
@@ -770,6 +795,7 @@ export async function fetchImages(query) {
   }));
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
+  if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
@@ -790,7 +816,16 @@ export async function fetchYouTubeVideos(query) {
     ...variants.map((v) => fetchBingWeb(v)),
   ]);
   const out = [], seen = new Set();
-  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k || seen.has(k)) return; seen.add(k); out.push(v); };
+  const byKey = new Map();
+  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k) return;
+    const prev = byKey.get(k);
+    if (prev) { // enrich first-seen row with duration/date/channel it lacked
+      if (!prev.duration && v.duration) { prev.duration = v.duration; prev.durationSec = v.durationSec || 0; }
+      if (!prev.date && v.date) prev.date = v.date;
+      if ((!prev.channel || prev.channel === "YouTube") && v.channel) prev.channel = v.channel;
+      return;
+    }
+    seen.add(k); byKey.set(k, v); out.push(v); };
   // Official channel videos are trusted (Sinhala titles may not match the query text).
   if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
   const found = [];
@@ -819,7 +854,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|hiroshmendis\.com|idasara\.org|notes\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.lk|pastpaper\.com\.lk)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
@@ -1161,7 +1196,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v10:lk:${query}`;
+  return `web_search:v11:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -1246,4 +1281,82 @@ export async function searchEntireWeb(rawQuery, env = {}, ctx = null, page = 1) 
     return { ...shared, cached: false, coalesced: true };
   }
   return startFresh(query, env, ctx, page);
+}
+
+/* ===== AI Overview grounding (Google-style) =====
+   Google AI Overviews start from the ranked results, may run related
+   "query fan-out" searches, write only from those pages, and link the
+   pages that support each claim (diverse source cards, inline citations).
+   Sensitive (health/money/legal) topics get a higher bar. These helpers
+   give RESearch the same shape with no API key: ranked results in,
+   cited extractive overview out when no model is available. */
+export function cleanSnippet(snippet) {
+  return String(snippet || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/\s+/g, " ").replace(/…/g, "").trim();
+}
+export function overviewSources(results, max = 6, query = "") {
+  const terms = query ? relevanceTerms(query) : [];
+  const perHost = new Map(), seen = new Set(), out = [];
+  for (const r of results || []) {
+    let host = "";
+    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
+    const key = r.url.replace(/\/$/, "");
+    if (seen.has(key)) continue;
+    const snippet = cleanSnippet(r.snippet);
+    if (snippet.length < 30) continue; // grounding needs real text, not a bare title
+    // The snippet itself must talk about the query (drops course-promo /
+    // navigation snippets that ranked on title alone).
+    if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
+    const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
+    if ((perHost.get(group) || 0) >= cap) continue;
+    perHost.set(group, (perHost.get(group) || 0) + 1); seen.add(key);
+    out.push({ n: out.length + 1, title: (r.title || host).trim(), url: r.url, host,
+      snippet: snippet.slice(0, 340), source: r.source || "web", date: r.date || "" });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+export function fanOutQueries(query) {
+  const q = normalizeQuery(query);
+  if (!q || entityOfQuery(q)) return [];
+  const vs = q.split(/\s+(?:vs\.?|versus)\s+/);
+  if (vs.length === 2 && vs.every((x) => x.length > 1))
+    return [`${vs[0]} pros and cons`, `${vs[1]} pros and cons`];
+  if (/^how\b/.test(q)) return [`${q} steps`, `${q} common mistakes`];
+  if (/^why\b/.test(q)) return [`${q} reasons`, `${q} effects`];
+  if (/^what (is|are)\b/.test(q)) return [`${q} examples`, `${q.replace(/^what (is|are)\s+/, "")} uses`];
+  if (/^best\b/.test(q)) return [`${q} reviews`, `${q} price sri lanka`];
+  if (q.split(" ").length >= 4) return [`${q} explained`];
+  return [];
+}
+export function isSensitiveQuery(query) {
+  return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
+}
+export function extractiveOverview(sources, maxBullets = 4) {
+  const seen = new Set(), bullets = [];
+  for (const src of sources || []) {
+    const sentences = cleanSnippet(src.snippet).match(/[^.!?]+[.!?]+/g) || [cleanSnippet(src.snippet)];
+    let text = "";
+    for (const sent of sentences) {
+      const t = sent.trim();
+      if (t.length < 25) continue;
+      if ((text + " " + t).length > 260) break;
+      text = text ? `${text} ${t}` : t;
+      if (text.length > 140) break;
+    }
+    if (!text) continue;
+    const key = text.toLowerCase().slice(0, 60);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    bullets.push(`• ${text} [${src.n}]`);
+    if (bullets.length >= maxBullets) break;
+  }
+  return bullets.join("\n");
+}
+export function validCitations(answer, sourceCount) {
+  const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
+  return found.filter((n) => n >= 1 && n <= sourceCount);
 }

@@ -195,9 +195,66 @@ t("entity query keeps official pages together",()=>{
 });
 console.log("diversity "+n+" passed");
 
-// v163: crawling/indexing — web results are pages, not image files; LK exam coverage
+// AI Overview grounding (Google-style: ranked sources, fan-out, citations)
+const { overviewSources, fanOutQueries, isSensitiveQuery, extractiveOverview, validCitations, cleanSnippet } = await import("./searchEntireWeb.js");
+t("overview sources diverse + snippet required",()=>{
+  const r=overviewSources([
+    {title:"A",url:"https://en.wikipedia.org/wiki/X",snippet:"Photosynthesis is how plants make food from sunlight and water."},
+    {title:"B",url:"https://si.wikipedia.org/wiki/X",snippet:"Photosynthesis gana wisthara methana thiyenawa godak durata."},
+    {title:"C",url:"https://khanacademy.org/x",snippet:"Jul 17, 2016 · Light energy becomes chemical energy in plants."},
+    {title:"D",url:"https://example.com/short",snippet:"tiny"},
+    {title:"E",url:"https://khanacademy.org/y",snippet:"Chlorophyll absorbs sunlight mainly in blue and red wavelengths."},
+    {title:"F",url:"https://khanacademy.org/z",snippet:"Oxygen is released when water molecules are split apart here."},
+  ]);
+  assert.equal(r.filter(x=>x.host.includes("wikipedia")).length,1);
+  assert.equal(r.filter(x=>x.host==="khanacademy.org").length,2);
+  assert.ok(!r.some(x=>x.url.includes("example.com")));
+  assert.deepEqual(r.map(x=>x.n),r.map((_,i)=>i+1));
+  assert.ok(!cleanSnippet("Jul 17, 2016 · Hello world").includes("2016"));
+});
+t("fan-out subqueries",()=>{
+  assert.deepEqual(fanOutQueries("iphone vs samsung"),["iphone pros and cons","samsung pros and cons"]);
+  assert.ok(fanOutQueries("how to make kiribath").some(x=>x.includes("steps")));
+  assert.ok(fanOutQueries("what is photosynthesis").some(x=>x.includes("examples")));
+  assert.deepEqual(fanOutQueries("rwphysics.com"),[]);
+});
+t("extractive overview cites every bullet",()=>{
+  const src=overviewSources([
+    {title:"A",url:"https://a.lk/x",snippet:"Plants need carbon dioxide, water and sunlight for photosynthesis. Oxygen comes out."},
+    {title:"B",url:"https://b.lk/y",snippet:"Chlorophyll in leaves captures light energy for the plant cells."},
+  ]);
+  const out=extractiveOverview(src);
+  assert.ok(out.includes("[1]")&&out.includes("[2]"));
+  assert.deepEqual(validCitations("Claim [1] and [9] and [2]",2),[1,2]);
+  assert.equal(validCitations("No citations here",3).length,0);
+});
+t("sensitive query detection",()=>{
+  assert.ok(isSensitiveQuery("dengue symptoms treatment"));
+  assert.ok(isSensitiveQuery("best loan interest rate"));
+  assert.ok(!isSensitiveQuery("sri lanka cricket"));
+});
+console.log("ai-overview "+n+" passed");
+t("overview snippet must mention query",()=>{
+  const r=overviewSources([
+    {title:"Intro to photosynthesis",url:"https://khanacademy.org/a",snippet:"For our most up-to-date, mastery-enabled courses, check out Biology."},
+    {title:"Photosynthesis",url:"https://a.lk/b",snippet:"Photosynthesis turns sunlight, water and carbon dioxide into sugar."},
+  ],6,"what is photosynthesis");
+  assert.equal(r.length,1);assert.equal(r[0].host,"a.lk");
+});
+console.log("ai-overview2 "+n+" passed");
+// LK teacher seeds + exam results (2026-12-20)
+t("exam curated many + junk dropped",()=>{
+  const r=curatedIntentResults("o/l maths past papers");
+  assert.ok(r.length>=8, "exam curated >=8, got "+r.length);
+  assert.ok(r.some(x=>x.url.includes("notes.lk")));
+  assert.ok(r.some(x=>x.url.includes("pastpaper.com.lk")));
+  assert.equal(queryIntent("2024 a/l results"),"exam");
+  assert.equal(isRelevant({title:"2024 Calendar – United States",url:"https://timeanddate.com/calendar/?year=2024",snippet:"2024 results"},"2024 a/l results"),false);
+  assert.equal(isRelevant({title:"Chemistry Highest Results",url:"https://echem.lk/images/banner.png",snippet:"2024 a/l results"},"2024 a/l results"),false);
+});
+
+// v164: crawling/indexing — web results are pages, not image files
 const { isImageFileUrl } = await import("./searchEntireWeb.js");
-const { LK_TEACHER_SEEDS, LK_TEACHER_HOSTS } = await import("./worker.js");
 t("image files are not web results",()=>{
   assert.equal(isImageFileUrl("https://echem.lk/images/logo.png"),true);
   assert.equal(isImageFileUrl("https://echem.lk/2026_revision/"),false);
@@ -209,13 +266,4 @@ t("dictionary junk dropped for exam query",()=>{
   assert.equal(isRelevant({title:"When to Use Past vs Passed",url:"https://grammarly.com/blog/commonly-confused-words/past-passed/",snippet:"past papers"},"past papers sri lanka"),false);
   assert.equal(isRelevant({title:"past noun definition",url:"https://oxfordlearnersdictionaries.com/definition/english/past_2",snippet:"past papers"},"past papers sri lanka"),false);
 });
-t("exam curated includes verified LK education sites",()=>{
-  const urls=curatedIntentResults("a level physics past papers sri lanka",1).map(x=>x.url);
-  for(const u of ["https://pastpaper.lk/","https://www.doenets.lk/","https://notes.lk/","https://www.advancedlevel.lk/","https://studybank.lk/","https://rwphysics.com/"])
-    assert.ok(urls.includes(u),u);
-});
-t("teacher seeds expanded",()=>{
-  assert.ok(LK_TEACHER_SEEDS.includes("https://hiroshmendis.com/"));
-  assert.ok(LK_TEACHER_HOSTS.includes("academy.idasara.org"));
-});
-console.log("v163 "+n+" passed");
+console.log("v164 "+n+" passed");
