@@ -116,16 +116,47 @@ export function domainOfQuery(query) {
   if (/^\d+\.\d+\.\d+\.\d+$/.test(q) || q.endsWith(".local") || q === "localhost") return null;
   return q;
 }
-export function queryVariants(query, page = 1) {
+/* Teacher/person/site-name entities: "echem lk amila dasanayake" is not a
+   domain query, but it means echem.lk + Amila Dasanayake (chemistry). Treat
+   it like a domain query: official site/pages/social/videos first, strict
+   relevance (brand or person name only). */
+export const TEACHER_ENTITIES = [
+  { dom: "echem.lk", person: ["amila", "dasanayake"], subject: "chemistry" },
+  { dom: "rwphysics.com", person: ["roshan", "wickramaarachchi"], subject: "physics" },
+];
+const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
+export function entityOfQuery(query) {
   const q = normalizeQuery(query);
   const dom = domainOfQuery(q);
+  if (dom) {
+    const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
+    return { dom, person: reg?.person || [], subject: reg?.subject || "", candidate: false };
+  }
+  const words = q.split(" ").filter(Boolean);
+  for (const e of TEACHER_ENTITIES) {
+    const base = e.dom.split(".")[0];
+    if (words.includes(base) || e.person.every((t) => words.includes(t)))
+      return { dom: e.dom, person: e.person, subject: e.subject, candidate: false };
+  }
+  // "<brand> lk <person...>" e.g. "echem lk amila dasanayake" -> echem.lk
+  if (words.length >= 3 && words[1] === "lk" && /^[a-z0-9][a-z0-9-]{2,}$/.test(words[0])) {
+    const person = words.slice(2).filter((w) => !SUBJECT_WORDS.has(w));
+    if (person.length) return { dom: `${words[0]}.lk`, person, subject: words.find((w) => SUBJECT_WORDS.has(w) && w !== "lk") || "", candidate: true };
+  }
+  return null;
+}
+export function queryVariants(query, page = 1) {
+  const q = normalizeQuery(query);
+  const ent = entityOfQuery(q);
+  const dom = ent?.dom;
   let v;
   if (dom) {
     const base = dom.split(".")[0];
     const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
+    const person = (ent.person || []).join(" ");
     v = page === 1
-      ? [q, `site:${dom}`, `"${dom}"`, spaced, `${spaced} sri lanka`, `${base} youtube`]
-      : [`${spaced} classes`, `${spaced} facebook`, `${base} login`, `${spaced} past papers`, `site:${dom} classes`, `${spaced} contact`];
+      ? [q, dom, `site:${dom}`, person && `${person} ${ent.subject || ""}`.trim(), person && `"${person}"`, `${base} youtube`, person && `${person} facebook`].filter(Boolean)
+      : [`${spaced} classes`, `${spaced} facebook`, `${base} login`, person && `${person} classes`, `site:${dom} classes`, `${spaced} contact`].filter(Boolean);
   } else {
     const words = q.split(" ").filter(Boolean);
     const lk = /sri lanka|\blk\b|\.lk\b/.test(q);
@@ -159,7 +190,7 @@ export function brandSpaced(dom) {
     .replace(/\s+/g, " ").trim();
 }
 const squash = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-const JUNK_PATH = /(cart|checkout|my-account|dashboard|wp-admin|wp-json|wp-content|feed|xmlrpc|login|register|add-to-cart|profile\/|author\/|tag\/|category\/|hello-world|instructor-registration|\.(png|jpe?g|gif|css|js|xml|ico|pdf)$)/i;
+const JUNK_PATH = /(cart|checkout|my-account|dashboard|wp-admin|wp-json|wp-content|feed|xmlrpc|login|register|add-to-cart|profile\/|author\/|tag\/|category\/|hello-world|instructor-registration|load-more|sitemap|privacy|terms_and|terms-|gallery|\/images\/|\.(png|jpe?g|jpge|gif|css|js|xml|ico|pdf|webp|mp4)$)/i;
 const slugTitle = (url) => {
   try {
     const parts = new URL(url).pathname.split("/").filter(Boolean);
@@ -245,7 +276,8 @@ async function fetchChannelVideos(ytUrl, brand) {
   } catch { return []; }
 }
 export async function fetchDomainSite(query, page = 1) {
-  const dom = domainOfQuery(normalizeQuery(query));
+  const ent = entityOfQuery(query);
+  const dom = ent?.dom;
   if (!dom) return null;
   let home = null, html = "";
   for (const url of [`https://${dom}/`, `https://www.${dom}/`]) {
@@ -263,10 +295,17 @@ export async function fetchDomainSite(query, page = 1) {
       break;
     } catch {}
   }
-  if (!home) home = { title: dom, url: `https://${dom}/`, snippet: `${dom} — official website`, source: "official-site", date: "" };
+  if (!home) {
+    if (ent.candidate) return null; // guessed .lk domain does not exist: not an entity
+    home = { title: dom, url: `https://${dom}/`, snippet: `${dom} — official website`, source: "official-site", date: "" };
+  }
+  if (ent.candidate && ent.person.length) {
+    const hay = `${home.title} ${home.snippet}`.toLowerCase();
+    if (!ent.person.some((t) => hay.includes(t))) return null; // wrong site for this person
+  }
   const brand = home.title.split(/[|–—-]/)[0].trim() || brandSpaced(dom);
   // Brand name tokens (e.g. roshan, wickramaarachchi) for strict relevance of social/video results.
-  const brandTerms = [...new Set(tokenize(home.title).filter((t) => t.length > 3))];
+  const brandTerms = [...new Set([...tokenize(home.title).filter((t) => t.length > 3), ...(ent.person || [])])];
   const { pages: navPages, social } = extractSiteLinks(html, dom);
   const [sitemapPages, videos] = await Promise.all([
     fetchSitemapPages(dom),
@@ -286,7 +325,7 @@ export async function fetchDomainSite(query, page = 1) {
   const perPage = 14;
   const pageItems = allPages.slice((page - 1) * perPage, page * perPage);
   const socialItems = page === 1 ? social.slice(0, 4).map((x) => ({
-    title: `${brand} on ${/youtube/.test(x.host) ? "YouTube" : /facebook/.test(x.host) ? "Facebook" : /tiktok/.test(x.host) ? "TikTok" : /instagram/.test(x.host) ? "Instagram" : "X"}`,
+    title: `${brand} on ${/youtube|youtu\.be/.test(x.host) ? "YouTube" : /facebook/.test(x.host) ? "Facebook" : /tiktok/.test(x.host) ? "TikTok" : /instagram/.test(x.host) ? "Instagram" : "X"}`,
     url: x.url, snippet: `${brand} · ${x.host}`, source: "official-social", date: "",
   })) : [];
   return { home: page === 1 ? home : null, items: [...pageItems, ...socialItems, ...videos],
@@ -316,15 +355,16 @@ export async function fetchWikipedia(query) {
 /* Relevance gate: a result must match the query somewhere (title/url/snippet).
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
 export function relevanceTerms(query) {
-  const dom = domainOfQuery(normalizeQuery(query));
-  if (dom) return [dom, dom.split(".")[0]];
+  const ent = entityOfQuery(query);
+  if (ent) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
   return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
     .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
 export function isRelevant(item, query, brandTerms = []) {
   if (/^official-/.test(item.source || "") || item.source === "research-index" || item.source === "youtube") return true;
-  const dom = domainOfQuery(normalizeQuery(query));
+  const ent = entityOfQuery(query);
+  const dom = ent?.dom;
   if (dom) {
     // STRICT: only the site itself, its spaced brand ("RW PHYSICS"), or its
     // brand name (e.g. Wickramaarachchi) count. Generic physics = unrelated.
@@ -336,6 +376,12 @@ export function isRelevant(item, query, brandTerms = []) {
     const spaced = brandSpaced(dom).split(" ").filter(Boolean);
     if (spaced.length > 1 && spaced.every((t) => new RegExp(`\\b${t}\\b`).test(titleUrl))) return true;
     const hay = `${titleUrl} ${item.snippet || ""}`.toLowerCase();
+    // Person name (teacher queries): full name, or surname + subject/brand context.
+    const person = ent.person || [];
+    if (person.length >= 2 && person.every((t) => hay.includes(t))) return true;
+    if (person.length && hay.includes(person[person.length - 1]) &&
+        (squash(hay).includes(base) || (ent.subject && hay.includes(ent.subject)))) return true;
+    if (person.length && ent.subject && titleUrl.includes(person[0]) && titleUrl.includes(ent.subject)) return true; // "Amila Chemistry" in title/url only
     // A distinctive brand-name token (surname etc.) in title/url/snippet.
     if ((brandTerms || []).some((t) => t.length > 5 && !spaced.includes(t) && hay.includes(t))) return true;
     return false;
@@ -349,11 +395,19 @@ export function isRelevant(item, query, brandTerms = []) {
   // Multi-word queries need at least half the meaningful terms (min 1, and 2+ when 3+ terms).
   return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
 }
-function relevantOnly(items, query) {
-  const terms = normalizeQuery(query).split(" ").filter((t) => t.length > 2);
-  if (!terms.length) return items;
-  const rel = items.filter((x) => terms.some((t) => (x.title || "").toLowerCase().includes(t)));
-  return rel.length >= 4 ? rel : [];
+export function relevantOnly(items, query) {
+  // Media rows get the same gate as web: entity/person/brand match, or at
+  // least half the meaningful terms in title/channel. No junk padding
+  // (Sarungal movie for "echem lk amila dasanayake" must drop).
+  const ent = entityOfQuery(query);
+  const terms = relevanceTerms(query).filter((t) => t !== "lk");
+  return items.filter((x) => {
+    if (ent) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
+    if (!terms.length) return true;
+    const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""}`.toLowerCase();
+    const hits = terms.filter((t) => hay.includes(t)).length;
+    return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
+  });
 }
 async function fetchBingMedia(path, parse, query) {
   const pages = await Promise.allSettled([1, 3].map(async (p) => parse(await fetchBing(path, query, p))));
@@ -383,7 +437,7 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk)$/i.test(h))
         score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
     } catch {}
@@ -417,7 +471,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   const relevant = clean.filter((it) => isRelevant(it, query, brandTerms));
   const pool = relevant; // relevant only — an honest short page beats unrelated junk
   let ranked = rankResults(pool, query, brandTerms);
-  if (domainOfQuery(normalizeQuery(query))) {
+  if (entityOfQuery(query)) {
     const grp = (src) => ranked.filter((x) => x.source === src);
     const pages = grp("official-page");
     ranked = [...grp("official-site"), ...pages.slice(0, 6), ...grp("official-social"),
@@ -438,7 +492,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
 }
 /* Top summary box data: honest, sourced (domain meta description or Wikipedia extract). */
 export async function fetchSummary(query, results) {
-  const dom = domainOfQuery(normalizeQuery(query));
+  const dom = entityOfQuery(query)?.dom;
   const top = (results || [])[0];
   if (dom && top && top.source === "official-site" && top.snippet && !/official website$/.test(top.snippet))
     return { title: top.title, text: top.snippet, source: dom, url: top.url };
@@ -620,7 +674,8 @@ async function fetchLocalIndex(query, env) {
 async function runUpstream(query, env, page = 1) {
   const errors = [];
   let transient = true;
-  const dom = domainOfQuery(normalizeQuery(query));
+  const ent = entityOfQuery(query);
+  const dom = ent?.dom;
   // Local index, Brave (if key), Bing variants and (for domain queries) the
   // site's own pages/social/videos run in parallel.
   const [own, local, brave, bing, site, wiki] = await Promise.all([
@@ -676,7 +731,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v5:lk:${query}`;
+  return `web_search:v6:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

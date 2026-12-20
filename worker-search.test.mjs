@@ -57,3 +57,28 @@ t("microsoft junk dropped for domain query",()=>{
   ]) assert.equal(isRelevant(junk,"rwphysics.com",["roshan","wickramaarachchi"]),false,junk.title);
 });
 console.log("v173 microsoft fixture "+n+" passed");
+
+// v174: teacher/person/site-name queries (echem lk amila dasanayake)
+const { entityOfQuery, relevantOnly } = await import("./searchEntireWeb.js");
+t("teacher entity detected",()=>{
+  assert.equal(entityOfQuery("echem lk amila dasanayake").dom,"echem.lk");
+  assert.deepEqual(entityOfQuery("echem lk amila dasanayake").person,["amila","dasanayake"]);
+  assert.equal(entityOfQuery("amila dasanayake chemistry").dom,"echem.lk");
+  assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
+  assert.equal(entityOfQuery("sri lanka cricket"),null);
+  assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
+});
+t("teacher relevance strict, movie junk dropped",()=>{
+  const q="echem lk amila dasanayake";
+  assert.ok(isRelevant({title:"Echem.lk | Amila Dasanayake - Chemistry",url:"https://echem.lk/",snippet:""},q));
+  assert.ok(isRelevant({title:"Amila Dasanayake - YouTube",url:"https://www.youtube.com/@AmilaDasanayake",snippet:""},q));
+  assert.ok(isRelevant({title:"Amila Chemistry",url:"https://www.facebook.com/AmilaChemistry",snippet:""},q));
+  assert.equal(isRelevant({title:"Sarungal (2018) - Part 03 | Sinhala Movie",url:"https://www.dailymotion.com/video/x",snippet:""},q),false);
+  assert.equal(isRelevant({title:"Chemistry - Wikipedia",url:"https://en.wikipedia.org/wiki/Chemistry",snippet:"amila"},q),false);
+  const vids=relevantOnly([
+    {title:"Sarungal (2018) - Part 03 | Sinhala Movie",url:"https://www.dailymotion.com/video/x"},
+    {title:"2027 A/L Chemistry | Amila Dasanayake",url:"https://www.youtube.com/watch?v=y"},
+  ],q);
+  assert.equal(vids.length,1);
+});
+console.log("v174 teacher "+n+" passed");
