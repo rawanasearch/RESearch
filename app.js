@@ -2087,13 +2087,17 @@ async function webRes(w,q){
   document.dispatchEvent(new CustomEvent("rs:results",{detail:{q,box:qaBox}}));
   const webBox=document.createElement("div");webBox.className="web-results";w.appendChild(webBox);
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
-    gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
+    gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
       if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
+      /* Google spelling banner: results are for the corrected query, with
+         a "Search instead for" escape back to the exact typed words. */
+      if(d.correction&&d.correction.corrected){const c=d.correction;
+        webBox.insertAdjacentHTML("afterbegin",`<div class="dym-bar rs-correction" style="margin:6px 0 14px"><div><span class="dym-label">Showing results for:</span> <a href="#" data-q="${esc(c.corrected)}" class="dym-link"><em>${esc(c.corrected)}</em></a></div><div style="font-size:14px;margin-top:2px">Search instead for: <a href="#" data-exact="${esc(c.original||q)}" class="dym-link"><em>${esc(c.original||q)}</em></a></div></div>`);}
 applySafety();
     }).catch(()=>{});
   }
-  w.onclick=e=>{const a=e.target.closest("a[data-q]");if(a){e.preventDefault();$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
+  w.onclick=e=>{const ex=e.target.closest("a[data-exact]");if(ex){e.preventDefault();window.RS_EXACT=ex.dataset.exact;$("#q2").value=ex.dataset.exact;doSearch(ex.dataset.exact);return;}const a=e.target.closest("a[data-q]");if(a){e.preventDefault();window.RS_EXACT="";$("#q2").value=a.dataset.q;doSearch(a.dataset.q);}};
   const ls=[...new Set([l,UL==="auto"?"":UL,"en"].filter(Boolean))].slice(0,3);
   const rs=await Promise.all(ls.map(async lg=>{const sq=(lg==="si"&&l==="en")?sing(q):q;try{const d=await gj(`https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(sq)}&srlimit=6&srinfo=suggestion&format=json&origin=*`);return{lg,h:d.query.search||[],sg:d.query.searchinfo?.suggestion}}catch(e){return{lg,h:[]}}}));
   if(k!==Q)return;
