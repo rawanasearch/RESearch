@@ -1114,16 +1114,74 @@ const LK_NEWS_FEEDS = [
    drop), and when fresh stories exist, months-old ones leave the News tab. */
 export function rankNews(items, now = Date.now()) {
   const sorted = [...items].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-  const fresh = sorted.filter((x) => now - (Date.parse(x.date) || 0) < 7 * 864e5);
-  const pool = fresh.length >= 5
-    ? sorted.filter((x) => now - (Date.parse(x.date) || 0) < 30 * 864e5) : sorted;
+  const age = (x) => now - (Date.parse(x.date) || 0);
+  const fresh = sorted.filter((x) => age(x) < 7 * 864e5);
+  // Google News ranks by freshness: once fresh stories exist, old ones
+  // leave the tab ("kandy weather" showed 2023 Asia Cup stories under
+  // today's forecast pages). Thin pool with nothing fresh keeps all.
+  const pool = fresh.length >= 2 ? sorted.filter((x) => age(x) < 30 * 864e5)
+    : fresh.length === 1 ? sorted.filter((x) => age(x) < 90 * 864e5) : sorted;
   const counts = new Map(), head = [], deferred = [];
+  // Google News clusters one story across publishers instead of repeating
+  // near-identical headlines: defer a headline that is >=70% the same
+  // words as one already in the head (diverse stories first).
+  const words = (t) => new Set(String(t || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+  const headWords = [];
   for (const x of pool) {
     const k = (x.source || "").toLowerCase() || "?", n = counts.get(k) || 0;
     if (head.length < 20 && n >= 5) { deferred.push(x); continue; }
-    counts.set(k, n + 1); head.push(x);
+    const w = words(x.title);
+    const dup = head.length >= 4 && headWords.some((h) => {
+      if (!w.size || !h.size) return false;
+      let hit = 0; for (const t of w) if (h.has(t)) hit++;
+      return hit / Math.max(w.size, h.size) >= 0.7;
+    });
+    if (dup) { deferred.push(x); continue; }
+    counts.set(k, n + 1); head.push(x); headWords.push(w);
   }
   return [...head, ...deferred].slice(0, 20);
+}
+/* "ada derana news" is a publisher query (Google News source page): the
+   user wants that publisher's latest headlines, whose titles never contain
+   the publisher name — headline-term matching returned n=1 live. Pure
+   publisher (+ news/today words) matches on source/host instead. */
+const NEWS_PUBLISHERS = [
+  ["Ada Derana", ["ada derana", "adaderana"]],
+  ["Ada Derana Sinhala", ["ada derana sinhala", "sinhala ada derana"]],
+  ["Hiru News", ["hiru news", "hirunews", "hiru"]],
+  ["Newsfirst", ["newsfirst", "news first", "sirasa"]],
+  ["Newswire", ["newswire"]],
+  ["EconomyNext", ["economynext", "economy next"]],
+  ["Daily Mirror", ["daily mirror", "dailymirror"]],
+  ["The Island", ["the island", "island lk"]],
+];
+export function newsPublisherOf(query) {
+  const rest = normalizeQuery(query)
+    .replace(/\b(news|today|latest|breaking|headlines|live|sri lanka|lk)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+  if (!rest) return null;
+  for (const [name, aliases] of NEWS_PUBLISHERS)
+    if (aliases.includes(rest)) return { name, aliases };
+  return null;
+}
+export function newsFromPublisher(item, pub) {
+  const src = String(item.source || "").toLowerCase();
+  let host = ""; try { host = new URL(item.url).hostname.toLowerCase(); } catch {}
+  const squash = (t) => t.replace(/[^a-z0-9]/g, "");
+  if (pub.name === "Ada Derana" && /sinhala/.test(src + host)) return false;
+  return pub.aliases.some((a) => src.includes(a) || squash(host).includes(squash(a)));
+}
+/* Weather news must be about weather: "colombo weather" filled with
+   unrelated Colombo headlines matching only the place in the title.
+   Require a weather word in title/snippet, and the place when given. */
+export function newsWeatherOk(item, query) {
+  const terms = relevanceTerms(query);
+  const weatherTerms = ["weather", "rain", "flood", "forecast", "storm"];
+  if (!terms.some((t) => weatherTerms.includes(t))) return true;
+  const hay = `${item.title || ""} ${item.snippet || ""}`.toLowerCase();
+  if (!/weather|rain|flood|forecast|storm|shower|meteo|monsoon|වැසි|කාලගුණ|ගංවතුර/.test(hay)) return false;
+  const places = terms.filter((t) => !weatherTerms.includes(t));
+  return !places.length || places.some((t) => termMatches(hay, t));
 }
 export async function fetchNews(query) {
   const q = normalizeQuery(query);
@@ -1131,7 +1189,7 @@ export async function fetchNews(query) {
   // A Sinhala/Tamil query is a Sri Lankan query: LK feeds + local-language
   // Google News must run (before: අලියා news = 0). LK place/weather topics
   // too ("colombo weather" was months-old foreign sports news).
-  const lk = lang !== "en" || /sri lanka|\blk\b|cricket|colombo|kandy|galle|jaffna|weather|rain|flood|dengue/.test(q) || queryIntent(q) === "news";
+  const lk = lang !== "en" || /sri lanka|\blk\b|cricket|colombo|kandy|galle|jaffna|weather|rain|flood|dengue/.test(q) || queryIntent(q) === "news" || !!newsPublisherOf(query);
   const jobs = [
     fetchText(`https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`, 300000)
       .then((r) => parseNewsRss(r.text)).catch(() => []),
@@ -1147,6 +1205,16 @@ export async function fetchNews(query) {
       fetchText(url, 300000).then((r) => parseNewsRss(r.text, name)).catch(() => [])) : []),
   ];
   const all = (await Promise.all(jobs)).flat();
+  const pub = newsPublisherOf(query);
+  if (pub) {
+    const seenP = new Set(), mine = [];
+    for (const x of all) {
+      const k = x.title.toLowerCase().slice(0, 80);
+      if (seenP.has(k) || seenP.has(x.url) || !newsFromPublisher(x, pub)) continue;
+      seenP.add(k); seenP.add(x.url); mine.push(x);
+    }
+    if (mine.length) return rankNews(mine);
+  }
   const terms = relevanceTerms(query).filter((t) => !["today", "news", "latest", "breaking"].includes(t));
   const seen = new Set(), out = [];
   for (const x of all) {
@@ -1154,6 +1222,7 @@ export async function fetchNews(query) {
     // LK headlines are the answer for "sri lanka news today"; topic queries
     // (cricket) must mention the topic. No unrelated padding.
     const hay = `${x.title} ${x.snippet}`.toLowerCase();
+    if (!newsWeatherOk(x, query)) continue;
     const isLkFeed = LK_NEWS_FEEDS.some(([n]) => n === x.source);
     if (terms.length && !terms.some((t) => termMatches(hay, t)) && !(isLkFeed && !terms.length)) continue;
     // "colombo weather" filled with unrelated LK headlines matching only in
