@@ -249,16 +249,38 @@ function attachAccount() {
   if (s) s.onclick = async () => { await pullAndMerge(); alert("Sync කරා ✓"); };
 }
 
+/* Profile icon: uploaded photo (rs_profile.avatar, shared with Shorts profile)
+   wins, then Google photo, else first letter of the username in a circle.
+   Main screen shows only the icon, never the full username pill. */
+function profilePhoto() {
+  try {
+    const prof = JSON.parse(localStorage.getItem("rs_profile") || "{}");
+    if (prof && typeof prof.avatar === "string" && prof.avatar.startsWith("data:image/")) return prof.avatar;
+  } catch (e) {}
+  const md = (me && me.user_metadata) || {};
+  return md.avatar_url || md.picture || "";
+}
+function profileName() {
+  const md = (me && me.user_metadata) || {};
+  return md.full_name || md.name || me?.username || (me?.email || "").split("@")[0] || "Account";
+}
 function refreshAccountUI() {
   const b = document.getElementById("authB");
   if (b) {
     if (me) {
-      const who = (me.user_metadata?.full_name || me.email || "Account").split(" ")[0];
-      b.textContent = "👤 " + who;
-      b.title = me.email || "Signed in";
+      const name = profileName();
+      const photo = profilePhoto();
+      b.classList.add("auth-ava");
+      b.innerHTML = photo
+        ? `<img src="${typeof esc==="function"?esc(photo):photo}" alt="" referrerpolicy="no-referrer">`
+        : `<span class="auth-init">${typeof esc==="function"?esc((name || "?")[0].toUpperCase()):(name || "?")[0].toUpperCase()}</span>`;
+      b.title = name;
+      b.setAttribute("aria-label", "Profile: " + name);
     } else {
+      b.classList.remove("auth-ava");
       b.textContent = "👤 " + (typeof tx === "function" ? tx("login") : "Login");
       b.title = "Login with Google";
+      b.setAttribute("aria-label", "Login");
     }
   }
   const t = document.getElementById("mt");
@@ -268,11 +290,13 @@ function refreshAccountUI() {
 /* Top-bar login button: Google login when signed out, Settings → Account when signed in */
 /* Profile card: opens under the top-bar button when signed in */
 function profileHTML() {
-  const md = me.user_metadata || {};
-  const name = md.full_name || md.name || "Google account";
-  const av = md.avatar_url || md.picture;
+  const name = profileName();
+  const av = profilePhoto();
+  const hasCustom = av.startsWith("data:image/");
   const pic = av ? `<img src="${esc(av)}" alt="" referrerpolicy="no-referrer">` : `<span class="pf-init">${esc((name || "?")[0].toUpperCase())}</span>`;
   return `<div class="pf-top">${pic}<div class="pf-who"><b>${esc(name)}</b><span>${esc(me.email || "")}</span></div></div>
+    <label class="pf-btn" style="cursor:pointer">📷 Profile photo danna<input id="pfPhoto" type="file" accept="image/*" style="display:none"></label>
+    ${hasCustom ? `<button class="pf-btn" id="pfPhotoDel">🗑️ Photo eka ain karanna</button>` : ""}
     <button class="pf-btn" id="pfSync">↻ Sync now</button>
     <button class="pf-btn" id="pfSet">⚙️ Settings</button>
     <button class="pf-btn pf-out" id="pfOut">Log out</button>`;
@@ -292,6 +316,34 @@ function toggleProfile(force) {
   const b = document.getElementById("authB").getBoundingClientRect();
   card.style.top = (b.bottom + 8) + "px";
   card.style.right = Math.max(8, window.innerWidth - b.right) + "px";
+  const pfPhoto = document.getElementById("pfPhoto");
+  if (pfPhoto) pfPhoto.addEventListener("change", () => {
+    const f = pfPhoto.files && pfPhoto.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = c.height = 256;
+        const x = c.getContext("2d");
+        const sz = Math.min(img.width, img.height);
+        x.drawImage(img, (img.width - sz) / 2, (img.height - sz) / 2, sz, sz, 0, 0, 256, 256);
+        const prof = JSON.parse(localStorage.getItem("rs_profile") || "{}");
+        prof.avatar = c.toDataURL("image/jpeg", 0.85);
+        localStorage.setItem("rs_profile", JSON.stringify(prof));
+        refreshAccountUI(); toggleProfile(true);
+      } catch (e) {}
+      URL.revokeObjectURL(img.src);
+    };
+    img.src = URL.createObjectURL(f);
+  });
+  const pfDel = document.getElementById("pfPhotoDel");
+  if (pfDel) pfDel.onclick = () => {
+    try {
+      const prof = JSON.parse(localStorage.getItem("rs_profile") || "{}");
+      delete prof.avatar;
+      localStorage.setItem("rs_profile", JSON.stringify(prof));
+    } catch (e) {}
+    refreshAccountUI(); toggleProfile(true);
+  };
   document.getElementById("pfSync").onclick = async () => { await pullAndMerge(); alert("Sync කරා ✓"); };
   document.getElementById("pfSet").onclick = () => { toggleProfile(false); if (typeof openSettings === "function") openSettings(); };
   document.getElementById("pfOut").onclick = () => { toggleProfile(false); logout(); };
