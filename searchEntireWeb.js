@@ -739,13 +739,13 @@ export const LK_OFFICIAL = [
     aliases: ["water board sri lanka", "waterboard", "water bill sri lanka", "water bill check", "national water supply", "ජල බිල", "ජල සම්පාදන"] },
   { url: "https://www.immigration.gov.lk/", title: "Department of Immigration & Emigration Sri Lanka | Passport",
     snippet: "Official Sri Lanka Immigration and Emigration department — passport applications, visas and travel documents (immigration.gov.lk).",
-    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "passport renewal", "passport application", "passport status", "passport office", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
+    aliases: ["immigration sri lanka", "sri lanka passport", "passport sri lanka", "passport office sri lanka", "passport application sri lanka", "passport renewal sri lanka", "passport status sri lanka", "immigration.gov.lk", "විදේශ ගමන් බලපත්‍රය", "ගමන් බලපත්‍රය", "கடவுச்சீட்டு"] },
   { url: "https://www.meteo.gov.lk/", title: "Department of Meteorology Sri Lanka | Weather Forecast",
     snippet: "Official Department of Meteorology Sri Lanka — weather forecast, rain and warnings for Colombo and all districts (meteo.gov.lk).",
     aliases: ["meteo.gov.lk", "meteo sri lanka", "sri lanka meteo", "meteo lk", "department of meteorology", "meteorology sri lanka", "කාලගුණ දෙපාර්තමේන්තුව", "weather sri lanka", "sri lanka weather", "colombo weather", "weather colombo", "rain forecast sri lanka", "කාලගුණය", "කාලගුණ අනාවැකිය", "වැස්ස", "வானிலை"] },
   { url: "https://www.eta.gov.lk/", title: "Sri Lanka ETA | Electronic Travel Authorization",
     snippet: "Official Sri Lanka Electronic Travel Authorization (ETA) — apply for a tourist visa online (eta.gov.lk).",
-    aliases: ["eta sri lanka", "sri lanka visa", "visa sri lanka", "sri lanka eta", "eta visa", "eta.gov.lk"] },
+    aliases: ["eta sri lanka", "sri lanka visa", "eta.gov.lk"] },
   { url: "https://www.sltb.gov.lk/", title: "Sri Lanka Transport Board | SLTB Bus Timetable",
     snippet: "Official Sri Lanka Transport Board — bus timetable, routes and services (sltb.gov.lk).",
     aliases: ["sltb", "bus timetable sri lanka", "sri lanka transport board"] },
@@ -766,7 +766,7 @@ export const LK_OFFICIAL = [
     aliases: ["lottery results sri lanka", "lottery results", "lotteries results", "sri lanka lotteries", "lotteries sri lanka", "nlb results", "national lotteries board", "ලොතරැයි ප්‍රතිඵල", "லாட்டரி முடிவுகள்"] },
   { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
     snippet: "Official Development Lotteries Board Sri Lanka — lottery results and winning numbers (dlb.lk).",
-    aliases: ["dlb results", "development lotteries board", "lottery results sri lanka", "lottery results", "sri lanka lottery", "lottery sri lanka"] },
+    aliases: ["dlb results", "development lotteries board"] },
   { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
     snippet: "Official Central Bank of Sri Lanka — USD/LKR exchange rates, monetary policy and statistics (cbsl.gov.lk).",
     aliases: ["central bank sri lanka", "cbsl", "exchange rate sri lanka", "dollar rate sri lanka", "usd to lkr", "මහ බැංකුව", "ඩොලර් මිල"] },
@@ -778,13 +778,10 @@ export const LK_OFFICIAL = [
     aliases: ["train ticket booking sri lanka", "railway seat reservation", "train seat reservation sri lanka", "දුම්රිය ආසන වෙන්කිරීම"] },
   { url: "https://www.dialog.lk/", title: "Dialog Sri Lanka | Mobile, Data Packages & Broadband",
     snippet: "Official Dialog Sri Lanka website — mobile data packages, broadband, TV and offers (dialog.lk).",
-    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog reload", "dialog recharge", "mydialog", "dialog.lk", "ඩයලොග්"] },
+    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog.lk", "ඩයලොග්"] },
   { url: "https://www.sltmobitel.lk/", title: "SLT-MOBITEL Sri Lanka | Mobile & Data Packages",
     snippet: "Official SLT-MOBITEL Sri Lanka website — mobile data packages, broadband and offers (sltmobitel.lk).",
-    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "mobitel reload", "mobitel recharge", "slt mobitel", "mobitel.lk"] },
-  { url: "https://www.slt.lk/", title: "SLT Sri Lanka | Broadband, Fibre & Bill Payment",
-    snippet: "Official SLT Sri Lanka website — broadband, fibre, MySLT bill payment and services (slt.lk).",
-    aliases: ["slt bill", "slt sri lanka", "slt broadband", "myslt", "slt.lk"] },
+    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "slt mobitel", "mobitel.lk"] },
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
@@ -794,7 +791,7 @@ export function lkOfficialResults(query) {
   if (!q || domainOfQuery(q)) return [];
   // RESearch is LK-localised (Google LK): "electricity bill check" means
   // CEB, but an explicit foreign place means that country's service.
-  if (/\b(us|india|indian|pakistan|pakistani|bangladesh|usa|america|american|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
+  if (/\b(india|indian|pakistan|pakistani|bangladesh|usa|america|american|uk|london|england|australia|canada|dubai|singapore|malaysia|nepal|china|japan)\b/.test(q)
       && !/sri lanka|\blk\b|\.lk\b/.test(q)) return [];
   const out = [];
   const mode = transportMode(q);
@@ -1999,7 +1996,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|bangladesh|dubai|london)\b|lottery\.(net|co\.uk)|travel\.state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|national-lottery|india|indian|bangladesh|dubai|london)\b/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0;
@@ -2069,26 +2066,10 @@ export function rankResults(items, query, brandTerms = []) {
         if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
       } catch {}
     }
-    let drop = false;
     if (lkUtility && it.source !== "curated-lk") {
       const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
       let host = ""; try { host = new URL(it.url).hostname; } catch {}
       if (FOREIGN_UTILITY_JUNK.test(hay)) score -= 180;
-      /* ranking7: known foreign-service junk is DROPPED, not sunk — a sunk
-         row still fills page 1 when the LK pool is thin (live: lottery
-         results sri lanka = NLB then 5 US lottery rows; passport sri
-         lanka = immigration.gov.lk then 10 US passport rows; electricity
-         bill check kept Pakistan/Saudi YouTube). Explicit foreign intent
-         in the query ("us visa sri lanka") keeps those rows, sunk only. */
-      const nq = normalizeQuery(query);
-      const explicitForeign = /\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq);
-      const lkHay = /sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
-      if (!explicitForeign && !lkHay && !/\.lk$/i.test(host)
-          && (FOREIGN_UTILITY_JUNK.test(hay)
-              || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
-                  && /(^|\.)(visa\.com|visaonline\.com)$/i.test(host))
-              || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))))
-        drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
       // result with no Sri Lanka signal at all is foreign filler (live:
       // Saudi electric bill 2nd, lotterypost/national-lottery.co.uk 2nd/3rd,
@@ -2101,18 +2082,10 @@ export function rankResults(items, query, brandTerms = []) {
       if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
       if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
     }
-    /* ranking7: Cricket Wireless (US phone carrier) is junk for the sport
-       (live: "crickett sri lanka" had cricketwireless.com #2/#4). */
-    try {
-      const hh = new URL(it.url).hostname;
-      if (/cricket+/i.test(query) && /(^|\.)cricketwireless\.com$/i.test(hh)
-          && !/wireless|phone|plan|mobile|carrier/i.test(query)) drop = true;
-    } catch {}
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
-    return { it, i, score, drop };
+    return { it, i, score };
   });
-  return scored.filter((x) => !x.drop)
-    .sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
+  return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
 }
 /* Google-style host diversity: one site (e.g. Wikipedia) must not fill the
    whole first page. Max 2 results per host in the top 10 for non-entity
@@ -2461,7 +2434,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v31/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v30/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2484,7 +2457,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v40:lk:${query}`;
+  return `web_search:v39:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2629,6 +2602,7 @@ export function overviewSources(results, max = 6, query = "") {
       key = host + path + (params.length ? "?" + params.map(([k, v]) => k + "=" + v).join("&") : "");
     } catch { key = r.url; }
     if (seen.has(key)) continue;
+    if (r.source === "curated-lk" && /[?&](s|q|query)=/.test(r.url)) continue;
     const snippet = cleanSnippet(r.snippet);
     // Foreign-language snippet for an English query is not grounding
     // (restored gate: Spanish Mayo duplicate in dengue overview).
@@ -2667,8 +2641,12 @@ export function fanOutQueries(query) {
   const fanEnt = entityOfQuery(q);
   if (!q || (fanEnt && !fanEnt.panel)) return [];
   const healthTopic = q.replace(/\s+(warning signs?|severe symptoms?|symptoms?|prevention|treatment|causes?)$/, "").trim();
-  if (healthTopic && healthTopic !== q && isSensitiveQuery(q))
+  if (healthTopic && healthTopic !== q && isSensitiveQuery(q)) {
+    if (/prevention$/.test(q)) return [`${healthTopic} prevention tips`, `how to prevent ${healthTopic}`];
+    if (/treatment$/.test(q)) return [`${healthTopic} treatment`, `${healthTopic} when to seek medical care`];
+    if (/causes?$/.test(q)) return [`what causes ${healthTopic}`, `${healthTopic} causes risk factors`];
     return [`${healthTopic} warning signs severe symptoms`, `${healthTopic} when to seek medical care`];
+  }
   const cookDish = (q.match(/^how (?:to|do i|can i) (?:make|cook|prepare|bake)\s+(.+)$/) || [])[1];
   if (cookDish && isFoodQuery(q))
     return [`${cookDish} recipe ingredients`, `how to make ${cookDish} steps`];
@@ -2694,9 +2672,10 @@ export function isSensitiveQuery(query) {
 function overviewFacet(t) {
   const x = t.toLowerCase();
   if (/symptom|warning sign|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|high fever|headache|vomiting|skin rash|joint pains?/.test(x)) return "symptoms";
-  if (/prevent|repellent|avoid|protect yourself|control mosquitoes/.test(x)) return "prevention";
+  if (/prevent|repellent|avoid|protect yourself|control mosquitoes|standing water|window screens/.test(x)) return "prevention";
   if (/treated|treatment|medicine|see a doctor|hospital|recovery (generally|usually|takes)/.test(x)) return "treatment";
   if (/important|critical|essential|makes life/.test(x)) return "importance";
+  if (/convert(s|ed)? (light|sunlight)|light energy|chlorophyll|light reaction|calvin cycle|absorb(s)? (sunlight|light|carbon)|carbon dioxide, water|chemical energy|glucose and oxygen/.test(x)) return "process";
   if (/^\S+( \S+){0,3} (is|are|was|were) (a|an|the)\b/.test(x)) return "definition";
   if (/ingredients?|made (from|with)|coconut milk|rice flour/.test(x)) return "ingredients";
   if (/\bcook|boil|stir|simmer|serve[ds]? (with|for|hot)|step-by-step/.test(x)) return "method";
@@ -2715,6 +2694,8 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
       // kiribath recipe with ingredients and step-by-step method —
       // Hungry Lankan.") describe a page, they are not claims.
       .filter((t) => t.length >= 25
+        && !(!/\b(us|usa|united states|america)\b/i.test(query || "")
+          && /\b(united states|u\.s\.|americans?|us travell?ers?|travell?ers? (to|from) the (us|united states))\b/i.test(t))
         && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
         && !/^(in this|this) (primer|article|study|review|paper|guide|page|overview)\b/i.test(t)
         && !/\bet al\.?$/i.test(t) && !/\b(read|learn) more\b/i.test(t)
@@ -2733,6 +2714,9 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
   const info = (c) => (c.facet !== "other" ? 2 : 0) + (/\d/.test(c.t) ? 1 : 0)
     + ((c.t.match(/,/g) || []).length >= 2 ? 1 : 0) + Math.min(c.t.length, 200) / 200
     + (symptomTerms(c.t) >= 2 ? 3 : 0) + (/\bmay include\b/i.test(c.t) ? 1 : 0)
+    + (/symptom|warning sign/i.test(query || "") ? Math.min(symptomTerms(c.t), 6) : 0)
+    - (/^severe \w+ is a medical emergency\.?$/i.test(c.t)
+        && !/warning sign|severe/i.test(query || "") ? 4 : 0)
     // A warning-signs query wants the severe-signs claim first, not
     // the generic symptom list that merely scores more commas.
     + (/warning sign/i.test(query || "")
@@ -2743,7 +2727,13 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
   const wantsSymptoms = /symptom|warning sign/i.test(query || "");
   const wantsMethod = /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/i.test(query || "");
   const intentFacet = wantsSymptoms ? ["symptoms"]
-    : wantsMethod ? ["method", "ingredients"] : null;
+    : /\bprevent(ion|ing)?\b|how to avoid\b/i.test(query || "") ? ["prevention"]
+    : /\btreatment\b|how is \w+ treated\b/i.test(query || "") ? ["treatment"]
+    : /\bcauses?\b|what causes\b/i.test(query || "") ? ["causes"]
+    : /\bingredients?\b/i.test(query || "") ? ["ingredients", "method"]
+    : wantsMethod ? ["method", "ingredients"]
+    : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/i.test(query || "") ? ["process"]
+    : null;
   const isStatOnly = (c) => /\babout \d+ in \d+\b|\b\d+ in \d+ people\b/i.test(c.t)
     && symptomTerms(c.t) === 0;
   const lead = (intentFacet
@@ -2798,12 +2788,27 @@ export function overviewFollowups(query) {
   if (/warning sign|severe/.test(q) && isSensitiveQuery(q))
     return [`When should I go to hospital for ${topic}?`, `What are the symptoms of ${topic}?`,
       `How is severe ${topic} treated?`, `How can ${topic} be prevented?`];
+  if (isSensitiveQuery(q) && /prevention$/.test(q) && !/symptom|treatment/.test(q))
+    return [`What are the symptoms of ${topic}?`, `What are the warning signs of ${topic}?`,
+      `How is ${topic} treated?`, `What causes ${topic}?`];
+  if (isSensitiveQuery(q) && /treatment$/.test(q) && !/symptom|prevention/.test(q))
+    return [`What causes ${topic}?`, `When should I see a doctor for ${topic}?`,
+      `How can ${topic} be prevented?`, `What are the symptoms of ${topic}?`];
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
   if (isFoodQuery(q) && !/^how\b/.test(q)) {
     const dish = topic.replace(/\s+(recipe|ingredients?)$/, "");
+    if (/\b(recipe|ingredients?)\b/.test(q))
+      return [`How do I make ${dish} step by step?`, `What is ${dish} served with?`,
+        `What are the variations of ${dish}?`, `How long does ${dish} take to make?`];
     return [`What ingredients do I need for ${dish}?`, `How do I make ${dish} step by step?`,
       `What is ${dish} served with?`, `What are the variations of ${dish}?`];
+  }
+  const processTopic = (q.match(/^how (?:does|do|is|are)\s+(.+?)\s+(?:work|happen|form|grow)\b/) || [])[1];
+  if (processTopic) {
+    const capP = processTopic.charAt(0).toUpperCase() + processTopic.slice(1);
+    return [`Why is ${processTopic} important?`, `${capP} step by step`,
+      `What are examples of ${processTopic}?`, `${capP} explained simply`];
   }
   if (/^how\b/.test(q))
     return [`What do I need to ${topic}?`, `How long does it take to ${topic}?`, `What mistakes should I avoid when I ${topic}?`, `${cap} step by step`];
@@ -2817,21 +2822,52 @@ export function overviewFollowups(query) {
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
   return [`Why is ${topic} important?`, `How does ${topic} work?`, `What are examples of ${topic}?`, `${cap} in Sri Lanka`];
 }
+// Is the asked facet actually present in the snippets, or only the
+// facet word? "transmission, prevention, ..." in a navigation snippet
+// counted as prevention coverage live, so passage grounding never
+// read the page that answers it. Require a real claim shape.
+export function overviewFacetMissing(sources, query = "") {
+  const has = (re) => (sources || []).some((x) => re.test(x.snippet || ""));
+  if (/warning sign|severe/i.test(query))
+    return !has(/warning signs?|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing/i);
+  if (/symptom/i.test(query))
+    return !(sources || []).some((x) => /may include|high fever, headache/i.test(x.snippet || "")
+      || ((x.snippet || "").toLowerCase().match(/high fever|headache|vomiting|skin rash|joint pains?/g) || []).length >= 2);
+  if (/\bprevent(ion|ing)?\b|how to avoid\b/i.test(query))
+    return !has(/repellent|standing water|avoid mosquito|prevent (mosquito|dengue|bites)|control mosquitoes|window screens/i);
+  if (/\bingredients?\b/i.test(query))
+    return !has(/cups? of|tablespoons?|teaspoons?|you will need|ingredients (include|:)/i);
+  if (/^how\b.*\b(make|cook|prepare|bake)\b/i.test(query))
+    return !(sources || []).some((x) => /\bcook|stir|simmer|boil/i.test(x.snippet || "")
+      && !/prepared by cooking/i.test(x.snippet || ""));
+  if (/^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/i.test(query))
+    return !has(/convert|light energy|chlorophyll|carbon dioxide/i);
+  return false;
+}
 export function overviewPassage(text, query = "") {
   const q = String(query || "").toLowerCase();
   const intent = /warning sign|severe/.test(q)
     ? /warning signs?|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|seek (medical )?care|go to (the )?hospital/
     : /symptom/.test(q)
     ? /symptoms?|high fever|headache|vomiting|skin rash|joint pains?|may include/
+    : /\bprevent(ion|ing)?\b|how to avoid/.test(q)
+    ? /prevent|repellent|mosquito bites|avoid|protect yourself|standing water|window screens|long sleeves|control mosquitoes/
+    : /\btreatment\b|how is \w+ treated/.test(q)
+    ? /treated|treatment|see a doctor|hospital|drink (plenty|fluids)|paracetamol|acetaminophen|rest/
+    : /\bcauses?\b|what causes/.test(q)
+    ? /caused by|spread by|transmitted|bite of|carried by/
     : /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/.test(q)
-    ? /ingredients?|\bcook|boil|stir|simmer|add the|mix|serve/
+    ? /ingredients?|cups? of|tablespoons?|teaspoons?|\bgrams?\b|you will need|\bcook|boil|stir|simmer|add the|mix|serve/
+    : /^how (does|do|is|are)\b.*\b(work|happen|form|grow)\b/.test(q)
+    ? /convert|light energy|chlorophyll|absorb|carbon dioxide|glucose|oxygen|chemical energy/
     : null;
   const terms = relevanceTerms(query);
   const sentences = (String(text || "").replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [])
     .map((x) => x.trim())
     .filter((t) => t.length >= 30 && t.length <= 320
       && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b|in this\b|this (article|page|guide)\b)/i.test(t)
-      && !/\b(read|learn) more\b|cookie|privacy policy|all rights reserved/i.test(t));
+      && !/\b(read|learn) more\b|cookie|privacy policy|all rights reserved/i.test(t)
+      && !/\babout \d+ in \d+\b/i.test(t));
   const scored = sentences.map((t, i) => {
     const x = t.toLowerCase();
     const score = (intent && intent.test(x) ? 6 : 0)
