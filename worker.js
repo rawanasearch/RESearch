@@ -1368,10 +1368,203 @@ async function suggestFor(q) {
   return [];
 }
 
-import { searchEntireWeb, fetchBingImages, fetchBingVideos } from "./searchEntireWeb.js";
+
+/* ===== RESearchBot: our own crawler + index (like Googlebot, free-tier scale) =====
+   Storage in POSTS_KV: crawl:queue (one key), crawl:stats, page:<id>, idx:<term>
+   (postings capped at 50), robots:<host> (1-day TTL).
+   KV free tier allows ~1000 writes/day shared with posts/messages, so a run
+   indexes few pages with only their top-20 terms: ~21 writes/page. */
+const BOT_UA = "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)";
+const CRAWL_SEEDS = [
+  "https://www.gov.lk/", "https://www.srilanka.travel/", "https://www.doenets.lk/",
+  "https://www.railway.gov.lk/", "https://www.meteo.gov.lk/", "https://www.eta.gov.lk/",
+  "https://www.immigration.gov.lk/", "https://www.adaderana.lk/", "https://www.dailymirror.lk/",
+  "https://www.newsfirst.lk/", "https://www.hirunews.lk/", "https://www.srilankacricket.lk/",
+  "https://si.wikipedia.org/wiki/ශ්‍රී_ලංකාව", "https://en.wikipedia.org/wiki/Sri_Lanka",
+  "https://www.pdn.ac.lk/", "https://www.cmb.ac.lk/", "https://www.mrt.ac.lk/",
+  "https://www.topjobs.lk/", "https://www.sltb.gov.lk/", "https://www.mfa.gov.lk/",
+];
+export function normalizeCrawlUrl(raw) {
+  const u = readerUrlAllowed(raw);
+  if (!u) return null;
+  u.hash = "";
+  for (const k of [...u.searchParams.keys()])
+    if (/^(utm_|fbclid|gclid|ref$|session|sid$|phpsessid)/i.test(k)) u.searchParams.delete(k);
+  if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
+  return u.toString();
+}
+export function crawlableUrl(raw) {
+  const norm = normalizeCrawlUrl(raw);
+  if (!norm) return null;
+  const u = new URL(norm);
+  if (/\.(pdf|zip|rar|apk|exe|dmg|mp3|mp4|mov|avi|jpg|jpeg|png|gif|webp|svg|css|js|json|xml|ico|woff2?)$/i.test(u.pathname)) return null;
+  if (/\/(login|logout|signin|signup|register|cart|checkout|admin|wp-admin|wp-login|account|profile\/edit|search)(\/|$|\?)/i.test(u.pathname)) return null;
+  if (norm.length > 300) return null;
+  return norm;
+}
+export function parseRobots(text) {
+  const groups = []; let cur = null; const sitemaps = [];
+  for (const rawLine of String(text || "").split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i); if (!m) continue;
+    const key = m[1].toLowerCase(), val = m[2].trim();
+    if (key === "sitemap") { sitemaps.push(val); continue; }
+    if (key === "user-agent") {
+      if (!cur || cur.rules.length || cur.delay) { cur = { agents: [], rules: [], delay: 0 }; groups.push(cur); }
+      cur.agents.push(val.toLowerCase()); continue;
+    }
+    if (!cur) continue;
+    if (key === "disallow" && val) cur.rules.push({ allow: false, path: val });
+    else if (key === "allow" && val) cur.rules.push({ allow: true, path: val });
+    else if (key === "crawl-delay") cur.delay = Math.min(60, parseFloat(val) || 0);
+  }
+  const mine = groups.find((g) => g.agents.some((a) => a.includes("researchbot")))
+    || groups.find((g) => g.agents.includes("*")) || { rules: [], delay: 0 };
+  return { rules: mine.rules, delay: mine.delay || 0, sitemaps };
+}
+export function robotsAllowed(rules, path) {
+  let best = null;
+  for (const r of rules || []) {
+    const pat = "^" + r.path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\\$$/, "$");
+    if (new RegExp(pat).test(path) && (!best || r.path.length > best.path.length)) best = r;
+  }
+  return best ? best.allow : true;
+}
+async function getRobots(env, origin) {
+  const kv = env.POSTS_KV, host = new URL(origin).hostname;
+  if (kv) { const hit = await kv.get("robots:" + host, "json").catch(() => null); if (hit) return hit; }
+  let parsed = { rules: [], delay: 0, sitemaps: [] };
+  try {
+    const r = await fetchT(origin + "/robots.txt", { headers: { "User-Agent": BOT_UA } }, 4000);
+    if (r.ok) parsed = parseRobots((await r.text()).slice(0, 200000));
+    else if (r.status >= 500) parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; // server error: stay away for now
+  } catch { parsed = { rules: [{ allow: false, path: "/" }], delay: 0, sitemaps: [] }; }
+  if (kv) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
+  return parsed;
+}
+function contentHash(text) { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 7) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
+export async function indexPage(env, { url, title, description, text }) {
+  const kv = env.POSTS_KV; if (!kv) return { indexed: false, reason: "no kv" };
+  const id = pageId(url), hash = contentHash(title + "|" + text);
+  const existing = await kv.get("page:" + id, "json").catch(() => null);
+  if (existing && existing.hash === hash) return { indexed: false, reason: "unchanged", id };
+  const terms = termWeights(title, description, text, parseInt(env.CRAWL_TERMS_PER_PAGE || "20", 10) || 20);
+  const record = { url, title: (title || url).slice(0, 200), desc: (description || "").slice(0, 300),
+    snippet: text.slice(0, 300), host: new URL(url).hostname.replace(/^www\./, ""),
+    at: new Date().toISOString(), hash, terms: terms.map(([t]) => t) };
+  await kv.put("page:" + id, JSON.stringify(record));
+  for (const [term, score] of terms) {
+    const postings = (await kv.get("idx:" + term, "json").catch(() => null)) || [];
+    const next = [...postings.filter((p) => p.id !== id), { id, s: score }]
+      .sort((a, b) => b.s - a.s).slice(0, 50);
+    await kv.put("idx:" + term, JSON.stringify(next));
+  }
+  return { indexed: true, id, terms: terms.length, isNew: !existing };
+}
+async function loadQueue(env) { return (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || []; }
+export async function enqueueUrls(env, urls, depth = 0, src = "link") {
+  const kv = env.POSTS_KV; if (!kv) return 0;
+  const queue = await loadQueue(env);
+  const have = new Set(queue.map((q) => q.url));
+  let added = 0;
+  for (const raw of urls) {
+    const url = crawlableUrl(raw);
+    if (!url || have.has(url) || queue.length >= 500) continue;
+    have.add(url); queue.push({ url, depth, src, at: Date.now() }); added++;
+  }
+  if (added) await kv.put("crawl:queue", JSON.stringify(queue));
+  return added;
+}
+async function discoverSitemap(env, origin, robots) {
+  const candidates = [...(robots.sitemaps || []), origin + "/sitemap.xml"].slice(0, 2);
+  const urls = [];
+  for (const sm of candidates) {
+    try {
+      const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
+      if (!r.ok) continue;
+      const xml = (await r.text()).slice(0, 500000);
+      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) { urls.push(m[1]); if (urls.length >= 30) break; }
+      if (urls.length) break;
+    } catch {}
+  }
+  return urls.filter((u) => !/sitemap.*\.xml($|\?)/i.test(u)).slice(0, 20);
+}
+export async function crawlOne(env, item) {
+  let u = new URL(item.url);
+  const robots = await getRobots(env, u.origin);
+  if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
+  for (let hop = 0; hop <= 3; hop++) {
+    const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml" } }, 8000);
+    if ([301, 302, 303, 307, 308].includes(r.status)) {
+      const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
+      const next = crawlableUrl(new URL(loc, u).toString());
+      if (!next) return { url: item.url, skipped: "redirect-blocked" };
+      u = new URL(next); continue;
+    }
+    if (!r.ok) return { url: item.url, skipped: "http " + r.status };
+    if (!/text\/html|application\/xhtml/i.test(r.headers.get("content-type") || "")) return { url: item.url, skipped: "not html" };
+    const html = (await r.text()).slice(0, 1500000);
+    if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html)) return { url: item.url, skipped: "noindex" };
+    const data = extractReadable(html, u.toString());
+    const text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
+    if (text.length < 80) return { url: item.url, skipped: "too little text" };
+    const res = await indexPage(env, { url: u.toString(), title: data.title, description: data.description, text });
+    let queued = 0;
+    if ((item.depth || 0) < 2) {
+      const sameHost = data.links.map((l) => l.url).filter((l) => { try { return new URL(l).hostname === u.hostname; } catch { return false; } });
+      queued = await enqueueUrls(env, sameHost.slice(0, 15), (item.depth || 0) + 1, "link");
+    }
+    if ((item.depth || 0) === 0 && item.src === "seed")
+      queued += await enqueueUrls(env, await discoverSitemap(env, u.origin, robots), 1, "sitemap");
+    return { url: u.toString(), ...res, queued, delay: robots.delay };
+  }
+  return { url: item.url, skipped: "too many redirects" };
+}
+export async function runCrawl(env, opts = {}) {
+  const kv = env.POSTS_KV;
+  if (!kv) return { error: "POSTS_KV not bound" };
+  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || "6", 10) || 6;
+  let queue = await loadQueue(env);
+  if (!queue.length) { await enqueueUrls(env, CRAWL_SEEDS, 0, "seed"); queue = await loadQueue(env); }
+  const stats = (await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+  const perHost = new Map(), done = [], results = [];
+  for (const item of [...queue]) {
+    if (results.length >= perRun) break;
+    const host = new URL(item.url).hostname;
+    if ((perHost.get(host) || 0) >= 2) continue; // politeness: max 2 pages/host/run (runs are hours apart)
+    perHost.set(host, (perHost.get(host) || 0) + 1);
+    done.push(item.url);
+    try { results.push(await crawlOne(env, item)); }
+    catch (e) { results.push({ url: item.url, skipped: "error " + (e?.name || "") }); }
+    queue = await loadQueue(env); // crawlOne may have enqueued links
+  }
+  queue = queue.filter((q) => !done.includes(q.url));
+  await kv.put("crawl:queue", JSON.stringify(queue.slice(0, 500)));
+  const indexed = results.filter((r) => r.indexed);
+  stats.pages += indexed.filter((r) => r.isNew).length;
+  stats.runs += 1; stats.lastRun = new Date().toISOString();
+  stats.lastResults = results.map((r) => r.url + (r.indexed ? " ✓" : " (" + (r.skipped || r.reason || "?") + ")")).slice(0, 10);
+  await kv.put("crawl:stats", JSON.stringify(stats));
+  return { ...stats, queueSize: queue.length, crawled: results.length, indexed: indexed.length };
+}
+let opportunisticCount = 0, opportunisticWindow = 0, lastSearchEnqueue = 0;
+async function opportunisticIndex(env, data) {
+  // Pages a user actually opened in the reader join the index (capped: KV writes).
+  const now = Date.now();
+  if (now - opportunisticWindow > 3600000) { opportunisticWindow = now; opportunisticCount = 0; }
+  if (opportunisticCount >= 3 || !data?.url) return;
+  const text = (data.blocks || []).filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
+  if (text.length < 80) return;
+  opportunisticCount++;
+  await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
+}
+
+import { searchEntireWeb, fetchBingImages, fetchBingVideos, pageId, termWeights } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
+  /* RESearchBot crawl run (Cron Trigger, see wrangler.jsonc). */
+  async scheduled(event, env, ctx) { ctx.waitUntil(runCrawl(env).catch(() => {})); },
   /* Cache successful GET searches for 10 minutes (per data center). Logged-in or admin requests are never cached. */
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1445,8 +1638,25 @@ export default {
         status: 403, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
       });
     }
+    if (reqUrl.pathname === "/crawl/stats" && request.method === "GET") {
+      const kv = env.POSTS_KV;
+      const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
+      const queue = await loadQueue(env);
+      return new Response(JSON.stringify({ bot: "RESearchBot/1.0", pages: stats.pages || 0, runs: stats.runs || 0, lastRun: stats.lastRun || null, queueSize: queue.length }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } });
+    }
+    if (reqUrl.pathname === "/crawl/submit" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const url = crawlableUrl(body.url || "");
+      if (!url) return new Response(JSON.stringify({ error: "That URL cannot be crawled (public http/https page needed)." }),
+        { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const added = await enqueueUrls(env, [url], 0, "submit");
+      return new Response(JSON.stringify({ ok: true, queued: added > 0, url }),
+        { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+    }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "");
+      if (!data.error && ctx?.waitUntil) ctx.waitUntil(opportunisticIndex(env, data));
       return new Response(JSON.stringify(data), { status: data.error ? (data.status || 502) : 200, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=600" } });
     }
     if (reqUrl.searchParams.get("type") === "suggest") {
@@ -1667,6 +1877,10 @@ export default {
           const extra = await freeWeb(query, env);
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
+        }
+        if (page === 1 && ctx?.waitUntil && Date.now() - lastSearchEnqueue > 600000) {
+          lastSearchEnqueue = Date.now();
+          ctx.waitUntil(enqueueUrls(env, results.slice(0, 3).map((r) => r.url), 1, "search").catch(() => {}));
         }
         return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },

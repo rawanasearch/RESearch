@@ -134,6 +134,7 @@ export function rankResults(items, query) {
       if (/wikipedia\.org$/i.test(h)) score += 3;
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
+    if (it.source === "research-index") score += 12; // RESearch's own crawled index
     return { it, i, score };
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
@@ -221,6 +222,53 @@ async function fetchSearxng(query, env) {
   return { items: [], error: errors.join(" | "), transient: true };
 }
 
+
+/* ---- RESearch's own crawled index (RESearchBot -> POSTS_KV page:/idx: keys) ---- */
+const STOP = new Set("the and for with that this from are was were has have had not but you your our their they them then than its it is in on of to a an at by or as be si lk www com http https html php aspx index page home welcome site web online sri lanka".split(" "));
+export function pageId(url) { // FNV-1a, stable across worker + tests
+  let h = 0x811c9dc5; const str = String(url || "");
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36) + str.length.toString(36);
+}
+export function tokenize(text) {
+  return String(text || "").normalize("NFKC").toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u)
+    .filter((t) => t.length > 2 && t.length < 40 && !STOP.has(t) && !/^\d+$/.test(t));
+}
+/* Weighted top terms for a page: title x5, description x3, body x1 (capped per term). */
+export function termWeights(title, description, text, limit = 20) {
+  const w = new Map();
+  const add = (txt, mult, cap) => { const c = new Map();
+    for (const t of tokenize(txt)) c.set(t, Math.min(cap, (c.get(t) || 0) + 1));
+    for (const [t, n] of c) w.set(t, (w.get(t) || 0) + n * mult); };
+  add(title, 5, 3); add(description, 3, 3); add(text, 1, 5);
+  return [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+}
+async function fetchOwnIndex(query, env) {
+  const kv = env.POSTS_KV || null;
+  if (!kv) return { items: [] };
+  try {
+    const siteM = query.match(/site:([a-z0-9.-]+)/i);
+    const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
+    if (!terms.length) return { items: [] };
+    const scores = new Map();
+    await Promise.all(terms.map(async (t) => {
+      const raw = await kv.get("idx:" + t).catch(() => null);
+      if (!raw) return;
+      for (const post of JSON.parse(raw)) scores.set(post.id, (scores.get(post.id) || 0) + (post.s || 1));
+    }));
+    const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const items = [];
+    for (const [id] of top) {
+      const raw = await kv.get("page:" + id).catch(() => null);
+      if (!raw) continue;
+      const pg = JSON.parse(raw);
+      if (siteM && !pg.host.endsWith(siteM[1].toLowerCase())) continue;
+      items.push({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "", source: "research-index", date: pg.at || "" });
+    }
+    return { items };
+  } catch { return { items: [] }; }
+}
+
 // Sri Lanka site index (search_bot.py serve). Optional: set SEARCH_INDEX_URL. Failures are ignored.
 async function fetchLocalIndex(query, env) {
   const base = (env.SEARCH_INDEX_URL || "").replace(/\/+$/, "");
@@ -245,11 +293,11 @@ async function runUpstream(query, env, page = 1) {
   const errors = [];
   let transient = true;
   // Local index, Brave (if key) and Bing full-web run in parallel.
-  const [local, brave, bing] = await Promise.all([fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWeb(query, page)]);
+  const [own, local, brave, bing] = await Promise.all([page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWeb(query, page)]);
   if (brave.error) errors.push(brave.error);
   if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
-  let items = [...local.items, ...brave.items, ...bing.items];
+  let items = [...own.items, ...local.items, ...brave.items, ...bing.items];
   if (items.length === 0) {
     const sx = await fetchSearxng(query, env);
     if (sx.error) errors.push(sx.error);

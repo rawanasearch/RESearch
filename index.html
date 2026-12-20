@@ -8220,6 +8220,36 @@ td,th{overflow-wrap:anywhere}
   }catch(e){}
 })();
 
+/* ===== v171: RESearchBot index stats + submit-a-site (under web results) ===== */
+(function(){
+  const css=document.createElement("style");css.textContent=`
+  .rsbot-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:14px auto 30px;font-size:13px;opacity:.85;text-align:center}
+  .rsbot-bar button{border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;min-height:36px}`;
+  document.head.appendChild(css);
+  const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
+  let statsCache=null;
+  const mo=new MutationObserver(async()=>{
+    const wb=document.querySelector(".web-results");if(!wb||wb.querySelector(".rsbot-bar"))return;
+    const bar=document.createElement("div");bar.className="rsbot-bar";
+    bar.innerHTML=`<span>🤖 RESearchBot index: <b data-rsbot-n>…</b> pages</span><button type="button">ඔබේ site එක index කරන්න / Submit site</button>`;
+    wb.appendChild(bar);
+    try{
+      if(!statsCache)statsCache=await gj(`${workerBase()}/crawl/stats`);
+      const n=bar.querySelector("[data-rsbot-n]");if(n)n.textContent=(statsCache&&statsCache.pages)||0;
+    }catch(e){}
+    bar.querySelector("button").onclick=async()=>{
+      const url=prompt("Index karanna ona website link eka danna (https://...)");
+      if(!url)return;
+      try{
+        const r=await fetch(`${workerBase()}/crawl/submit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+        const d=await r.json().catch(()=>({}));
+        alert(r.ok?"Hari! RESearchBot eka site eka balala index karanawa 🤖":(d.error||"Submit karanna bari una"));
+      }catch(e){alert("Submit karanna bari una");}
+    };
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+})();
+
 </script>
 <script>
 /* ===== RESearch accounts (Supabase + Google login) =====
