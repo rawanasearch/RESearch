@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -181,11 +181,12 @@ await t("D1 index + search + queue priority + stats", async () => {
   await enqueueUrls(env, ["https://high.example/b"], 0, "submit");
   const stats = await crawlStats(env);
   assert.equal(stats.backend, "d1"); assert.equal(stats.pages, 1); assert.equal(stats.queueSize, 2);
-  assert.equal(stats.pagesPerDay, 6000); assert.equal(stats.robots, 25);
+  assert.ok(stats.pagesPerDay <= 6000 && stats.pagesPerDay > 0); assert.equal(stats.robots, 25);
+  assert.equal(stats.budget.readBudget, 3000000); assert.equal(stats.budget.writeBudget, 70000);
 });
 await t("robots cap 25: env 50 clamps to 25, pages/day 6000 (cron */6)", async () => {
   const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV(), CRAWL_CONCURRENCY: "50", CRAWL_PAGES_PER_RUN: "25" });
-  assert.equal(stats.robots, 25); assert.equal(stats.pagesPerDay, 6000);
+  assert.equal(stats.robots, 25); assert.ok(stats.pagesPerDay <= 6000); assert.ok(stats.budget.searchReserveReads > 0);
 });
 await t("D1 guard: busy day shrinks batch, normal day unchanged", () => {
   assert.equal(d1GuardPerRun(25, 0), 25);
@@ -867,5 +868,44 @@ await t("crawl14: D1 limit circuit breaker parks crawl+stats till UTC reset", as
   assert.equal(tripped.skipped, "d1-read-limit");
   const parked = JSON.parse(kv2.m.get("crawl:d1LimitUntil"));
   assert.ok(parked.until > Date.now() && parked.until <= d1LimitResetMs() + 1000);
+});
+await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", async () => {
+  const start = Date.UTC(2026, 11, 21, 0, 0, 0); // UTC midnight = 05:30 Colombo
+  const plan = crawlBudgetPlan(start, {}, 25);
+  assert.equal(plan.readBudget, 3000000, "crawl 60% of 5M reads");
+  assert.equal(plan.writeBudget, 70000, "crawl 70% of 100k writes");
+  assert.equal(plan.searchReserveReads, 2000000, "search reserve kept");
+  assert.equal(plan.searchReserveWrites, 30000);
+  assert.equal(plan.runsLeft, 240);
+  assert.ok(plan.perRun >= 10 && plan.perRun <= 25, "paced per-run " + plan.perRun);
+  assert.equal(plan.resetAt, "2026-12-22T00:00:00.000Z");
+  // Half the write budget spent by midday: slows, never dies.
+  const mid = crawlBudgetPlan(start + 12 * 3600000,
+    { day: "2026-12-21", reads: 1500000, writes: 35000 }, 25);
+  assert.ok(mid.perRun >= 1 && mid.mode !== "pause");
+  // Budget spent: safe pause, zero pages, resume time named.
+  const spent = crawlBudgetPlan(start + 3600000,
+    { day: "2026-12-21", reads: 3000000, writes: 1000 }, 25);
+  assert.equal(spent.mode, "pause"); assert.equal(spent.perRun, 0);
+  // Next UTC day: usage resets on its own, no manual intervention.
+  const next = crawlBudgetPlan(start + 86400000,
+    { day: "2026-12-21", reads: 3000000, writes: 70000 }, 25);
+  assert.equal(next.readsUsed, 0); assert.ok(next.perRun >= 10);
+  const cost = estimateCrawlRunCost({ queueLoaded: 300, batch: 13, indexed: 10, queued: 80 });
+  assert.ok(cost.reads > 0 && cost.writes > 0 && cost.writes < 70000 / 240 * 3);
+  // Paused run touches no D1 and reports budget; queue auto-refill paths
+  // (seeds/teachers/discovery) remain for the resume run.
+  const kv = fakeKV();
+  kv.m.set("crawl:budget", JSON.stringify({ day: new Date().toISOString().slice(0, 10),
+    reads: 3000000, writes: 0 }));
+  const db = fakeD1(); let touched = 0;
+  const orig = db.prepare.bind(db); db.prepare = (sql) => { touched++; return orig(sql); };
+  const out = await runCrawl({ DB: db, POSTS_KV: kv });
+  assert.equal(out.skipped, "budget-pause");
+  assert.equal(out.budget.mode, "pause");
+  assert.equal(touched, 0, "pause burns zero D1 reads");
+  const st = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(st.budget.mode, "pause", "budget visible in stats");
+  assert.ok(st.abilities.includes("d1-budget-governor"));
 });
 console.log(n + " passed");
