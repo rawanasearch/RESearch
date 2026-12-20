@@ -731,4 +731,28 @@ await t("redirect chains: 4-hop LK chain followed, loop/too-many flattened, stat
   assert.equal(sum.byResponse.redirectError, 2);
   assert.ok(sum.redirectHosts.some((h) => h.host === "chain.lk"));
 });
+await t("crawl13: stats fault isolation + redirect loop park", async () => {
+  // One failing aggregate must not null the rest (live all-null bug).
+  const db = fakeD1(), kv = fakeKV();
+  await indexPage({ DB: db, POSTS_KV: kv }, { url: "https://example.lk/a", title: "A Page", description: "a", text: "alpha beta gamma delta ".repeat(4) });
+  const origPrepare = db.prepare.bind(db);
+  db.prepare = (sql) => { if (sql.includes("host LIKE '%.lk'")) throw new Error("boom-lk"); return origPrepare(sql); };
+  const st = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(st.pages, 1, "pages survives lk query failure");
+  assert.equal(st.lkPages, null);
+  assert.ok(st.statsErrors.some((e) => e.startsWith("lkPages")), "failing query named");
+  assert.ok(st.abilities.includes("redirect-loop-park"));
+  // Loop result removes from index and carries loop URLs to park.
+  const env2 = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => { const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u === "https://loop2.lk/x") return new Response(null, { status: 302, headers: { location: "/y" } });
+    if (u === "https://loop2.lk/y") return new Response(null, { status: 302, headers: { location: "/x" } });
+    return new Response(page("Ok Page", "ok content words here "), { status: 200, headers: { "content-type": "text/html" } }); };
+  const loop = await crawlOne(env2, { url: "https://loop2.lk/x", depth: 1 }, { deferIndex: true });
+  assert.equal(loop.skipped, "redirect-loop"); assert.equal(loop.remove, true);
+  assert.ok(loop.loopUrls.includes("https://loop2.lk/x") && loop.loopUrls.includes("https://loop2.lk/y"));
+  const sum = summarizeCrawlRun([{ url: loop.url }], [{ ...loop, fetchMs: 10 }], { loopParked: 2 });
+  assert.equal(sum.loopParked, 2);
+});
 console.log(n + " passed");

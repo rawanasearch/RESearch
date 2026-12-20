@@ -2582,7 +2582,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
       env.DB.prepare(`INSERT INTO crawl_queue (url,depth,src,priority,at,lastmod_at) VALUES (?,?,?,?,?,?)
         ON CONFLICT(url) DO UPDATE SET priority=MAX(priority,excluded.priority), depth=MIN(depth,excluded.depth),
           src=CASE WHEN excluded.priority > priority THEN excluded.src ELSE src END,
-          lastmod_at=MAX(COALESCE(lastmod_at,0),excluded.lastmod_at), next_at=0
+          lastmod_at=MAX(COALESCE(lastmod_at,0),excluded.lastmod_at), next_at=CASE WHEN COALESCE(crawl_queue.next_at,0) > excluded.at + 86400000 THEN crawl_queue.next_at ELSE 0 END
         WHERE excluded.priority > crawl_queue.priority OR excluded.lastmod_at > COALESCE(crawl_queue.lastmod_at,0)`)
         .bind(it.url, it.depth, it.src, it.pri, it.at, it.lastmodAt || 0)));
     return (res || []).reduce((n, r) => n + (r.meta?.changes || 0), 0);
@@ -2597,7 +2597,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
       if (ex && (it.pri > (ex.pri ?? 0) || (it.lastmodAt || 0) > (ex.lastmodAt || 0))) {
         if (it.pri > (ex.pri ?? 0)) { ex.pri = it.pri; ex.src = it.src; }
         ex.lastmodAt = Math.max(ex.lastmodAt || 0, it.lastmodAt || 0);
-        ex.nextAt = 0; added++;
+        if (!ex.nextAt || ex.nextAt <= Date.now() + 86400000) ex.nextAt = 0; added++;
       }
       continue;
     }
@@ -2870,7 +2870,7 @@ export async function crawlOne(env, item, opts = {}) {
       if (!loc) return { url: item.url, skipped: "redirect", redirectHops: hops };
       const next = crawlableUrl(new URL(loc, u).toString());
       if (!next) return { url: item.url, skipped: "redirect-blocked", redirectHops: hops };
-      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop", redirectHops: hops };
+      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop", redirectHops: hops, remove: true, loopUrls: [...visited] };
       if (r.status === 301 || r.status === 308) permanentRedirect = true;
       visited.add(next); hops++;
       u = new URL(next);
@@ -3049,7 +3049,7 @@ export function summarizeCrawlRun(batch, results, extra = {}) {
     redirectHosts: [...redirectHosts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
       .map(([host, count]) => ({ host, count })),
     indexed: extra.indexed || 0, newPages: extra.newPages || 0,
-    metaIndexed: extra.metaIndexed || 0, removed: extra.removed || 0,
+    metaIndexed: extra.metaIndexed || 0, removed: extra.removed || 0, loopParked: extra.loopParked || 0,
     retried: extra.retried || 0, queued: extra.queued || 0,
     hostPauses: extra.hostPauses || 0 };
 }
@@ -3058,17 +3058,25 @@ export async function crawlStats(env) {
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
   let pages = stats.pages || 0, queueSize = 0, lkPages = null, lkDomains = null, teacherPages = null, teacherDomains = null;
   let filePages = null, imagePages = null, domains = null, stalePages = null;
+  const statsErrors = [];
   if (env.DB) {
+    // Fault isolation (crawl run 13): live stats went all-null/queue=0
+    // because ONE aggregate threw inside a single try and every field
+    // assigned at the end was lost. Each count now lands immediately
+    // and a failing query names itself in statsErrors instead.
+    const one = async (name, sql, args = []) => {
+      try { return await env.DB.prepare(sql).bind(...args).first(); }
+      catch (e) { statsErrors.push(name + ": " + String(e?.message || e).slice(0, 90)); return null; } };
     try {
       await ensureD1(env);
-      const p = await env.DB.prepare("SELECT COUNT(*) AS n FROM pages").first();
-      const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM crawl_queue").first();
-      const lp = await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE host LIKE '%.lk'").first();
-      const ld = await env.DB.prepare("SELECT COUNT(DISTINCT host) AS n FROM pages WHERE host LIKE '%.lk'").first();
+      pages = (await one("pages", "SELECT COUNT(*) AS n FROM pages"))?.n ?? pages;
+      queueSize = (await one("queue", "SELECT COUNT(*) AS n FROM crawl_queue"))?.n ?? 0;
+      lkPages = (await one("lkPages", "SELECT COUNT(*) AS n FROM pages WHERE host LIKE '%.lk'"))?.n ?? null;
+      lkDomains = (await one("lkDomains", "SELECT COUNT(DISTINCT host) AS n FROM pages WHERE host LIKE '%.lk'"))?.n ?? null;
       const like = LK_TEACHER_HOSTS.map(() => "host LIKE ?").join(" OR ");
       const args = LK_TEACHER_HOSTS.map((h) => "%" + h);
-      const tp = await env.DB.prepare(`SELECT COUNT(*) AS n FROM pages WHERE ${like}`).bind(...args).first();
-      const td = await env.DB.prepare(`SELECT COUNT(DISTINCT host) AS n FROM pages WHERE ${like}`).bind(...args).first();
+      teacherPages = (await one("teacherPages", `SELECT COUNT(*) AS n FROM pages WHERE ${like}`, args))?.n ?? null;
+      teacherDomains = (await one("teacherDomains", `SELECT COUNT(DISTINCT host) AS n FROM pages WHERE ${like}`, args))?.n ?? null;
       const kinds = await env.DB.prepare("SELECT kind, COUNT(*) AS n FROM pages GROUP BY kind").all().catch(() => ({ results: [] }));
       filePages = 0; imagePages = 0;
       for (const r of kinds.results || []) {
@@ -3098,17 +3106,14 @@ export async function crawlStats(env) {
               queuedPerIndexed: indexed ? Math.round(queued / indexed * 10) / 10 : null }; });
         lkQueue = 0; lkQueueDomains = 0;
         for (const [h, n] of merged) if (isLkHost(h)) { lkQueue += n; lkQueueDomains++; }
-        foreignQueue = Math.max(0, (q?.n || 0) - lkQueue);
+        foreignQueue = Math.max(0, queueSize - lkQueue);
       } catch {}
       var queueStale = (await env.DB.prepare(
         "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
         .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
       stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
         .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
-      pages = p?.n || 0; queueSize = q?.n || 0;
-      lkPages = lp?.n ?? null; lkDomains = ld?.n ?? null;
-      teacherPages = tp?.n ?? null; teacherDomains = td?.n ?? null;
-    } catch {}
+    } catch (e) { statsErrors.push("stats: " + String(e?.message || e).slice(0, 90)); }
   } else queueSize = (await loadQueue(env)).length;
   const today = new Date().toISOString().slice(0, 10);
   let pausedHosts = [];
@@ -3135,8 +3140,8 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten"],
-    lastRunStats: stats.lastRunStats || null, pausedHosts,
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation"],
+    statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 /* ---------- JAVES Robots command center ---------- */
@@ -3349,6 +3354,27 @@ export async function runCrawl(env, opts = {}) {
       retryUrls.has(q.url) ? { ...q, tries: resultOf.get(q.url)?.hostPaused ? (q.tries || 0) : (q.tries || 0) + 1, nextAt: retryAt.get(q.url) } : q);
     await kv.put("crawl:queue", JSON.stringify(rest.slice(0, 5000)));
   }
+  // Redirect loops are the top crawl waste (4/25 in run 12): park every
+  // URL in the loop for 7 days so links/sitemaps cannot re-queue it
+  // tomorrow and burn the budget again. enqueueUrls preserves a far
+  // next_at, so only the park expiry (or a manual submit after it)
+  // brings the URL back. Google likewise drops loop URLs from index.
+  const loopUrls = [...new Set(results.flatMap((r) => r.loopUrls || []))];
+  let loopParked = 0;
+  if (loopUrls.length) {
+    const parkUntil = Date.now() + 7 * 86400000;
+    if (env.DB) { try { await ensureD1(env);
+      await env.DB.batch(loopUrls.map((u) => env.DB.prepare(
+        "INSERT INTO crawl_queue (url,depth,src,priority,at,next_at) VALUES (?,1,'redirect-loop',1,?,?) ON CONFLICT(url) DO UPDATE SET next_at=excluded.next_at, src='redirect-loop'")
+        .bind(u, Date.now(), parkUntil)));
+      loopParked = loopUrls.length; } catch {} }
+    else if (kv) { const all = (await kv.get("crawl:queue", "json").catch(() => null)) || [];
+      for (const u of loopUrls) { const ex = all.find((q) => q.url === u);
+        if (ex) { ex.nextAt = parkUntil; ex.src = "redirect-loop"; }
+        else all.push({ url: u, depth: 1, src: "redirect-loop", pri: 1, at: Date.now(), nextAt: parkUntil }); }
+      await kv.put("crawl:queue", JSON.stringify(all.slice(0, 5000)));
+      loopParked = loopUrls.length; }
+  }
   let queued = 0;
   for (const r of results) {
     if (r.links?.length) queued += await enqueueUrls(env, r.links, (r.depth || 0) + 1, "link");
@@ -3366,7 +3392,7 @@ export async function runCrawl(env, opts = {}) {
   stats.lastRunStats = summarizeCrawlRun(batch, results, { indexed: ok.length,
     newPages: ok.filter((r) => r.isNew).length + metaNew,
     metaIndexed: metaIndexed.filter((r) => r.indexed).length,
-    removed: removals.length, retried: retryItems.length, queued,
+    removed: removals.length, loopParked, retried: retryItems.length, queued,
     hostPauses: hostPause.size });
   if (kv && newHostPauses) await kv.put("crawl:hostPause",
     JSON.stringify(Object.fromEntries([...hostPause].filter(([, u]) => u > Date.now())))).catch(() => {});
