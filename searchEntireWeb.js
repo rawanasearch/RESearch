@@ -1301,13 +1301,16 @@ export function parseNewsRss(xml, fallbackSource = "") {
     // <img> inside description/content:encoded (WordPress LK feeds).
     const thumb = ((b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]
       || (b.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<itunes:image[^>]+href=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<image>\s*<url>([\s\S]*?)<\/url>/i) || [])[1]
+      || (b.match(/<thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1]
       || (b.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i) || [])[1]
       || (b.match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || "")
-      .replace(/&amp;/g, "&").trim();
+      .replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
     out.push({ title, url, snippet,
-      source: pick(b, "News:Source") || fallbackSource,
+      source: pick(b, "News:Source") || pick(b, "source") || fallbackSource,
       age: pick(b, "pubDate"), date: pick(b, "pubDate"),
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
@@ -1534,6 +1537,43 @@ export function rankVideos(items, query = "", trusted = new Set()) {
     return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
   }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
 }
+/* Google Images grid mixes source sites: one host must not fill the first
+   screen (live: "sri lanka cricket" top 12 = srilankacricket.lk x8 +
+   cricbuzz x4; "colombo" top 12 = an Italian fabric shop x5). Max 2 per
+   host in the first 12, the rest deferred not dropped. Teacher/domain
+   entity queries keep their official site's images together, like Google
+   sitelinks; panel entities (Sri Lanka Cricket) still diversify. */
+export function diversifyImages(items, query = "") {
+  const ent = entityOfQuery(query);
+  if ((ent && !ent.panel) || items.length <= 4) return items;
+  const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "").toLowerCase();
+    return /(wikipedia|wikimedia)\.org$/.test(h) ? "wikimedia.org" : h; } catch { return ""; } };
+  const counts = new Map(), head = [], deferred = [], rest = [];
+  for (const x of items) {
+    if (head.length >= 12) { rest.push(x); continue; }
+    const h = hostOf(x), n = counts.get(h) || 0;
+    if (h && n >= 2) { deferred.push(x); continue; }
+    counts.set(h, n + 1); head.push(x);
+  }
+  return [...head, ...deferred, ...rest];
+}
+/* Google Videos shows the channel name, never just "YouTube". Bing web rows
+   for watch pages carry it in the snippet ("Sri Lanka Cricket · YouTube ·
+   Streamed 4h ago"); recover it instead of labelling every row YouTube. */
+export function channelFromSnippet(snippet = "", title = "") {
+  const sn = String(snippet || "").replace(/\s+/g, " ").trim();
+  const clean = (c) => String(c || "").replace(/^[\s·•|-]+|[\s·•|-]+$/g, "").trim();
+  const ok = (c) => c.length >= 2 && c.length <= 60 && !/^(youtube|watch|video|videos)$/i.test(c)
+    && !/https?:|www\.|\d+\s*(min|hour|day|week|month|year)s?\s+ago/i.test(c)
+    && c.toLowerCase() !== String(title || "").toLowerCase();
+  let m = sn.match(/^(.{2,60}?)\s*[·•|]\s*YouTube\b/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bYouTube\s*[·•|]\s*(.{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  m = sn.match(/\bby\s+([^·•|]{2,60}?)(?:\s*[·•|]|$)/i);
+  if (m && ok(clean(m[1]))) return clean(m[1]);
+  return "";
+}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons, wiki] = await Promise.allSettled([
@@ -1588,7 +1628,7 @@ export async function fetchImages(query) {
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
-  return out.filter((x) => {
+  return diversifyImages(out.filter((x) => {
     if (isJunkImageUrl(x.thumb) || isTinyOrIconImage(x, query)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
@@ -1600,7 +1640,7 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }).slice(0, 36).map((x) => {
+  }), query).slice(0, 36).map((x) => {
     // Source caption = the site the image lives on (Google Images style),
     // not our internal pipeline label ("page-image"/"commons").
     let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch {}
@@ -1635,13 +1675,16 @@ export async function fetchYouTubeVideos(query) {
   for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
     const id = youtubeIdOf(r.url); if (!id) continue;
     found.push({ title: String(r.title || "").replace(/\s*-\s*YouTube\s*$/i, ""), url: `https://www.youtube.com/watch?v=${id}`,
-      snippet: r.snippet || "YouTube", channel: "YouTube", source: "youtube", date: r.date || "",
+      snippet: r.snippet || "YouTube", channel: channelFromSnippet(r.snippet, r.title) || "YouTube", source: "youtube", date: r.date || "",
       thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
   }
   relevantOnly(found, query).forEach(push);
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
   if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
     .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
+  for (const v of out) if (!v.channel || v.channel === "YouTube") {
+    const ch = channelFromSnippet(v.snippet, v.title); if (ch) v.channel = ch;
+  }
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
@@ -2026,7 +2069,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v19/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v20/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2049,7 +2092,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v29:lk:${query}`;
+  return `web_search:v30:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
