@@ -547,6 +547,7 @@ body.compact .img-grid img{height:96px}
 <link rel="dns-prefetch" href="https://i.ytimg.com">
 <link rel="dns-prefetch" href="https://www.google.com">
 <link rel="dns-prefetch" href="https://api.open-meteo.com">
+<link rel="dns-prefetch" href="https://open.er-api.com">
 <style>.stats{font-size:13px;color:var(--mu);margin:4px 0 6px}
 .fresh{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .fresh .pill-btn{font-size:13px;padding:6px 12px;border-radius:999px}
@@ -1148,9 +1149,13 @@ $("#ov").onclick=e=>{if(e.target.id=="ov")closeM()};document.addEventListener("k
 let RATES={USD:1,EUR:.92,GBP:.79,AED:3.67,SAR:3.75,JPY:150,INR:83,LKR:300};
 async function loadWx(){try{const d=await gj("https://api.open-meteo.com/v1/forecast?latitude=6.93&longitude=79.85&current_weather=true");$("#wx").textContent=`⛅ Colombo ${Math.round(d.current_weather.temperature)}°C`}catch(e){$("#wx").textContent="⛅ Colombo"}}
 async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}$("#fx").textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;mkt()}
-loadWx();loadFx();
-setInterval(loadWx,6e5); // Every 10 min
-setInterval(loadFx,3e5); // Every 5 min
+/* Speed/mobile (Google INP): home extras must not compete with search paint/taps on phones.
+   Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
+   (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
+window.rsIdle=window.rsIdle||function(fn){if("requestIdleCallback" in window)requestIdleCallback(fn,{timeout:2500});else setTimeout(fn,350);};
+rsIdle(()=>{loadWx();loadFx();});
+setInterval(()=>{if(!document.hidden)loadWx();},6e5); // Every 10 min, visible only
+setInterval(()=>{if(!document.hidden)loadFx();},3e5); // Every 5 min, visible only
 
 /* ---------- Shortcuts ---------- */
 const DEF=[["YouTube","https://www.youtube.com","▶️"],["Daraz","https://www.daraz.lk","🛍️"],["Ikman","https://ikman.lk","🏷️"],["News","https://www.adaderana.lk","📰"],["Exam Results","https://www.doenets.lk","🎓"]];
@@ -2083,7 +2088,7 @@ function renderWebPage(box){
   /* Knowledge panel (Google-style): brand, person + subject, description and
      official site/social links, all sourced from the official site. */
   const panel=ent.brand?`<div class="card rs-kpanel" style="padding:14px 16px;margin:10px 0">
-    ${ent.image?`<img loading="lazy" decoding="async" alt="" src="${esc(ent.image)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;margin-bottom:10px">`:""}
+    ${ent.image?`<img fetchpriority="high" decoding="async" alt="" src="${esc(ent.image)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;margin-bottom:10px">`:""}
     <div style="font-size:20px;font-weight:700">${esc(ent.brand)}</div>
     ${(ent.person||ent.subject)?`<div class="mu" style="font-size:13px;margin:2px 0 6px;text-transform:capitalize">${esc([ent.person,ent.subject].filter(Boolean).join(" · "))}</div>`:""}
     ${ent.description?`<p style="margin:6px 0;line-height:1.55">${esc(ent.description)}</p>`:""}
@@ -2931,8 +2936,8 @@ async function loadNews(){const x=NS[NI];nchips();$("#nSL").innerHTML='<div clas
 $("#nSL").innerHTML=it.length?it.slice(0,12).map(i=>{const im=i.thumbnail||i.enclosure?.link||"";return`<div class="card">${/^https?:/.test(im)?`<img loading="lazy" decoding="async" src="${esc(im)}" alt="" style="width:100%;height:110px;object-fit:cover;border-radius:10px;margin-bottom:8px" onerror="this.remove()">`:""}<h3 style="font-size:15px"><a target="_blank" rel="noopener" href="${esc(i.link)}">${esc(i.title)}</a></h3><div class="mu">${esc(x[0])} · ${ago(i.pubDate)}</div></div>`}).join(""):FB([[x[0],"https://"+(x[2]||"news.google.com")]]);
 $("#nt").textContent="· updated "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
 $("#nc").onclick=e=>{const b=e.target.closest("button");if(b){NI=+b.dataset.i;loadNews()}};$("#nr").onclick=loadNews;
-setInterval(loadNews,3e5);document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadNews()});
-if(/^https?:$/.test(location.protocol))fetch("data.json?"+Date.now()).then(r=>r.ok?r.json():Promise.reject()).then(d=>{Object.assign(MARKET,d.market||{});if(d.updated)$("#mu").textContent="(updated "+d.updated+")";mkt()}).catch(()=>{});
+setInterval(()=>{if(!document.hidden)loadNews();},3e5);document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadNews()});
+if(/^https?:$/.test(location.protocol))rsIdle(()=>fetch("data.json?"+Date.now()).then(r=>r.ok?r.json():Promise.reject()).then(d=>{Object.assign(MARKET,d.market||{});if(d.updated)$("#mu").textContent="(updated "+d.updated+")";mkt()}).catch(()=>{}));
 function csv(t){const r=[];let w=[],c="",q=false;for(let i=0;i<t.length;i++){const h=t[i];if(q){if(h=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=h}else if(h=='"')q=true;else if(h==","){w.push(c);c=""}else if(h=="\n"||h=="\r"){if(h=="\r"&&t[i+1]=="\n")i++;w.push(c);r.push(w);w=[];c=""}else c+=h}if(c||w.length){w.push(c);r.push(w)}return r}
 const sheet=async n=>{if(!GOOGLE_SHEET_ID)return null;try{const r=await fetch(`https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(n)}`);if(!r.ok)return null;return csv(await r.text()).slice(1).filter(x=>x.some(v=>v.trim()))}catch(e){return null}};
 const G0=G.length,NS0=NS.length;
@@ -2941,9 +2946,9 @@ const m=await sheet("Market");if(m){m.forEach(([k,v])=>{k=(k||"").trim();if(k=="
 const g=await sheet("Gov");if(g){G.length=G0;g.forEach(r=>{const c=(r[0]||"").trim().toLowerCase();if(!c||!r[2])return;if(!CN[c])CN[c]=[c.toUpperCase(),"🌐",c];G.push([c,r[1]||r[2],r[2].trim(),r[3]||""])})}
 const n=await sheet("News");if(n){NS.length=NS0;n.forEach(r=>{if(r[0]&&(r[1]||r[2]))NS.push([r[0],r[1]||gn(r[2]),r[2]||""])});nchips()}
 const o=await sheet("Notice");const b=$("#nb");if(o&&o[0]&&o[0][0].trim()){b.textContent=o[0][0];b.style.display="block"}else b.style.display="none"}
-syncSheet();setInterval(syncSheet,18e5);
-(async()=>{lazyStart(document.getElementById("feed")||document.body,loadNews);
-$("#nW").innerHTML=await news("https://feeds.bbci.co.uk/news/world/rss.xml")||FB([["BBC World","https://www.bbc.com/news/world"],["Reuters","https://www.reuters.com/world/"],["Al Jazeera","https://www.aljazeera.com"]])})();
+rsIdle(syncSheet);setInterval(()=>{if(!document.hidden)syncSheet();},18e5);
+lazyStart(document.getElementById("feed")||document.body,loadNews);
+lazyStart(document.getElementById("nW")||document.body,async()=>{$("#nW").innerHTML=await news("https://feeds.bbci.co.uk/news/world/rss.xml")||FB([["BBC World","https://www.bbc.com/news/world"],["Reuters","https://www.reuters.com/world/"],["Al Jazeera","https://www.aljazeera.com"]])});
 function mkt(){const L=[["💵 USD/LKR",RATES.LKR.toFixed(2)],["🥇 Gold 22K",MARKET.gold22],["🥇 Gold 24K",MARKET.gold24],["⛽ Petrol 92",MARKET.petrol92],["⛽ Petrol 95",MARKET.petrol95],["🛢 Auto Diesel",MARKET.diesel],["🛢 Super Diesel",MARKET.superdiesel],["🛢 Kerosene",MARKET.kerosene]].filter(x=>x[1]);$("#mk").innerHTML=L.map(m=>`<div class="card"><div class="mu">${m[0]}</div><div style="font-size:19px;font-weight:700">${esc(m[1])}</div></div>`).join("")}mkt();
 $("#dl").innerHTML=[["🛍️","Daraz Mega Deals","Electronics, fashion, home",AFF.daraz],["📦","AliExpress Picks","Global gadgets, direct shipping",AFF.ali],["🏨","Booking.com Sri Lanka","Hotels, villas, beach stays",AFF.booking]].map(d=>`<div class="card"><div style="font-size:34px">${d[0]}</div><h3>${d[1]}</h3><p class="mu">${d[2]}</p><a class="btn pri" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener sponsored" href="${d[3]}">View deals</a><div class="mu" style="font-size:11px;margin-top:6px">Affiliate link</div></div>`).join("");
 
