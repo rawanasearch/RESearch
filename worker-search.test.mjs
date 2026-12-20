@@ -65,7 +65,7 @@ t("teacher entity detected",()=>{
   assert.deepEqual(entityOfQuery("echem lk amila dasanayake").person,["amila","dasanayake"]);
   assert.equal(entityOfQuery("amila dasanayake chemistry").dom,"echem.lk");
   assert.equal(entityOfQuery("somebrand lk kasun perera").dom,"somebrand.lk");
-  assert.equal(entityOfQuery("sri lanka cricket"),null);
+  assert.equal(entityOfQuery("sri lanka cricket").dom,"srilankacricket.lk"); assert.equal(entityOfQuery("sri lanka cricket").panel,true);
   assert.ok(queryVariants("echem lk amila dasanayake",1).some(x=>x.includes("site:echem.lk")));
   // Knowledge-panel name variants: spaced/squashed brand, surname, name+subject
   assert.equal(entityOfQuery("RW Physics").dom,"rwphysics.com");
@@ -381,3 +381,30 @@ t("image junk + dims",()=>{
   assert.equal(pi.length,1); assert.equal(pi[0].w,800); assert.equal(pi[0].h,450);
 });
 console.log("media2 "+n+" passed");
+
+// Knowledge panels by NAME (Google): universities/brands/board, diverse results
+const { relatedFor: relatedFor2 } = await import("./searchEntireWeb.js");
+t("name entity panel resolution",()=>{
+  assert.equal(entityOfQuery("university of colombo").dom,"cmb.ac.lk");
+  assert.equal(entityOfQuery("University of Peradeniya official site").dom,"pdn.ac.lk");
+  assert.equal(entityOfQuery("daraz").name,"Daraz");
+  assert.equal(entityOfQuery("daraz.lk").name,"Daraz"); // brand, not SEO title
+  assert.equal(entityOfQuery("ada derana").dom,"adaderana.lk");
+  assert.equal(entityOfQuery("department of examinations").dom,"doenets.lk");
+  assert.equal(entityOfQuery("hirosh mendis").dom,"hiroshmendis.com");
+  assert.equal(entityOfQuery("university admission sri lanka"),null);
+  assert.equal(entityOfQuery("best phone under 50000 sri lanka"),null);
+  assert.equal(entityOfQuery("physics classes"),null);
+});
+t("panel does not narrow results (no strict gate)",()=>{
+  assert.ok(isRelevant({title:"Sri Lanka Cricket news today",url:"https://www.espncricinfo.com/x",snippet:"sri lanka cricket"}, "sri lanka cricket"));
+  assert.equal(isRelevant({title:"Hrithik Roshan",url:"https://en.wikipedia.org/wiki/Hrithik_Roshan",snippet:"actor"}, "rwphysics.com"), false);
+  const many=Array.from({length:6},(_,i)=>({title:"UoC "+i,url:"https://cmb.ac.lk/"+i}));
+  assert.ok(diversifyHosts(many,"university of colombo").length===6);
+});
+t("panel related searches are entity-scoped",()=>{
+  const r=relatedFor2("university of colombo");
+  assert.ok(r.some(x=>x.includes("admission")) && r.some(x=>x.includes("youtube")), r.join("|"));
+  assert.ok(relatedFor2("sri lanka cricket").some(x=>x.includes("live score")));
+});
+console.log("entity-panel "+n+" passed");
