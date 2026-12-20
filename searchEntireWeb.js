@@ -317,6 +317,12 @@ export function relatedFor(query) {
     ].filter(Boolean);
     return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
   }
+  if (transportMode(q)) {
+    const mode = transportMode(q);
+    return [`${q} timetable`, `${q} schedule`, `${q} ticket price`,
+      mode === "train" ? "sri lanka railway timetable" : "sri lanka bus timetable",
+      `${q} sri lanka`].filter((x) => x !== q).slice(0, 8);
+  }
   const intent = queryIntent(q);
   const base = {
     news: ["sri lanka latest news", "sri lanka breaking news today", "ada derana news today", "newsfirst sri lanka today", "sri lanka news sinhala today"],
@@ -383,6 +389,13 @@ export function queryVariants(query, page = 1) {
       v = page === 1
         ? [q, `${q} news`, `${q} live score`, `${q} schedule fixtures`, lk ? "site:srilankacricket.lk" : `${q} official`, `${q} espncricinfo`]
         : [`${q} team players`, `${q} highlights`, `${q} facebook`, `${q} youtube`, `${q} results`, `${q} tickets`];
+    } else if (transportMode(q)) {
+      // Google reads "colombo to kandy train" as a local route/timetable
+      // need, not three loose keywords (live RESearch returned n=0).
+      const site = transportMode(q) === "train" ? "railway.gov.lk" : "sltb.gov.lk";
+      v = page === 1
+        ? [q, `${q} timetable`, `${q} schedule sri lanka`, `site:${site} ${q}`, `${q} ticket price sri lanka`, `${q} sri lanka`]
+        : [`${q} times`, `${q} fare`, `${q} seat reservation`, `${q} facebook`, `${q} youtube`, `${q} guide`];
     } else if (/^how (to|do|can)\b/.test(q) || /\b(recipe|cook|cooking)\b/.test(q)) {
       // Google understands the intent and searches the core topic: variants
       // around "kiribath", not the literal "how to make kiribath" phrase
@@ -411,6 +424,20 @@ export function queryVariants(query, page = 1) {
    Wikipedia or foreign junk (live: railway timetable n=0, a level results
    n=0, immigration -> usa.gov). Verified official homepages, matched on
    explicit local aliases only — generic/foreign queries never trigger. */
+/* Local route intent: "colombo to kandy train", "kandy bus timetable".
+   A train/bus word plus an LK place or Sri Lanka is a navigational
+   timetable need — the official operator is the answer. Foreign routes
+   ("london to paris train") never trigger: no LK signal. */
+const LK_PLACES = "colombo kandy galle jaffna trincomalee batticaloa anuradhapura polonnaruwa badulla ella matara kurunegala negombo ratnapura matale kalutara hambantota vavuniya chilaw puttalam ampara monaragala nuwara eliya hatton nanu oya gampaha panadura moratuwa dehiwala mount lavinia kottawa maharagama nugegoda ragama wattala ja-ela kelaniya avissawella kegalle kuliyapitiya dambulla sigiriya weligama mirissa unawatuna hikkaduwa bentota aluthgama beruwala".split(" ");
+export function transportMode(query) {
+  const q = normalizeQuery(query);
+  const mode = /\b(train|trains|railway|railways)\b/.test(q) ? "train"
+    : /\b(bus|buses)\b/.test(q) ? "bus" : "";
+  if (!mode) return "";
+  const lkSignal = /sri lanka|\blk\b|\.lk\b/.test(q)
+    || LK_PLACES.some((pl) => new RegExp(`\\b${pl}\\b`).test(q));
+  return lkSignal ? mode : "";
+}
 export const LK_OFFICIAL = [
   { url: "https://www.doenets.lk/", title: "Department of Examinations Sri Lanka | Exam Results & Past Papers",
     snippet: "Official Department of Examinations Sri Lanka — GCE A/L, O/L and Grade 5 scholarship results, past papers and exam notices (doenets.lk).",
@@ -459,8 +486,11 @@ export function lkOfficialResults(query) {
   const q = normalizeQuery(query);
   if (!q || domainOfQuery(q)) return [];
   const out = [];
+  const mode = transportMode(q);
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a)))
+    if (e.aliases.some((a) => q === a || q.includes(a))
+        || (mode === "train" && e.url.includes("railway.gov.lk"))
+        || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
   return out.slice(0, 3);
 }
@@ -772,6 +802,34 @@ export function isImageFileUrl(raw) {
   try { return /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(new URL(raw).pathname); }
   catch { return false; }
 }
+/* Short terms must match as words: substring matching let "pol" hit
+   "political/polclothing" and the unanchored price signal "rs" hit
+   "retailers"/"irs.gov", so POL Clothing + IRS Form 1120-POL ranked for
+   "pol sambol" live. Google matches meaning/words, not letter fragments. */
+export function termHit(hay, term) {
+  if (!term) return false;
+  if (term.length <= 3 && /^[a-z0-9]+$/.test(term))
+    return new RegExp(`\\b${term}s?\\b`).test(hay);
+  return hay.includes(term);
+}
+/* Result language follows the script typed (Google localisation):
+   Sinhala/Tamil queries need si/ta sources, and inflected headlines
+   match on the stem, not the exact form. Restored: tests shipped for
+   this but a parallel whole-file push dropped the functions. */
+export function queryLang(query) {
+  const q = String(query || "");
+  if (/[\u0D80-\u0DFF]/.test(q)) return "si";
+  if (/[\u0B80-\u0BFF]/.test(q)) return "ta";
+  return "en";
+}
+export function termMatches(hay, term) {
+  const h = String(hay || "").toLowerCase(), t = String(term || "").toLowerCase();
+  if (!t) return false;
+  if (h.includes(t)) return true;
+  if (/^[a-z0-9]+$/.test(t)) return termHit(h, t);
+  const stem = t.slice(0, Math.max(3, t.length - 2));
+  return stem.length >= 3 && h.includes(stem);
+}
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
   if (/^official-/.test(item.source || "") || item.source === "curated-lk") return true;
@@ -830,15 +888,15 @@ export function isRelevant(item, query, brandTerms = []) {
     // result IS the match for a si/ta exam query.
     if (/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(qn) && /(\.lk$|doenets|pastpaper|notes\.lk|studybank|advancedlevel|govdoc)/.test(host)) return true;
   }
-  const titleHits = terms.filter((t) => titleUrl.includes(t)).length;
+  const titleHits = terms.filter((t) => termHit(titleUrl, t)).length;
   if (!titleHits) return false; // snippet-only matches are Bing/own-index junk
-  const hits = terms.filter((t) => hay.includes(t)).length;
+  const hits = terms.filter((t) => termHit(hay, t)).length;
   // Wikipedia only when the article itself is about the query (2+ terms in title).
   if (/wikipedia\.org$/.test(host)) return titleHits >= Math.min(2, terms.length);
   if (terms.length >= 3)
     return titleHits >= 2 || hits >= 3 || (/\.lk$/.test(host) && hits >= 2);
   if (terms.length === 2)
-    return hits >= 2 || /\.lk$/.test(host) || /(rs\.?|lkr|price|daraz|ikman|singer|abans)/.test(hay);
+    return hits >= 2 || /\.lk$/.test(host) || /\b(rs\.?|lkr|price|daraz|ikman|singer|abans)\b/.test(hay);
   return true;
 }
 export function relevantOnly(items, query) {
@@ -851,7 +909,7 @@ export function relevantOnly(items, query) {
     if (ent && !ent.panel) return isRelevant({ ...x, snippet: `${x.snippet || ""} ${x.channel || ""}` }, query, ent.person);
     if (!terms.length) return true;
     const hay = `${x.title || ""} ${x.channel || ""} ${x.url || ""} ${x.snippet || ""}`.toLowerCase();
-    const hits = terms.filter((t) => hay.includes(t)).length;
+    const hits = terms.filter((t) => termMatches(hay, t)).length;
     return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
   });
 }
@@ -1513,7 +1571,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v17:lk:${query}`;
+  return `web_search:v18:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

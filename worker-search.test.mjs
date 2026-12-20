@@ -464,3 +464,26 @@ t("sinhala inflected headline matches stem, junk does not",()=>{
   assert.equal(rows.length,1);
 });
 console.log("media3 "+n+" passed");
+
+// Ranking: word-boundary relevance + LK transport route intent (robot 3)
+const { transportMode, termHit } = await import("./searchEntireWeb.js");
+t("partial-match junk dropped: pol sambol is not POL Clothing / IRS",()=>{
+  assert.equal(isRelevant({title:". Login - POL Clothing",url:"https://polclothing.com/login",snippet:"POL Clothing is a wholesale-only platform for registered retailers"}, "pol sambol"),false);
+  assert.equal(isRelevant({title:"Instructions for Form 1120- POL (2026) - Internal Revenue Service",url:"https://irs.gov/instructions/i1120pol",snippet:"Political organizations file Form 1120-POL"}, "pol sambol"),false);
+  assert.ok(isRelevant({title:"Pol sambol",url:"https://en.wikipedia.org/wiki/Pol_sambol",snippet:"coconut relish"}, "pol sambol"));
+  assert.equal(termHit("registered retailers","rs"),false);
+  assert.ok(termHit("phone rs 49,990","rs"));
+  assert.equal(termHit("political organizations","pol"),false);
+});
+t("LK train/bus route queries get the official operator first",()=>{
+  assert.equal(transportMode("colombo to kandy train"),"train");
+  assert.equal(transportMode("kandy bus timetable"),"bus");
+  assert.equal(transportMode("london to paris train"),"");
+  assert.equal(transportMode("train movies"),"");
+  assert.ok(lkOfficialResults("colombo to kandy train")[0].url.includes("railway.gov.lk"));
+  assert.ok(lkOfficialResults("colombo to galle bus")[0].url.includes("sltb.gov.lk"));
+  assert.equal(lkOfficialResults("london to paris train").length,0);
+  assert.ok(queryVariants("colombo to kandy train",1).some(x=>x.includes("site:railway.gov.lk")));
+  assert.ok(relatedFor("colombo to kandy train").some(x=>x.includes("timetable")));
+});
+console.log("ranking-word-boundary-transport "+n+" passed");
