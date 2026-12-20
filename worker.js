@@ -2629,7 +2629,7 @@ export async function crawlStats(env) {
           .map(([host, queued]) => ({ host, queued }));
       } catch {}
       var queueStale = (await env.DB.prepare(
-        "SELECT COUNT(*) AS n, MIN(at) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
+        "SELECT COUNT(*) AS n, (SELECT MIN(at) FROM crawl_queue WHERE at > 0) AS oldest FROM crawl_queue WHERE at > 0 AND at < ? AND priority < 70 AND src NOT IN ('submit','seed','teacher','recrawl')")
         .bind(Date.now() - QUEUE_STALE_MS).first().catch(() => null)) || null;
       stalePages = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pages WHERE COALESCE(kind,'page')='page' AND at < ?")
         .bind(Date.now() - 7 * 86400000).first().catch(() => null))?.n ?? null;
