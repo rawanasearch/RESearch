@@ -1886,6 +1886,7 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/^\s*\d+\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -1899,7 +1900,9 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    const key = r.url.replace(/\/$/, "");
+    // Language variants of one page (/es/...) are the same source, not a
+    // diverse second one (Spanish Mayo duplicated English Mayo live).
+    const key = r.url.replace(/\/$/, "").replace(/\/(es|fr|de|pt|it|nl|ja|ko|zh|ar|hi|ta|si)(?=\/)/i, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1909,6 +1912,13 @@ export function overviewSources(results, max = 6, query = "") {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    // Foreign-language snippet for an English query is not corroboration.
+    if (query && /^[\x00-\x7F]+$/.test(query) &&
+        (snippet.toLowerCase().match(/\b(el|la|los|las|una|uno|con|para|por|del|es|enfermedad|transmitida)\b/g) || []).length >= 3) continue;
+    // Local intent: "best phone in sri lanka" overview must not cite
+    // Verizon/Apple US pages — Google localises AI Overview sources too.
+    if (/\b(sri lanka|lanka|\.lk)\b/i.test(query || "") && !strong &&
+        !/sri lanka|lanka/i.test(`${snippet} ${r.title || ""}`) && !host.endsWith(".lk")) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -1937,13 +1947,16 @@ export function isSensitiveQuery(query) {
   return /\b(cancer|diabetes|dengue|pregnan\w*|medicine|dosage|symptoms?|disease|blood pressure|cholesterol|vaccine|loan|interest rate|invest\w*|shares?|tax|legal|lawyer|court|visa refusal)\b/i.test(query || "");
 }
 export function extractiveOverview(sources, maxBullets = 4) {
-  const seen = new Set(), lines = [];
+  const seen = new Set(), seenWords = [], lines = [];
   for (const src of sources || []) {
     // Protect domains/abbreviations ("rwphysics.com") from sentence splitting,
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+    // Complete sentences only: a snippet cut mid-claim ("...create oxygen
+    // and energy in") is not a citable bullet. Official-page labels
+    // ("NAME (domain) — Title") have no full stop and are kept as labels.
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/ — /.test(raw) ? [raw] : []))
       .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
@@ -1955,6 +1968,17 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
+    // Corroboration, not repetition: skip a bullet that restates an
+    // earlier claim in near-identical words (three photosynthesis
+    // definitions live); Google shows diverse supporting points.
+    const words = new Set(text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(" ").filter((w) => w.length > 3));
+    let dup = false;
+    for (const prev of seenWords) {
+      const inter = [...words].filter((w) => prev.has(w)).length;
+      if (words.size && inter / Math.min(words.size, prev.size) > 0.55) { dup = true; break; }
+    }
+    if (dup) continue;
+    seenWords.push(words);
     seen.add(key);
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);

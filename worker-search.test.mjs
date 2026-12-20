@@ -554,3 +554,26 @@ t("spelling: correct, entity, domain, quoted and Sinhala queries untouched",()=>
     assert.equal(correctSpelling(q),null,q);
 });
 console.log("spelling "+n+" passed");
+
+// AI Overview run5: re-apply topic/lang gate reverted by stale push + LK sources + no repeated claims
+t("overview LK gate + lang dedupe + complete sentences",()=>{
+  const r=overviewSources([
+    {title:"Mobile phones | Daraz.lk",url:"https://daraz.lk/smartphones/",snippet:"Buy smartphones online in Sri Lanka — prices, offers and delivery on Daraz.lk."},
+    {title:"Cell Phones | Verizon",url:"https://verizon.com/smartphones/",snippet:"Get the latest phone model when you upgrade after a year or even earlier."},
+  ],6,"best phone in sri lanka");
+  assert.equal(r.length,1); assert.ok(r[0].host.endsWith(".lk"));
+  const d=overviewSources([
+    {title:"Dengue fever - Mayo Clinic",url:"https://mayoclinic.org/diseases-conditions/dengue-fever/syc-1",snippet:"Dengue fever is an illness from mosquito bites in tropical areas of the world."},
+    {title:"Dengue - Mayo Clinic",url:"https://mayoclinic.org/es/diseases-conditions/dengue-fever/syc-1",snippet:"El dengue es una enfermedad transmitida por picaduras de mosquitos que ocurre en areas tropicales."},
+  ],6,"dengue symptoms");
+  assert.equal(d.length,1);
+  const src=overviewSources([
+    {title:"A",url:"https://a.lk/x",snippet:"2 days ago \u00b7 Photosynthesis transforms light energy into chemical"},
+    {title:"B",url:"https://b.lk/y",snippet:"Photosynthesis turns sunlight, water and carbon dioxide into sugar and oxygen."},
+    {title:"C",url:"https://c.lk/z",snippet:"Photosynthesis turns sunlight water and carbon dioxide into sugar and oxygen in plants."},
+  ],6,"what is photosynthesis");
+  const out=extractiveOverview(src);
+  assert.ok(!out.includes("days ago")&&!out.includes("into chemical"), out);
+  assert.equal((out.match(/sugar and oxygen/g)||[]).length,1,out);
+});
+console.log("ai-overview5 "+n+" passed");
