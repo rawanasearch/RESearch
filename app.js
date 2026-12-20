@@ -797,7 +797,7 @@ async function fetchLiveVideos(q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     try{
       const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`);
-      if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",date:new Date(v.date||Date.now()).getTime()}));
+      if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",duration:v.duration||"Video",durationSec:v.durationSec||0,date:v.date?new Date(v.date).getTime():Date.now()}));
     }catch(e){}
   }
   // 3. Free CORS-enabled live video search: Dailymotion API + Wikimedia Commons videos
@@ -1107,7 +1107,8 @@ async function renderBraveNews(q){
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
-  $("#rb").innerHTML=rs.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),x.source||null,x)).join("");
+  $("#rb").innerHTML=rs.map(x=>{const t=Date.parse(x.date||x.age||"");const meta=[x.source||hostOf(x.url),t?relTime(t,uiLang()):""].filter(Boolean).join(" · ");
+    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
   return true;
 }
 /* Mobile bottom navigation */
@@ -1664,7 +1665,7 @@ function paintImgs(f){
     return true;
   });
   const bar=`<div class="fresh">${[["all","All"],["wide","Wide"],["tall","Tall"],["large","Large"]].map(([v,l])=>`<button type="button" class="pill-btn${v===f?" on":""}" data-imgf="${v}">${l}</button>`).join("")}</div>`;
-  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"><span>${esc(x.title||"")}</span></a>`).join("")}</div>`;
+  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"><span>${esc(x.title||"")}</span><span class="mu">${esc(hostOf(x.url))}</span></a>`).join("")}</div>`;
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-imgf]");if(b){paintImgs(b.dataset.imgf);}});
 /* Lazy images everywhere (news, shorts, posts, results) so the page loads faster */
