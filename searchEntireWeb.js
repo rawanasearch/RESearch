@@ -28,6 +28,8 @@ function normalizeUrl(rawUrl) {
     const u = new URL(rawUrl.trim());
     if (!["http:", "https:"].includes(u.protocol)) return null;
     u.hash = "";
+    for (const k of [...u.searchParams.keys()])
+      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
     return u.toString();
   } catch {
     return null;
@@ -105,15 +107,103 @@ export async function fetchBingWeb(query, page = 1) {
   try { return { items: parseBingHtml(await fetchBing("/search", query, page)), error: null }; }
   catch (e) { return { items: [], error: `bing ${e?.message || e}` }; }
 }
-/* One RESearch "page" = 4 Bing pages fetched in parallel (~40 results), Google-style.
-   page 1 -> Bing first=1,11,21,31; page 2 -> 41,51,61,71; ... */
-export const BING_PAGES_PER_BATCH = 4;
+/* Bing ignores first=11,21,31 pagination from datacenter IPs (same 10 results back),
+   so one RESearch "page" = several related query variants fetched in parallel,
+   merged/deduped/relevance-filtered. Page 2+ uses a different expansion set. */
+export function domainOfQuery(query) {
+  const q = String(query || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
+  if (!/^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(q)) return null;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(q) || q.endsWith(".local") || q === "localhost") return null;
+  return q;
+}
+export function queryVariants(query, page = 1) {
+  const q = normalizeQuery(query);
+  const dom = domainOfQuery(q);
+  let v;
+  if (dom) {
+    const base = dom.split(".")[0];
+    const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
+    v = page === 1
+      ? [q, `site:${dom}`, `"${dom}"`, spaced, `${spaced} sri lanka`, `${base} youtube`]
+      : [`${spaced} classes`, `${spaced} facebook`, `${base} login`, `${spaced} past papers`, `site:${dom} classes`, `${spaced} contact`];
+  } else {
+    const words = q.split(" ").filter(Boolean);
+    const lk = /sri lanka|\blk\b|\.lk\b/.test(q);
+    const topic = /past papers|exam|a\/l|o\/l|tuition|classes|notes/.test(q)
+      ? [`${q} sri lanka a/l`, `${q} site:.lk`, `${q} pdf`]
+      : /phone|price|buy|shop|laptop|tv\b/.test(q)
+        ? [`${q} daraz.lk`, `${q} ikman.lk`, `site:.lk ${words.filter((w) => !/^\d+$/.test(w)).join(" ")}`]
+        : [];
+    v = page === 1
+      ? [q, `"${q}"`, lk ? `${q} news` : `${q} sri lanka`, `${q} site:.lk`, ...topic, words.length > 2 ? words.slice(0, -1).join(" ") : `${q} official`]
+      : [`${q} guide`, `${q} official site`, lk ? `${q} news` : `${q} sri lanka news`, words.length > 2 ? words.slice(0, 2).join(" ") + " " + (lk ? "" : "sri lanka") : `${q} reviews`, `${q} facebook`, `${q} youtube`];
+  }
+  return [...new Set(v.map((x) => x.trim()).filter(Boolean))].slice(0, 8);
+}
 export async function fetchBingWebBatch(query, page = 1) {
-  const start = (page - 1) * BING_PAGES_PER_BATCH + 1;
-  const pages = await Promise.all(Array.from({ length: BING_PAGES_PER_BATCH }, (_, i) => fetchBingWeb(query, start + i)));
+  const variants = queryVariants(query, page);
+  const pages = await Promise.all(variants.map((v) => fetchBingWeb(v, 1)));
   const items = pages.flatMap((p) => p.items);
   const error = items.length ? null : (pages.find((p) => p.error)?.error || null);
   return { items, error };
+}
+/* Navigational/domain query: the exact site homepage, fetched for its real title/description. */
+export async function fetchDomainHome(query) {
+  const dom = domainOfQuery(normalizeQuery(query));
+  if (!dom) return null;
+  for (const url of [`https://${dom}/`, `https://www.${dom}/`]) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA }, signal: timeoutSignal(5000), redirect: "follow" });
+      if (!res.ok) continue;
+      const html = (await res.text()).slice(0, 200000);
+      const title = stripTags((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "") || dom;
+      let desc = stripTags((html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["']/i) || [])[1] || "");
+      if (!desc) { // first real paragraph of the homepage
+        const paras = [...html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
+          .map((m) => stripTags(m[1])).filter((t) => t.length > 60);
+        desc = (paras[0] || "").slice(0, 300);
+      }
+      return { title, url: res.url || url, snippet: desc || `${dom} — official website`, source: "official-site", date: "" };
+    } catch {}
+  }
+  return { title: dom, url: `https://${dom}/`, snippet: `${dom} — official website`, source: "official-site", date: "" };
+}
+/* Wikipedia search (en + si) as an extra keyless source. */
+export async function fetchWikipedia(query) {
+  const out = [];
+  await Promise.all(["en", "si"].map(async (lg) => {
+    try {
+      const u = `https://${lg}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=10&format=json`;
+      const res = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!res.ok) return;
+      const d = await res.json();
+      for (const h of d?.query?.search || []) out.push({
+        title: h.title, url: `https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, "_"))}`,
+        snippet: stripTags(h.snippet || ""), source: "wikipedia", date: h.timestamp || "",
+      });
+    } catch {}
+  }));
+  return out;
+}
+/* Relevance gate: a result must match the query somewhere (title/url/snippet).
+   Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
+export function relevanceTerms(query) {
+  const dom = domainOfQuery(normalizeQuery(query));
+  if (dom) return [dom, dom.split(".")[0]];
+  return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
+    .split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t)))];
+}
+const STOP_WORDS = new Set("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near".split(" "));
+export function isRelevant(item, query) {
+  if (item.source === "official-site" || item.source === "research-index") return true;
+  const terms = relevanceTerms(query);
+  if (!terms.length) return true;
+  const hay = `${item.title || ""} ${item.url || ""} ${item.snippet || ""}`.toLowerCase();
+  const titleUrl = `${item.title || ""} ${item.url || ""}`.toLowerCase();
+  if (!terms.some((t) => titleUrl.includes(t))) return false; // snippet-only matches are Bing junk
+  const hits = terms.filter((t) => hay.includes(t)).length;
+  // Multi-word queries need at least half the meaningful terms (min 1, and 2+ when 3+ terms).
+  return hits >= Math.max(1, Math.min(2, Math.ceil(terms.length / 2)));
 }
 function relevantOnly(items, query) {
   const terms = normalizeQuery(query).split(" ").filter((t) => t.length > 2);
@@ -155,6 +245,8 @@ export function rankResults(items, query) {
     } catch {}
     score += ((counts.get(normalizeUrl(it.url)) || 1) - 1) * 10;
     if (it.source === "research-index") score += 12; // RESearch's own crawled index
+    if (it.source === "official-site") score += 500; // exact domain homepage always first
+    if (!isRelevant(it, query)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score };
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.it);
@@ -174,7 +266,46 @@ function dedupeAndRank(items, query = "") {
       date: item.date || "",
     });
   }
-  return rankResults(clean, query).map((item, idx) => ({ ...item, rank: idx + 1 }));
+  const relevant = clean.filter((it) => isRelevant(it, query));
+  const pool = relevant; // relevant only — an honest short page beats unrelated junk
+  const ranked = rankResults(pool, query);
+  // Sitelinks: other pages from the top result's host, Google-style.
+  if (ranked.length) {
+    try {
+      const topHost = new URL(ranked[0].url).hostname.replace(/^www\./, "");
+      const links = ranked.slice(1).filter((x) => {
+        try { return new URL(x.url).hostname.replace(/^www\./, "") === topHost; } catch { return false; }
+      }).slice(0, 6).map((x) => ({ title: x.title, url: x.url }));
+      if (links.length >= 2) ranked[0] = { ...ranked[0], sitelinks: links };
+    } catch {}
+  }
+  return ranked.map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+/* Top summary box data: honest, sourced (domain meta description or Wikipedia extract). */
+export async function fetchSummary(query, results) {
+  const dom = domainOfQuery(normalizeQuery(query));
+  const top = (results || [])[0];
+  if (dom && top && top.source === "official-site" && top.snippet && !/official website$/.test(top.snippet))
+    return { title: top.title, text: top.snippet, source: dom, url: top.url };
+  const terms = relevanceTerms(query);
+  const wiki = (results || []).find((r) => /wikipedia\.org\/wiki\//.test(r.url || "")
+    && terms.some((t) => (r.title || "").toLowerCase().includes(t)));
+  if (wiki) {
+    try {
+      const u = new URL(wiki.url);
+      const title = decodeURIComponent(u.pathname.replace("/wiki/", ""));
+      const res = await fetch(`https://${u.hostname}/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+        { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(4000) });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.extract) return { title: d.title || wiki.title, text: d.extract, source: u.hostname, url: wiki.url, image: d.thumbnail?.source || "" };
+      }
+    } catch {}
+    if (wiki.snippet) return { title: wiki.title, text: wiki.snippet, source: "wikipedia.org", url: wiki.url };
+  }
+  if (top && top.snippet && top.snippet.length > 60)
+    return { title: top.title, text: top.snippet, source: (() => { try { return new URL(top.url).hostname.replace(/^www\./, ""); } catch { return top.source; } })(), url: top.url };
+  return null;
 }
 
 function timeoutSignal(ms) {
@@ -335,18 +466,27 @@ async function runUpstream(query, env, page = 1) {
   const errors = [];
   let transient = true;
   // Local index, Brave (if key) and Bing full-web run in parallel.
-  const [own, local, brave, bing] = await Promise.all([page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env), fetchBrave(query, env), fetchBingWebBatch(query, page)]);
+  const [own, local, brave, bing, home, wiki] = await Promise.all([
+    page > 1 ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env),
+    fetchBrave(query, env), fetchBingWebBatch(query, page),
+    page > 1 ? Promise.resolve(null) : fetchDomainHome(query),
+    page > 1 ? Promise.resolve([]) : fetchWikipedia(query),
+  ]);
   if (brave.error) errors.push(brave.error);
   if (bing.error) errors.push(bing.error);
   transient = transient && brave.transient;
-  let items = [...own.items, ...local.items, ...brave.items, ...bing.items];
+  let items = [...(home ? [home] : []), ...own.items, ...local.items, ...brave.items, ...bing.items, ...wiki];
   if (items.length === 0) {
     const sx = await fetchSearxng(query, env);
     if (sx.error) errors.push(sx.error);
     transient = transient && sx.transient;
     items = sx.items;
   }
-  const results = dedupeAndRank(items, query);
+  let results = dedupeAndRank(items, query);
+  if (results.length < 5 && page === 1) { // Bing is flaky from datacenter IPs: one retry with the page-2 expansion set
+    const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
+    if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query);
+  }
   return { results, errors, transient: results.length === 0 && transient };
 }
 
@@ -374,13 +514,14 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v3:lk:${query}`;
+  return `web_search:v4:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
+  const summary = page === 1 ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
   const payload = {
-    query, page, hasMore: up.results.length >= 20,
+    query, page, hasMore: up.results.length >= 15, summary,
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
