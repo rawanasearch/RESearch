@@ -1287,7 +1287,19 @@ function renderWebPage(box){
   if(ent.channel)used.add(ent.channel.url);
   const sm=window.WEB_SUMMARY;
   const bullets=sm?String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4):[];
-  box.innerHTML=stats
+  /* Knowledge panel (Google-style): brand, person + subject, description and
+     official site/social links, all sourced from the official site. */
+  const panel=ent.brand?`<div class="card rs-kpanel" style="padding:14px 16px;margin:10px 0">
+    ${ent.image?`<img loading="lazy" alt="" src="${esc(ent.image)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;margin-bottom:10px">`:""}
+    <div style="font-size:20px;font-weight:700">${esc(ent.brand)}</div>
+    ${(ent.person||ent.subject)?`<div class="mu" style="font-size:13px;margin:2px 0 6px;text-transform:capitalize">${esc([ent.person,ent.subject].filter(Boolean).join(" · "))}</div>`:""}
+    ${ent.description?`<p style="margin:6px 0;line-height:1.55">${esc(ent.description)}</p>`:""}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:13px">
+      <a href="${esc(ent.officialUrl||("https://"+ent.dom+"/"))}" target="_blank" rel="noopener">🌐 ${esc(ent.dom)}</a>
+      ${ent.channel?`<a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">▶️ YouTube</a>`:""}
+      ${social.slice(0,4).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title||x.url)}</a>`).join("")}
+    </div></div>`:"";
+  box.innerHTML=stats+panel
     +(official?rcard(official.title||official.url,official.url,esc(official.snippet||""),null,official):"")
     +pages.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
     +((ent.channel||vids.length)?`<div class="rs-ent"><div class="img-h">▶️ YouTube${ent.channel?` · <a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">${esc(ent.brand||"Channel")}</a>`:""}</div>`
