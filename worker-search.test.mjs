@@ -407,3 +407,25 @@ t("how-to junk matching only intent words dropped",()=>{
   assert.equal(r[0].url,"https://example.com/kiribath");
 });
 console.log("howto-ranking "+n+" passed");
+
+// media3: query language drives media (Google: result language follows the
+// language typed). Sinhala/Tamil Images+News were 0, Videos thin.
+const { queryLang, termMatches } = await import("./searchEntireWeb.js");
+t("media language follows script typed",()=>{
+  assert.equal(queryLang("අලියා"),"si");
+  assert.equal(queryLang("யானை"),"ta");
+  assert.equal(queryLang("elephant"),"en");
+});
+t("sinhala inflected headline matches stem, junk does not",()=>{
+  assert.ok(termMatches("අලියෙකු දුම්රියේ ගැටී මියයයි","අලියා"));
+  assert.ok(termMatches("අලින් රංචුවක්","අලියා"));
+  assert.equal(termMatches("ක්‍රිකට් තරගය අද","අලියා"),false);
+  assert.ok(termMatches("blue whale","whale"));
+  assert.equal(termMatches("blue orange wave","whale"),false);
+  const rows=relevantOnly([
+    {title:"අලියෙකු දුම්රියේ ගැටී",url:"https://sinhala.adaderana.lk/a"},
+    {title:"ක්‍රිකට් තරගය",url:"https://sinhala.adaderana.lk/b"},
+  ],"අලියා");
+  assert.equal(rows.length,1);
+});
+console.log("media3 "+n+" passed");
