@@ -2053,6 +2053,7 @@ export async function ensureD1(env) {
     "ALTER TABLE pages ADD COLUMN content_type TEXT",
     "ALTER TABLE crawl_queue ADD COLUMN tries INTEGER DEFAULT 0",
     "ALTER TABLE crawl_queue ADD COLUMN next_at INTEGER DEFAULT 0",
+    "ALTER TABLE crawl_queue ADD COLUMN lastmod_at INTEGER DEFAULT 0",
     "ALTER TABLE pages ADD COLUMN lang TEXT", "ALTER TABLE pages ADD COLUMN published TEXT",
     "ALTER TABLE pages ADD COLUMN structured INTEGER DEFAULT 0",
     "ALTER TABLE pages ADD COLUMN inlinks INTEGER DEFAULT 0",
@@ -2189,12 +2190,39 @@ async function loadQueue(env) {
   if (env.DB) {
     await ensureD1(env);
     const { results } = await env.DB.prepare(
-      "SELECT url, depth, src, priority, at, tries FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 5000").bind(Date.now()).all();
-    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0 }));
+      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 5000").bind(Date.now()).all();
+    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0, lastmodAt: r.lastmod_at || 0 }));
   }
   const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
   return q.filter((x) => !x.nextAt || x.nextAt <= Date.now())
     .sort((a, b) => (b.pri ?? crawlPriority(b.url, b.depth, b.src)) - (a.pri ?? crawlPriority(a.url, a.depth, a.src)) || (a.at || 0) - (b.at || 0));
+}
+/* Google uses sitemap <lastmod> only as a crawl-scheduling signal, and
+   only while it is consistently accurate: a sitemap stamping every URL
+   with the build date teaches Google to ignore it. Same here: fresh
+   lastmod earns a decaying queue boost, a uniform build-stamp earns 0. */
+export function sitemapLastmodBoost(lastmod, nowMs = Date.now()) {
+  const t = typeof lastmod === "number" ? lastmod : Date.parse(String(lastmod || ""));
+  if (!Number.isFinite(t) || t <= 0) return 0;
+  const age = nowMs - t;
+  if (age < -36 * 3600000) return 0; // future-dated: not verifiable, ignore
+  if (age <= 86400000) return 18;
+  if (age <= 7 * 86400000) return 12;
+  if (age <= 30 * 86400000) return 6;
+  if (age <= 90 * 86400000) return 2;
+  return 0;
+}
+export function sitemapLastmodTrust(entries) {
+  const dated = (entries || []).filter((e) => e && e.lastmod);
+  if (dated.length < 10) return entries;
+  const byDay = new Map();
+  for (const e of dated) {
+    const day = String(e.lastmod).slice(0, 10);
+    byDay.set(day, (byDay.get(day) || 0) + 1);
+  }
+  const top = Math.max(...byDay.values());
+  if (top / dated.length < 0.9) return entries;
+  return entries.map((e) => ({ ...e, lastmod: "" })); // build-stamp: distrust all
 }
 export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   const items = [];
@@ -2206,7 +2234,11 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
     seen.add(url);
     let pri = crawlPriority(url, depth, src);
     if (/tuition|past paper|classes|news|latest|results|exam/i.test(anchor)) pri += 6; // anchor text signal
-    items.push({ url, depth, src, pri, at: Date.now() });
+    const lmRaw = typeof raw === "object" && raw ? raw.lastmod : "";
+    const lmAt = lmRaw ? Date.parse(String(lmRaw)) : 0;
+    const lastmodAt = Number.isFinite(lmAt) && sitemapLastmodBoost(lmAt) > 0 ? lmAt : 0;
+    if (lastmodAt) pri += sitemapLastmodBoost(lastmodAt);
+    items.push({ url, depth, src, pri, at: Date.now(), lastmodAt });
   }
   if (!items.length) return 0;
   // Per-host queue cap: do not refill a host already at its budget
@@ -2237,10 +2269,12 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   if (env.DB) {
     await ensureD1(env);
     const res = await env.DB.batch(items.map((it) =>
-      env.DB.prepare(`INSERT INTO crawl_queue (url,depth,src,priority,at) VALUES (?,?,?,?,?)
-        ON CONFLICT(url) DO UPDATE SET priority=excluded.priority, depth=MIN(depth,excluded.depth), src=excluded.src, next_at=0
-        WHERE excluded.priority > crawl_queue.priority`)
-        .bind(it.url, it.depth, it.src, it.pri, it.at)));
+      env.DB.prepare(`INSERT INTO crawl_queue (url,depth,src,priority,at,lastmod_at) VALUES (?,?,?,?,?,?)
+        ON CONFLICT(url) DO UPDATE SET priority=MAX(priority,excluded.priority), depth=MIN(depth,excluded.depth),
+          src=CASE WHEN excluded.priority > priority THEN excluded.src ELSE src END,
+          lastmod_at=MAX(COALESCE(lastmod_at,0),excluded.lastmod_at), next_at=0
+        WHERE excluded.priority > crawl_queue.priority OR excluded.lastmod_at > COALESCE(crawl_queue.lastmod_at,0)`)
+        .bind(it.url, it.depth, it.src, it.pri, it.at, it.lastmodAt || 0)));
     return (res || []).reduce((n, r) => n + (r.meta?.changes || 0), 0);
   }
   const kv = env.POSTS_KV; if (!kv) return 0;
@@ -2250,7 +2284,11 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
   for (const it of items) {
     if (have.has(it.url)) { // priority upgrade (e.g. submit of a queued link)
       const ex = queue.find((q) => q.url === it.url);
-      if (ex && it.pri > (ex.pri ?? 0)) { ex.pri = it.pri; ex.src = it.src; ex.nextAt = 0; added++; }
+      if (ex && (it.pri > (ex.pri ?? 0) || (it.lastmodAt || 0) > (ex.lastmodAt || 0))) {
+        if (it.pri > (ex.pri ?? 0)) { ex.pri = it.pri; ex.src = it.src; }
+        ex.lastmodAt = Math.max(ex.lastmodAt || 0, it.lastmodAt || 0);
+        ex.nextAt = 0; added++;
+      }
       continue;
     }
     if (queue.length >= 5000) continue;
@@ -2261,7 +2299,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
 }
 export function parseSitemap(xml, cap = 60) {
   const entries = [];
-  for (const m of String(xml || "").matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+  for (const m of String(xml || "").matchAll(/<(?:url|sitemap)>([\s\S]*?)<\/(?:url|sitemap)>/gi)) {
     const loc = (m[1].match(/<loc>\s*([^<\s]+)\s*<\/loc>/i) || [])[1];
     if (!loc) continue;
     const lastmod = (m[1].match(/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i) || [])[1] || "";
@@ -2292,20 +2330,26 @@ async function discoverSitemap(env, origin, robots) {
     try {
       const xml = await fetchSitemapText(sm); if (!xml) continue;
       const entries = parseSitemap(xml, 200);
-      subSitemaps = entries.map((e) => e.url).filter((u) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(u));
-      urls = entries.map((e) => e.url).filter((u) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(u));
+      subSitemaps = entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)).map((e) => e.url);
+      urls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
       if (urls.length || subSitemaps.length) break;
     } catch {}
   }
-  for (const sm of subSitemaps.slice(0, 2)) {
+  for (const sm of subSitemaps.slice(0, 2)) { // freshest child sitemaps first (lastmod sort)
     if (urls.length >= 60) break;
     try {
       const xml = await fetchSitemapText(sm); if (!xml) continue;
-      urls.push(...parseSitemap(xml, 60).map((e) => e.url)
-        .filter((u) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(u)));
+      urls.push(...parseSitemap(xml, 60)
+        .filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url)));
     } catch {}
   }
-  return [...new Set(urls)].slice(0, 60);
+  const byUrl = new Map();
+  for (const e of sitemapLastmodTrust(urls)) {
+    const prev = byUrl.get(e.url);
+    if (!prev || String(e.lastmod) > String(prev.lastmod)) byUrl.set(e.url, e);
+  }
+  return [...byUrl.values()]
+    .sort((a, b) => String(b.lastmod).localeCompare(String(a.lastmod))).slice(0, 60);
 }
 /* Common Crawl index: discover *.lk URLs at scale (one rotating page per
    discovery run; host-diverse, max 2 URLs/host, robots still checked at
@@ -2363,9 +2407,9 @@ export function selectBatch(queue, perRun, pausedHosts = null) {
   // Recompute priority at selection time: rows queued under old rules
   // (foreign seed/search ahead of LK links) sink immediately, no DB
   // migration needed. Stable sort keeps FIFO inside equal priority.
-  queue = [...(queue || [])].sort((a, b) =>
-    crawlPriority(b.url, b.depth || 0, b.src || "link") - crawlPriority(a.url, a.depth || 0, a.src || "link")
-    || (a.at || 0) - (b.at || 0));
+  const eff = (it) => crawlPriority(it.url, it.depth || 0, it.src || "link")
+    + sitemapLastmodBoost(it.lastmodAt || 0);
+  queue = [...(queue || [])].sort((a, b) => eff(b) - eff(a) || (a.at || 0) - (b.at || 0));
   const batch = [], perHost = new Map(), taken = new Set();
   const paused = pausedHosts ? new Set([...pausedHosts].map(hostKey)) : null;
   for (const cap of [1, 3]) {
@@ -2691,7 +2735,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "cron-8min-4500-day"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
