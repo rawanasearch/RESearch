@@ -1715,6 +1715,51 @@ export function isThinPage({ url = "", text = "", structured = false } = {}) {
   if (path === "/" || structured) return false;
   return String(text || "").replace(/\s+/g, " ").trim().length < 120;
 }
+/* Queue budget per SITE (Google crawl prioritisation): one foreign host
+   (en.wikipedia.org had 140 queued) must not fill the frontier while LK /
+   teacher pages wait, and URLs queued before a crawlable rule existed
+   (tag/author archives, internal search) or as www+apex twins are dead
+   weight. Teacher sites get the deepest queue, .lk next, foreign least.
+   Explicit demand (submit/search/seed/teacher/recrawl) is never capped. */
+export function queueHostCap(hostOrUrl) {
+  const h = hostKey(hostOrUrl);
+  return isTeacherHost(h) ? 150 : isLkHost(h) ? 100 : 40;
+}
+const QUEUE_CAP_EXEMPT = new Set(["submit", "search", "seed", "teacher", "recrawl"]);
+export function pruneQueueItems(queue) {
+  const pri = (it) => it.pri ?? crawlPriority(it.url, it.depth || 0, it.src || "link");
+  const drop = [], seenPath = new Map();
+  let keep = [];
+  for (const it of queue || []) {
+    if (!crawlableUrl(it.url)) { drop.push(it.url); continue; } // queued before the rule
+    let key = it.url;
+    try { const u = new URL(it.url); key = hostKey(u.hostname) + u.pathname + u.search; } catch {}
+    const prev = seenPath.get(key);
+    if (prev) { // www+apex twin: keep higher priority, then the apex URL
+      const winner = pri(it) > pri(prev) || (pri(it) === pri(prev) && it.url.length < prev.url.length) ? it : prev;
+      drop.push((winner === it ? prev : it).url);
+      seenPath.set(key, winner);
+      continue;
+    }
+    seenPath.set(key, it);
+  }
+  keep = [...seenPath.values()];
+  const byHost = new Map();
+  for (const it of keep) {
+    if (QUEUE_CAP_EXEMPT.has(it.src)) continue;
+    const h = hostKey(it.url);
+    if (!byHost.has(h)) byHost.set(h, []);
+    byHost.get(h).push(it);
+  }
+  const capped = new Set();
+  for (const [h, items] of byHost) {
+    const cap = queueHostCap(h);
+    if (items.length <= cap) continue;
+    items.sort((a, b) => pri(b) - pri(a) || (a.at || 0) - (b.at || 0));
+    for (const it of items.slice(cap)) { capped.add(it.url); drop.push(it.url); }
+  }
+  return { keep: keep.filter((it) => !capped.has(it.url)), drop };
+}
 /* URL canonicalisation, Google-style: tracking, session, sort/filter
    (faceted navigation), print/AMP and share parameters do not change the
    page's content, so those variants must collapse to ONE canonical URL
@@ -2123,6 +2168,31 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
     items.push({ url, depth, src, pri, at: Date.now() });
   }
   if (!items.length) return 0;
+  // Per-host queue cap: do not refill a host already at its budget
+  // (already-queued URLs still pass for the priority-upgrade path).
+  if (!QUEUE_CAP_EXEMPT.has(src)) {
+    const hosts = [...new Set(items.map((it) => hostKey(it.url)))];
+    let queuedUrls = [];
+    if (env.DB) {
+      await ensureD1(env);
+      const pats = hosts.flatMap((h) => ["https://" + h + "/%", "https://www." + h + "/%",
+        "http://" + h + "/%", "http://www." + h + "/%"]);
+      const { results } = await env.DB.prepare(
+        `SELECT url FROM crawl_queue WHERE ${pats.map(() => "url LIKE ?").join(" OR ")}`)
+        .bind(...pats).all().catch(() => ({ results: [] }));
+      queuedUrls = (results || []).map((r) => r.url);
+    } else if (env.POSTS_KV) queuedUrls = (await loadQueue(env)).map((q) => q.url);
+    const have = new Set(queuedUrls), counts = new Map();
+    for (const u of queuedUrls) counts.set(hostKey(u), (counts.get(hostKey(u)) || 0) + 1);
+    const room = items.filter((it) => {
+      if (have.has(it.url)) return true;
+      const h = hostKey(it.url), n = counts.get(h) || 0;
+      if (n >= queueHostCap(h)) return false;
+      counts.set(h, n + 1); return true;
+    });
+    items.length = 0; items.push(...room);
+    if (!items.length) return 0;
+  }
   if (env.DB) {
     await ensureD1(env);
     const res = await env.DB.batch(items.map((it) =>
@@ -2558,8 +2628,8 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "cron-8min-4500-day"],
+    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [], queuePruned: stats.queuePruned || 0,
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "cron-8min-4500-day"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2604,6 +2674,16 @@ export async function runCrawl(env, opts = {}) {
   if (kv) { const saved = (await kv.get("crawl:hostPause", "json").catch(() => null)) || {};
     for (const [h, until] of Object.entries(saved)) if (until > Date.now())
       hostPause.set(hostKey(h), Math.max(until, hostPause.get(hostKey(h)) || 0)); }
+  // Frontier hygiene once per run (queue already loaded, no extra reads):
+  // drop non-crawlable leftovers, www/apex twins and over-budget hosts.
+  const pruned = pruneQueueItems(queue);
+  if (pruned.drop.length) {
+    queue = pruned.keep;
+    stats.queuePruned = (stats.queuePruned || 0) + pruned.drop.length;
+    if (env.DB) await env.DB.batch(pruned.drop.slice(0, 300).map((u) =>
+      env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u))).catch(() => {});
+    else if (kv) await kv.put("crawl:queue", JSON.stringify(queue)).catch(() => {});
+  }
   const batch = selectBatch(queue, perRun, new Set(hostPause.keys()));
   // Parallel fetchers, one in-flight request per host, crawl-delay honoured.
   const concurrency = Math.min(25, Math.max(1, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25));
