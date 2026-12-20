@@ -171,7 +171,7 @@ t("youtube search scrape parse",()=>{
   const v=parseYouTubeSearch(html);assert.equal(v.length,1);assert.equal(v[0].channel,"Sri Lanka Cricket");assert.ok(v[0].thumb.includes("abc123XYZ_-"));
   assert.equal(parseDurationSec("12:34"),754);assert.equal(parseDurationSec("1:02:03"),3723);assert.equal(parseDurationSec(""),0);
   assert.ok(Math.abs(Date.parse(relativeAgeToIso("3 days ago",1700000000000))-(1700000000000-3*864e5))<1000);
-  const vd=parseYouTubeSearch(`"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka cricket highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2 days ago"},"lengthText":{"simpleText":"12:34"}}`);
+  const vd=parseYouTubeSearch(`"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka cricket highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2d ago"},"lengthText":{"accessibility":{"accessibilityData":{"label":"12 minutes, 34 seconds"}},"simpleText":"12:34"}}`);
   assert.equal(vd[0].duration,"12:34");assert.equal(vd[0].durationSec,754);assert.ok(vd[0].date);
   const pi=extractPageImages(`<img src="/img/logo.png" width="800"><img src="/photos/team.jpg" alt="Sri Lanka team" width="800" height="450"><img src="/photos/small.jpg" width="80">`,"https://example.lk/news","News");
   assert.equal(pi.length,1);assert.ok(pi[0].thumb.endsWith("/photos/team.jpg"));assert.equal(pi[0].title,"Sri Lanka team");
@@ -271,7 +271,7 @@ t("wikipedia fetch capped per language", () => {
 });
 console.log("wiki-cap " + n + " passed");
 
-// v166: crawling/indexing — web results are pages, not image files
+// crawling/indexing — web results are pages, not image files
 const { isImageFileUrl } = await import("./searchEntireWeb.js");
 t("image files are not web results",()=>{
   assert.equal(isImageFileUrl("https://echem.lk/images/logo.png"),true);
@@ -284,4 +284,4 @@ t("dictionary junk dropped for exam query",()=>{
   assert.equal(isRelevant({title:"When to Use Past vs Passed",url:"https://grammarly.com/blog/commonly-confused-words/past-passed/",snippet:"past papers"},"past papers sri lanka"),false);
   assert.equal(isRelevant({title:"past noun definition",url:"https://oxfordlearnersdictionaries.com/definition/english/past_2",snippet:"past papers"},"past papers sri lanka"),false);
 });
-console.log("v166 "+n+" passed");
+console.log("image-web "+n+" passed");

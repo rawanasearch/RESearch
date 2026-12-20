@@ -268,6 +268,10 @@ export function curatedIntentResults(query, page = 1) {
     if (subject === "chemistry") out.push({ title: "Chemistry past papers & classes | Echem.lk", url: "https://echem.lk/", snippet: "A/L Chemistry past papers and classes by Amila Dasanayake — Echem.lk.", source: "curated-lk", date: "" });
     // Verified LK education sites: Google returns many relevant exam
     // sources; datacenter Bing returned only 2-4 here, so seed the set.
+    if (/\bresults?\b/.test(q)) {
+      const yr = (q.match(/20\d\d/) || [""])[0];
+      out.unshift({ title: `${yr} A/L results | Department of Examinations Sri Lanka`, url: "https://www.doenets.lk/", snippet: `Official Sri Lanka ${yr} GCE A/L examination results — Department of Examinations.`, source: "curated-lk", date: "" });
+    }
     const subj = cap(subject || "A/L O/L");
     out.push(
       { title: `${subj} past papers | PastPaper.com.lk`, url: "https://pastpaper.com.lk/", snippet: `Sri Lanka A/L and O/L ${subject} past papers with marking schemes — PastPaper.com.lk.`, source: "curated-lk", date: "" },
@@ -499,9 +503,7 @@ export async function fetchDomainHome(query) {
   const site = await fetchDomainSite(query, 1).catch(() => null);
   return site ? site.home : null;
 }
-/* Wikipedia search (en + si) as an extra keyless source. Capped at 4 per
-   language: Google site-diversity means one encyclopedia must not flood
-   the pool (live bug: "sri lanka cricket" was 9 Wikipedia pages). */
+/* Wikipedia search (en + si) as an extra keyless source. */
 export async function fetchWikipedia(query) {
   const out = [];
   await Promise.all(["en", "si"].map(async (lg) => {
@@ -538,7 +540,7 @@ export function isImageFileUrl(raw) {
 }
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
-  if (/^official-/.test(item.source || "")) return true;
+  if (/^official-/.test(item.source || "") || item.source === "curated-lk") return true;
   if (item.source === "youtube" && item.channel && item.channel !== "YouTube") return true; // official channel only
   const ent = entityOfQuery(query);
   const dom = ent?.dom;
@@ -637,9 +639,9 @@ export function parseDurationSec(text) {
   return parts.reduce((a, x) => a * 60 + x, 0);
 }
 export function relativeAgeToIso(text, now = Date.now()) {
-  const m = String(text || "").toLowerCase().match(/(\d+)\s*(minute|hour|day|week|month|year)s?\s+ago/);
+  const m = String(text || "").toLowerCase().match(/(\d+)\s*(minute|min|hour|hr|h|day|d|week|w|month|mo|year|y)s?\s+ago/);
   if (!m) return "";
-  const unit = { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[m[2]];
+  const unit = { minute: 6e4, min: 6e4, hour: 36e5, hr: 36e5, h: 36e5, day: 864e5, d: 864e5, week: 6048e5, w: 6048e5, month: 2592e6, mo: 2592e6, year: 31536e6, y: 31536e6 }[m[2]];
   return new Date(now - (+m[1]) * unit).toISOString();
 }
 export function parseYouTubeSearch(html) {
@@ -652,7 +654,7 @@ export function parseYouTubeSearch(html) {
     const unesc = (t) => { try { return JSON.parse(`"${t}"`); } catch { return t; } };
     const owner = (chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/) || [])[1] || "YouTube";
     const published = (chunk.match(/"publishedTimeText":\{"simpleText":"([^"]+)"/) || [])[1] || "";
-    const duration = (chunk.match(/"lengthText":\{(?:[^}]*?"simpleText":"([0-9:]+)")/) || [])[1] || "";
+    const duration = (chunk.match(/"lengthText":\{[\s\S]{0,300}?"simpleText":"([0-9:]+)"/) || [])[1] || "";
     seen.add(id);
     out.push({ title: unesc(titleM[1]), url: `https://www.youtube.com/watch?v=${id}`,
       snippet: `${unesc(owner)} · YouTube${published ? " · " + published : ""}`, channel: unesc(owner),
@@ -769,7 +771,7 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
 }
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
-  const [site, bing, web, commons] = await Promise.allSettled([
+  const [site, bing, web, commons, wiki] = await Promise.allSettled([
     ent ? fetchDomainSite(query) : Promise.resolve(null),
     fetchBingImages(query),
     fetchBingWebBatch(query, 1),
@@ -782,6 +784,16 @@ export async function fetchImages(query) {
         const ii = pg.imageinfo?.[0]; if (!ii) return null;
         return { title: pg.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, ""), url: ii.descriptionurl, thumb: ii.thumburl || ii.url, source: "commons" };
       }).filter(Boolean);
+    })(),
+    (async () => {
+      const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=500&format=json`;
+      const r = await fetch(u, { headers: { "User-Agent": "RESearchBot/1.0 (+https://rawanasearch.github.io/RESearch/)" }, signal: timeoutSignal(5000) });
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Object.values(d.query?.pages || {}).filter((pg) => pg.thumbnail?.source).map((pg) => ({
+        title: pg.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(pg.title.replace(/ /g, "_"))}`,
+        thumb: pg.thumbnail.source, source: "wikipedia-image",
+      }));
     })(),
   ]);
   const out = [], seen = new Set();
@@ -800,6 +812,7 @@ export async function fetchImages(query) {
   }));
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
+  if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
@@ -820,7 +833,16 @@ export async function fetchYouTubeVideos(query) {
     ...variants.map((v) => fetchBingWeb(v)),
   ]);
   const out = [], seen = new Set();
-  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k || seen.has(k)) return; seen.add(k); out.push(v); };
+  const byKey = new Map();
+  const push = (v) => { const id = youtubeIdOf(v.url); const k = id || v.url; if (!k) return;
+    const prev = byKey.get(k);
+    if (prev) { // enrich first-seen row with duration/date/channel it lacked
+      if (!prev.duration && v.duration) { prev.duration = v.duration; prev.durationSec = v.durationSec || 0; }
+      if (!prev.date && v.date) prev.date = v.date;
+      if ((!prev.channel || prev.channel === "YouTube") && v.channel) prev.channel = v.channel;
+      return;
+    }
+    seen.add(k); byKey.set(k, v); out.push(v); };
   // Official channel videos are trusted (Sinhala titles may not match the query text).
   if (site.status === "fulfilled" && site.value?.videos) site.value.videos.forEach(push);
   const found = [];
@@ -1173,7 +1195,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v4/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v5/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {

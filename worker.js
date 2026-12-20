@@ -1322,7 +1322,8 @@ export function extractReadable(html, baseUrl) {
     const url = abs(m[1]), text = decodeEnt(m[2].replace(/<[^>]+>/g, " "));
     if (!/^https?:/i.test(url) || lseen.has(url) || url === baseUrl) continue;
     if (text.length < 3 && !/\.(pdf|docx?|xlsx?|pptx?|odt|txt)($|\?)/i.test(url)) continue;
-    lseen.add(url); links.push({ text: text.slice(0, 120), url });
+    const rel = ((m[0].match(/\brel=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
+    lseen.add(url); links.push({ text: text.slice(0, 120), url, rel });
     if (links.length >= 60) break;
   }
   const images = [], iseen = new Set();
@@ -1550,6 +1551,66 @@ export function robotsAllowed(rules, path) {
     if (new RegExp(pat).test(path) && (!best || r.path.length > best.path.length)) best = r;
   }
   return best ? best.allow : true;
+}
+/* Page-level robots directives, Google-style: <meta name="robots"> (or
+   name="researchbot" for us specifically) and the X-Robots-Tag header
+   (the only way to noindex a PDF/file). none = noindex+nofollow; when
+   directives conflict the most restrictive wins. A noindex page's links
+   may still be followed unless nofollow is also set. */
+export function parseRobotsDirectives(html = "", header = "") {
+  const out = { noindex: false, nofollow: false };
+  const apply = (val) => {
+    for (const d of String(val || "").toLowerCase().split(/[\s,]+/)) {
+      if (d === "noindex" || d === "none") out.noindex = true;
+      if (d === "nofollow" || d === "none") out.nofollow = true;
+    }
+  };
+  for (const m of String(html || "").slice(0, 200000).matchAll(/<meta\b[^>]*>/gi)) {
+    const name = ((m[0].match(/\bname=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
+    if (name !== "robots" && name !== "researchbot") continue;
+    apply((m[0].match(/\bcontent=["']([^"']*)["']/i) || [])[1] || "");
+  }
+  for (let part of String(header || "").split(",")) {
+    part = part.trim();
+    const agent = part.match(/^([a-z][a-z0-9_-]*):\s*(.+)$/i);
+    if (agent && !/^(noindex|nofollow|none|all|index|follow)$/i.test(agent[1])) {
+      if (!/^(researchbot|\*)$/i.test(agent[1])) continue; // addressed to another bot
+      part = agent[2];
+    }
+    apply(part);
+  }
+  return out;
+}
+/* Drop a URL from our index (404/410/noindex on recrawl): Google removes
+   dead/noindexed pages from results instead of serving them forever. */
+export async function removeFromIndex(env, rawUrl) {
+  const url = normalizeCrawlUrl(rawUrl) || rawUrl;
+  const id = pageId(url);
+  if (env.DB) {
+    await ensureD1(env);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM postings WHERE page_id = ? OR page_id IN (SELECT id FROM pages WHERE url = ?)").bind(id, url),
+      env.DB.prepare("DELETE FROM pages WHERE id = ? OR url = ?").bind(id, url),
+    ]);
+    return true;
+  }
+  const kv = env.POSTS_KV; if (!kv) return false;
+  const rec = await kv.get("page:" + id, "json").catch(() => null);
+  if (!rec) return false;
+  if (kv.delete) await kv.delete("page:" + id).catch(() => {});
+  const shards = new Map();
+  for (const term of rec.terms || []) {
+    const sh = idxShard(term);
+    if (!shards.has(sh)) shards.set(sh, []);
+    shards.get(sh).push(term);
+  }
+  for (const [sh, terms] of shards) {
+    const key = "idxs:" + sh;
+    const shard = (await kv.get(key, "json").catch(() => null)) || {};
+    for (const term of terms) if (shard[term]) shard[term] = shard[term].filter((x) => x.id !== id);
+    await kv.put(key, JSON.stringify(shard)).catch(() => {});
+  }
+  return true;
 }
 const robotsCache = new Map(); // per-isolate: parallel fetchers share one robots fetch per host
 async function getRobots(env, origin) {
@@ -1957,7 +2018,10 @@ export async function crawlOne(env, item, opts = {}) {
     if (r.status === 405 || r.status === 501)
       r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0" } }, 8000);
     if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
+    if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
     if (!r.ok && r.status !== 206) return { url: item.url, skipped: "http " + r.status };
+    if (parseRobotsDirectives("", r.headers.get("x-robots-tag") || "").noindex)
+      return { url: item.url, skipped: "noindex", remove: true, delay: robots.delay, depth: item.depth || 0 };
     const size = parseInt(r.headers.get("content-length") || "0", 10) || 0;
     const title = fileTitle(u.toString()) || u.toString();
     const doc = { url: u.toString(), title, kind,
@@ -1968,6 +2032,7 @@ export async function crawlOne(env, item, opts = {}) {
     const res = await indexPage(env, doc);
     return { url: doc.url, ...res, queued: 0, delay: robots.delay };
   }
+  const visited = new Set([u.toString()]);
   for (let hop = 0; hop <= 3; hop++) {
     const cond = {};
     if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
@@ -1978,14 +2043,24 @@ export async function crawlOne(env, item, opts = {}) {
       const loc = r.headers.get("location"); if (!loc) return { url: item.url, skipped: "redirect" };
       const next = crawlableUrl(new URL(loc, u).toString());
       if (!next) return { url: item.url, skipped: "redirect-blocked" };
+      if (visited.has(next)) return { url: item.url, skipped: "redirect-loop" };
+      visited.add(next);
       u = new URL(next);
+      // Google checks robots.txt for the redirect target too, not only
+      // the original URL (a redirect must not smuggle us into /private/).
+      const rNext = await getRobots(env, u.origin);
+      if (rNext.error) return { url: item.url, skipped: "robots-unavailable", retry: true };
+      if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect" };
       if (fileKind(u.toString())) return crawlOne(env, { ...item, url: u.toString() }, opts);
       continue;
     }
     if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
+    if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
     if (!r.ok) return { url: item.url, skipped: "http " + r.status };
     const ct = r.headers.get("content-type") || "";
     if (/application\/pdf|application\/msword|officedocument|application\/rtf/i.test(ct)) {
+      if (parseRobotsDirectives("", r.headers.get("x-robots-tag") || "").noindex)
+        return { url: item.url, skipped: "noindex", remove: true, delay: robots.delay, depth: item.depth || 0 };
       const title = fileTitle(u.toString()) || u.hostname;
       const doc = { url: u.toString(), title, kind: "pdf", contentType: ct,
         description: `Document • ${u.hostname}`, text: `${title} ${u.hostname}` };
@@ -1995,8 +2070,23 @@ export async function crawlOne(env, item, opts = {}) {
     }
     if (!/text\/html|application\/xhtml/i.test(ct)) return { url: item.url, skipped: "not html" };
     const html = (await r.text()).slice(0, 1500000);
-    if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html)) return { url: item.url, skipped: "noindex" };
+    const directives = parseRobotsDirectives(html, r.headers.get("x-robots-tag") || "");
     const data = extractReadable(html, u.toString());
+    // rel=nofollow/sponsored/ugc links are not followed for discovery or
+    // authority (Google treats them as hints; we keep crawl budget clean).
+    const followable = (data.links || []).filter((l) => !/\b(nofollow|sponsored|ugc)\b/i.test(l.rel || ""));
+    if (directives.noindex) {
+      // Not indexed (and removed if it was), but its links may still be
+      // followed unless nofollow — that is how noindex pages work.
+      const links = directives.nofollow || (item.depth || 0) >= 3 ? []
+        : followable.filter((l) => { try { const h = new URL(l.url).hostname;
+            return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } })
+          .slice(0, 15).map((l) => ({ url: l.url, anchor: l.text || "" }));
+      if (!opts.deferIndex) await removeFromIndex(env, u.toString()).catch(() => {});
+      return { url: item.url, skipped: "noindex", remove: true, links,
+        outlinks: directives.nofollow ? [] : followable.map((l) => l.url),
+        sitemapUrls: [], feedUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
+    }
     const st = extractStructured(html, u.toString());
     let docUrl = u.toString(); // canonical dedupe: index under canonical URL
     if (st.canonical && st.canonical !== docUrl) { const c = crawlableUrl(st.canonical);
@@ -2006,25 +2096,26 @@ export async function crawlOne(env, item, opts = {}) {
     // dropping the site entirely (many LK homepages are like this).
     if (text.length < 80)
       text = [data.title, data.description, ...(data.links || []).map((l) => l.text)].join(" ").slice(0, 2000);
-    const links = (item.depth || 0) < 3
-      ? [...data.links, ...st.hreflangs.map((href) => ({ url: href, text: "" }))]
+    const links = (item.depth || 0) < 3 && !directives.nofollow
+      ? [...followable, ...st.hreflangs.map((href) => ({ url: href, text: "" }))]
         .filter((l) => { try { const h = new URL(l.url).hostname;
           return h === u.hostname || isLkHost(h) || isTeacherHost(h); } catch { return false; } })
         .sort((a, b) => crawlPriority(b.url, 1, "link") - crawlPriority(a.url, 1, "link")).slice(0, 15)
         .map((l) => ({ url: l.url, anchor: l.text || "" }))
       : [];
-    const outlinks = data.links.map((l) => l.url); // link-graph authority input
+    const outlinks = directives.nofollow ? [] : followable.map((l) => l.url); // link-graph authority input
     const isHome = u.pathname === "/" || u.pathname === "";
     const wantSitemap = (isHome || (item.depth || 0) === 0) && !fileKind(u.toString())
       && (!opts.sitemapBudget || opts.sitemapBudget.left > 0);
     if (wantSitemap && opts.sitemapBudget) opts.sitemapBudget.left--;
     const sitemapUrls = wantSitemap ? await discoverSitemap(env, u.origin, robots) : [];
     let feedUrls = [];
-    if (isHome && st.feeds.length && (!opts.feedBudget || opts.feedBudget.left > 0)) {
+    if (isHome && !directives.nofollow && st.feeds.length && (!opts.feedBudget || opts.feedBudget.left > 0)) {
       if (opts.feedBudget) opts.feedBudget.left--;
       feedUrls = await discoverFeed(st.feeds); // RSS/Atom: freshest posts first
     }
-    const { docs: metaDocs, fileUrls } = metaDocsFor(data, u.toString(), data.title);
+    const { docs: metaDocs, fileUrls: allFileUrls } = metaDocsFor(data, u.toString(), data.title);
+    const fileUrls = directives.nofollow ? [] : allFileUrls;
     if (st.text) text = (st.text + " " + text).slice(0, 20000); // JSON-LD/OG terms indexed
     if (text.length < 40)
       return { url: item.url, skipped: "too little text", links, sitemapUrls, feedUrls, metaDocs, fileUrls, outlinks, depth: item.depth || 0 };
@@ -2091,7 +2182,7 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2164,6 +2255,9 @@ export async function runCrawl(env, opts = {}) {
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, batch.length) }, worker));
   // One batched index flush + one batched enqueue for the whole run.
+  // Dead (404/410) and newly-noindexed pages leave the index, like Google.
+  const removals = results.filter((r) => r.remove);
+  for (const r of removals) await removeFromIndex(env, r.url).catch(() => {});
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
@@ -2222,7 +2316,8 @@ export async function runCrawl(env, opts = {}) {
   if (kv) await kv.put("crawl:stats", JSON.stringify(stats));
   const after = await crawlStats(env).catch(() => ({}));
   return { ...stats, ...after, crawled: results.length, indexed: ok.length,
-    metaIndexed: metaIndexed.filter((r) => r.indexed).length, retried: retryItems.length, queued, concurrency };
+    metaIndexed: metaIndexed.filter((r) => r.indexed).length, retried: retryItems.length, queued, concurrency,
+    removed: removals.length };
 }
 let opportunisticCount = 0, opportunisticWindow = 0, lastSearchEnqueue = 0;
 async function opportunisticIndex(env, data) {
