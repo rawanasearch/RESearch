@@ -633,3 +633,29 @@ t("followups are questions without duplication",()=>{
   assert.ok(overviewFollowups("dengue symptoms treatment").some(x=>x==="How is dengue treated?"));
 });
 console.log("ai-overview6 "+n+" passed");
+
+// Robot 3 ranking run 5: today!=news for price, order-free LK official
+// aliases, model-price LK shops, thin-pool fan-out
+const { curatedFoodResults: cfr5, lkOfficialResults: lor5, curatedIntentResults: cir5, isRelevant: ir5, queryIntent: qi5 } = await import("./searchEntireWeb.js");
+t("ranking5 food + official alias meaning match",()=>{
+  assert.ok(cfr5("how to make kiribath").some(x=>x.url.includes("hungrylankan.com")));
+  assert.equal(lor5("electricity bill check sri lanka")[0].url,"https://www.ceb.lk/");
+  assert.equal(lor5("dialog data packages")[0].url,"https://www.dialog.lk/");
+  assert.equal(lor5("water bill check sri lanka")[0].url,"https://www.waterboard.lk/");
+  assert.ok(lor5("lottery results sri lanka").some(x=>x.url.includes("nlb.lk")));
+  assert.equal(lor5("gold price sri lanka today")[0].url,"https://www.goldpricetoday.lk/");
+  assert.equal(lor5("best phone sri lanka").length,0);
+});
+t("ranking5 today price is shopping not news; model price LK shops, no model junk",()=>{
+  assert.equal(qi5("gold price sri lanka today"),"shopping");
+  assert.equal(qi5("sri lanka news today"),"news");
+  assert.equal(qi5("lottery results sri lanka"),"shopping");
+  const shops=cir5("samsung galaxy a55 price sri lanka");
+  assert.ok(shops[0].url.includes("daraz.lk/catalog")&&shops[0].url.includes("a55"),shops[0].url);
+  assert.ok(shops.some(x=>x.url.includes("ikman.lk")));
+  assert.ok(!cir5("gold price sri lanka today").some(x=>/adaderana|newsfirst/.test(x.url)));
+  assert.equal(ir5({title:"Samsung Galaxy M series",url:"https://en.wikipedia.org/wiki/Samsung_Galaxy_M_series",snippet:"galaxy phones"},"samsung galaxy a55 price sri lanka"),false);
+  assert.equal(ir5({title:"Samsung Galaxy A55 price",url:"https://www.daraz.lk/catalog/?q=samsung+galaxy+a55",snippet:"a55"},"samsung galaxy a55 price sri lanka"),true);
+  assert.equal(ir5({title:"Daraz Pakistan",url:"https://www.daraz.pk/",snippet:"daraz sri lanka shopping"},"daraz sri lanka"),false);
+});
+console.log("ranking5 "+n+" passed");
