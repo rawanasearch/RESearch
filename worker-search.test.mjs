@@ -82,3 +82,13 @@ t("teacher relevance strict, movie junk dropped",()=>{
   assert.equal(vids.length,1);
 });
 console.log("v174 teacher "+n+" passed");
+
+// v174: Google-style entity SERP blocks (images row from official site)
+const { extractSiteImages } = await import("./searchEntireWeb.js");
+t("site images: og first, logo/icon dropped",()=>{
+  const imgs=extractSiteImages(`<meta property="og:image" content="/img/amila.jpg"><img src="/img/logo.png" alt="logo"><img src="/uploads/class-photo.jpg" alt="Amila Dasanayake class" width="800"><img src="/img/icon-32.png" width="32">`,"echem.lk","Echem.lk");
+  assert.equal(imgs.length,2);
+  assert.equal(imgs[0].thumb,"https://echem.lk/img/amila.jpg");
+  assert.equal(imgs[1].title,"Amila Dasanayake class");
+});
+console.log("v174 entity "+n+" passed");

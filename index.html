@@ -1928,8 +1928,35 @@ function lazyStart(el,fn){
 let FRESH="";let WEB_RS=[];let WEB_PAGE=1;let WEB_HAS_MORE=false;
 function renderWebPage(box){
   const total=WEB_RS.length;
-  box.innerHTML=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`
-    +WEB_RS.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");
+  const stats=`<div class="stats">${esc(tx("about"))} ${total}${WEB_HAS_MORE?"+":""} ${esc(tx("results"))}${FRESH?` · ${({pd:"past day",pw:"past week",pm:"past month",py:"past year"})[FRESH]}`:""}</div>`;
+  const ent=window.WEB_ENTITY;
+  if(!ent||!WEB_RS.length){box.innerHTML=stats+WEB_RS.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");return;}
+  /* Google-style entity SERP (Madusara's screenshot order):
+     official site + sitelinks -> YouTube channel + videos -> Images row ->
+     Summary (sourced bullets) -> Facebook/Instagram/social -> more results. */
+  const used=new Set();
+  const official=WEB_RS.find(x=>x.source==="official-site")||WEB_RS[0];
+  if(official)used.add(official.url);
+  const pages=WEB_RS.filter(x=>x.source==="official-page").slice(0,4);
+  pages.forEach(x=>used.add(x.url));
+  const vids=(ent.videos||[]).filter(v=>v.thumb);
+  vids.forEach(v=>used.add(v.url));
+  const social=(ent.social||[]);
+  social.forEach(x=>used.add(x.url));
+  if(ent.channel)used.add(ent.channel.url);
+  const sm=window.WEB_SUMMARY;
+  const bullets=sm?String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4):[];
+  box.innerHTML=stats
+    +(official?rcard(official.title||official.url,official.url,esc(official.snippet||""),null,official):"")
+    +pages.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
+    +((ent.channel||vids.length)?`<div class="rs-ent"><div class="img-h">▶️ YouTube${ent.channel?` · <a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">${esc(ent.brand||"Channel")}</a>`:""}</div>`
+      +(vids.length?`<div class="vid-row">${vids.map(v=>`<a class="vid-card" href="${esc(v.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="${esc(v.thumb)}"><span>${esc(v.title||"")}</span><span class="vid-meta">${esc(ent.brand||"YouTube")}${v.date?" · "+esc(String(v.date).slice(0,10)):""}</span></a>`).join("")}</div>`:"")+`</div>`:"")
+    +((ent.images||[]).length?`<div class="rs-ent"><div class="img-h">🖼️ Images</div><div class="img-row">${ent.images.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div></div>`:"")
+    +(sm?`<div class="rs-summary"><h3>✨ Summary</h3>${sm.image?`<img loading="lazy" alt="" src="${esc(sm.image)}">`:""}`
+      +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:`<p>${esc(sm.text||"")}</p>`)
+      +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div></div>`:"")
+    +social.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
+    +WEB_RS.filter(x=>!used.has(x.url)).map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("");
 }
 document.addEventListener("click",e=>{
   const paa=e.target.closest(".paa-q");if(paa){e.preventDefault();const v=paa.dataset.sq;const q1=document.getElementById("q");if(q1)q1.value=v;doSearch(v);return;}
@@ -2659,7 +2686,7 @@ async function webRes(w,q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
+      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
 applySafety();
     }).catch(()=>{});
   }
@@ -8272,6 +8299,7 @@ td,th{overflow-wrap:anywhere}
   let curPage=1;
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb)return;
+    if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip").forEach(el=>{el.style.display="none";});
     /* Summary box (sourced, from worker: domain meta / Wikipedia extract) */
     if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
       const sm=window.WEB_SUMMARY;

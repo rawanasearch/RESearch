@@ -155,7 +155,7 @@ export function queryVariants(query, page = 1) {
     const spaced = base.replace(/([a-z])([0-9])/g, "$1 $2").replace(/(physics|chemistry|maths|math|biology|english|science|academy|classes|tuition)/g, " $1").replace(/\s+/g, " ").trim();
     const person = (ent.person || []).join(" ");
     v = page === 1
-      ? [q, dom, `site:${dom}`, person && `${person} ${ent.subject || ""}`.trim(), person && `"${person}"`, `${base} youtube`, person && `${person} facebook`].filter(Boolean)
+      ? [q, dom, `site:${dom}`, person && `${person} ${ent.subject || ""}`.trim(), person && `"${person}"`, `${base} youtube`, person && `${person} facebook`, person && `${person} instagram`].filter(Boolean)
       : [`${spaced} classes`, `${spaced} facebook`, `${base} login`, person && `${person} classes`, `site:${dom} classes`, `${spaced} contact`].filter(Boolean);
   } else {
     const words = q.split(" ").filter(Boolean);
@@ -221,6 +221,31 @@ export function extractSiteLinks(html, dom) {
   const pref = (x) => /class|course|about|contact|shop|lesson|paper|exam|theory|revision/i.test(x.url) ? 0 : 1;
   pages.sort((a, b) => pref(a) - pref(b));
   return { pages, social };
+}
+export function extractSiteImages(html, dom, brand = "") {
+  // Images row (Google-style): the site's own photos — og:image first, then
+  // content <img>s. Logos/icons/sprites and tracking pixels are dropped.
+  const out = [], seen = new Set();
+  const add = (src, title) => {
+    let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
+    if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder)/i.test(u.pathname)) return;
+    const k = u.toString(); if (seen.has(k)) return; seen.add(k);
+    out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
+  };
+  const og = (String(html || "").match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1];
+  if (og) add(og, brand);
+  for (const m of String(html || "").matchAll(/<img[^>]+>/gi)) {
+    const tag = m[0];
+    const src = (tag.match(/(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1];
+    if (!src || src.startsWith("data:")) continue;
+    const alt = stripTags((tag.match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+    const w = +((tag.match(/width=["']?(\d+)/i) || [])[1] || 0);
+    if (w && w < 120) continue;
+    add(src, alt || brand);
+    if (out.length >= 12) break;
+  }
+  return out;
 }
 export function parseSitemapLocs(xml) {
   return [...String(xml || "").matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => decodeEntities(m[1].trim()));
@@ -329,7 +354,8 @@ export async function fetchDomainSite(query, page = 1) {
     url: x.url, snippet: `${brand} · ${x.host}`, source: "official-social", date: "",
   })) : [];
   return { home: page === 1 ? home : null, items: [...pageItems, ...socialItems, ...videos],
-    brand, brandTerms, totalPages: allPages.length, perPage };
+    brand, brandTerms, totalPages: allPages.length, perPage,
+    images: page === 1 ? extractSiteImages(html, dom, brand) : [], social: socialItems, videos };
 }
 export async function fetchDomainHome(query) {
   const site = await fetchDomainSite(query, 1).catch(() => null);
@@ -704,7 +730,23 @@ async function runUpstream(query, env, page = 1) {
   const hasMore = dom
     ? (site ? site.totalPages > page * site.perPage : false)
     : results.length >= 15;
-  return { results, errors, hasMore, transient: results.length === 0 && transient };
+  // Google-style entity blocks for the SERP: channel + videos, images row,
+  // social (Facebook/Instagram/…) — all strictly entity-related.
+  let entity = null;
+  if (dom && page === 1 && site?.home) {
+    const socialAll = results.filter((x) => x.source === "official-social" ||
+      /(facebook|instagram|tiktok)\.com/.test(x.url || ""));
+    const channel = socialAll.find((x) => /youtube\.com\/@|youtube\.com\/channel\//.test(x.url || "")) || null;
+    const seenS = new Set();
+    entity = {
+      dom, brand: site.brand || dom, person: (ent.person || []).join(" "),
+      channel: channel ? { title: channel.title, url: channel.url } : null,
+      videos: (site.videos || []).slice(0, 6),
+      images: (site.images || []).slice(0, 12),
+      social: socialAll.filter((x) => x !== channel && !seenS.has(x.url) && seenS.add(x.url)).slice(0, 6),
+    };
+  }
+  return { results, errors, hasMore, entity, transient: results.length === 0 && transient };
 }
 
 function edgeKeyFor(query) {
@@ -731,14 +773,14 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v6:lk:${query}`;
+  return `web_search:v7:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
   const up = await runUpstream(query.replace(/\u0001p\d+$/, ""), env, page);
   const summary = page === 1 ? await fetchSummary(query.replace(/\u0001p\d+$/, ""), up.results).catch(() => null) : null;
   const payload = {
-    query, page, hasMore: !!up.hasMore, summary,
+    query, page, hasMore: !!up.hasMore, summary, entity: up.entity || null,
     results: up.results,
     cached: false,
     error: up.results.length === 0 ? (up.errors.join(" | ") || "no results") : null,
