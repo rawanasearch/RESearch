@@ -2172,7 +2172,7 @@ export default {
       if (type === "web") {
         const page = Math.min(10, Math.max(1, parseInt(new URL(request.url).searchParams.get("page") || "1", 10) || 1));
         const web = await searchEntireWeb(query, env, ctx, page);
-        let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "" }));
+        let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", sitelinks: r.sitelinks || undefined }));
         if (page === 1 && results.length < 5) {
           const extra = await freeWeb(query, env);
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
@@ -2182,7 +2182,7 @@ export default {
           lastSearchEnqueue = Date.now();
           ctx.waitUntil(enqueueUrls(env, results.slice(0, 10).map((r) => r.url), 1, "search").catch(() => {}));
         }
-        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore }), {
+        return new Response(JSON.stringify({ results, page, hasMore: !!web.hasMore, summary: web.summary || null }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
         });
       }

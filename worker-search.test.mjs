@@ -18,3 +18,13 @@ t("extract readable",()=>{const d=extractReadable(`<html><head><title>Test &amp;
  assert.ok(d.blocks.some(b=>b.t==="p"&&b.text.includes("Long paragraph")));assert.ok(!JSON.stringify(d).includes("alert"));
  assert.equal(d.links[0].url,"https://example.com/next")});
 console.log(n+" passed");
+
+// v172: relevance gate, domain queries, query variants
+const { isRelevant, domainOfQuery, queryVariants } = await import("./searchEntireWeb.js");
+t("domain query detected",()=>{assert.equal(domainOfQuery("rwphysics.com"),"rwphysics.com");assert.equal(domainOfQuery("sri lanka cricket"),null);assert.equal(domainOfQuery("127.0.0.1"),null)});
+t("crossref junk dropped for domain query",()=>assert.equal(isRelevant({title:"Las Vegas Sands case",url:"https://doi.org/10.1/x",snippet:"casino law",source:"Crossref"},"rwphysics.com"),false));
+t("exact domain relevant",()=>assert.ok(isRelevant({title:"RW PHYSICS",url:"https://rwphysics.com/courses/",snippet:"classes"},"rwphysics.com")));
+t("snippet-only match dropped",()=>assert.equal(isRelevant({title:"Microsoft",url:"https://microsoft.com/",snippet:"phone under 50000 sri lanka"},"best phone under 50000 sri lanka"),false));
+t("variants expand",()=>{const v=queryVariants("sri lanka cricket",1);assert.ok(v.length>=5);assert.ok(queryVariants("rwphysics.com",1).some(x=>x.includes("site:rwphysics.com")))});
+t("official site ranks first",()=>{const r=rankResults([{title:"RW PHYSICS courses",url:"https://rwphysics.com/courses/",snippet:""},{title:"RW PHYSICS",url:"https://rwphysics.com/",snippet:"",source:"official-site"}],"rwphysics.com");assert.equal(r[0].url,"https://rwphysics.com/")});
+console.log("v172 "+n+" passed");
