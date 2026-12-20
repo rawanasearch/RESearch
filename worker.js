@@ -1596,6 +1596,24 @@ export function robotsAllowed(rules, path) {
   }
   return best ? best.allow : true;
 }
+/* Retry-After (RFC 9110), Google-style: on 429/503 the server tells the
+   crawler when to come back — delay-seconds or an HTTP-date. Google slows
+   the whole hostname and warns errors past 1-2 days can drop URLs, so we
+   honour the header clamped to [60s, 48h]; no/invalid header -> 0 and the
+   caller falls back to backoff. Never drop the page for a transient
+   429/5xx: it stays indexed, we just come back later. */
+export function parseRetryAfter(header, now = Date.now()) {
+  const v = String(header || "").trim(); if (!v) return 0;
+  let ms = 0;
+  if (/^\d+$/.test(v)) ms = parseInt(v, 10) * 1000;
+  else { const at = Date.parse(v); if (!Number.isFinite(at)) return 0; ms = at - now; }
+  if (!(ms > 0)) return 0;
+  return Math.min(48 * 3600000, Math.max(60000, ms));
+}
+export function retryDelayMs(result, tries = 0) {
+  if (result?.retryAfterMs > 0) return result.retryAfterMs;
+  return ((tries || 0) + 1) * 6 * 3600000; // 6h, 12h, 18h for bare 5xx/network
+}
 /* Page-level robots directives, Google-style: <meta name="robots"> (or
    name="researchbot" for us specifically) and the X-Robots-Tag header
    (the only way to noindex a PDF/file). none = noindex+nofollow; when
@@ -1669,7 +1687,8 @@ async function getRobots(env, origin) {
       if (r.ok) parsed = parseRobots((await r.text()).slice(0, 200000));
       // 5xx/network: temporary — retry the page later, do NOT cache a
       // disallow-all for 24h (that silently banned slow LK sites for a day).
-      else if (r.status >= 500 || r.status === 429) parsed = { rules: [], delay: 0, sitemaps: [], error: true };
+      else if (r.status >= 500 || r.status === 429) parsed = { rules: [], delay: 0, sitemaps: [], error: true,
+        retryAfterMs: (r.status === 429 || r.status === 503) ? parseRetryAfter(r.headers.get("retry-after")) : 0 };
     } catch { parsed = { rules: [], delay: 0, sitemaps: [], error: true }; }
     if (kv && !parsed.error) await kv.put("robots:" + host, JSON.stringify(parsed), { expirationTtl: 86400 }).catch(() => {});
     return parsed;
@@ -2054,14 +2073,15 @@ function metaDocsFor(data, pageUrl, pageTitle) {
 export async function crawlOne(env, item, opts = {}) {
   let u = new URL(item.url);
   const robots = await getRobots(env, u.origin);
-  if (robots.error) return { url: item.url, skipped: "robots-unavailable", retry: true };
+  if (robots.error) return { url: item.url, skipped: "robots-unavailable", retry: true, retryAfterMs: robots.retryAfterMs || 0 };
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
   const kind = fileKind(u.toString());
   if (kind) { // document: HEAD metadata only, never download the body
     let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA } }, 8000);
     if (r.status === 405 || r.status === 501)
       r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0" } }, 8000);
-    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
+    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true,
+      retryAfterMs: (r.status === 429 || r.status === 503) ? parseRetryAfter(r.headers.get("retry-after")) : 0 };
     if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
     if (!r.ok && r.status !== 206) return { url: item.url, skipped: "http " + r.status };
     if (parseRobotsDirectives("", r.headers.get("x-robots-tag") || "").noindex)
@@ -2093,12 +2113,13 @@ export async function crawlOne(env, item, opts = {}) {
       // Google checks robots.txt for the redirect target too, not only
       // the original URL (a redirect must not smuggle us into /private/).
       const rNext = await getRobots(env, u.origin);
-      if (rNext.error) return { url: item.url, skipped: "robots-unavailable", retry: true };
+      if (rNext.error) return { url: item.url, skipped: "robots-unavailable", retry: true, retryAfterMs: rNext.retryAfterMs || 0 };
       if (!robotsAllowed(rNext.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots-redirect" };
       if (fileKind(u.toString())) return crawlOne(env, { ...item, url: u.toString() }, opts);
       continue;
     }
-    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true };
+    if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true,
+      retryAfterMs: (r.status === 429 || r.status === 503) ? parseRetryAfter(r.headers.get("retry-after")) : 0 };
     if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
     if (!r.ok) return { url: item.url, skipped: "http " + r.status };
     const ct = r.headers.get("content-type") || "";
@@ -2226,7 +2247,7 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 export async function runCrawl(env, opts = {}) {
@@ -2329,18 +2350,20 @@ export async function runCrawl(env, opts = {}) {
   } catch {} }
   // Transient failures retry with backoff (max 3 tries); permanent skips drop.
   const retryItems = batch.filter((b, i) => results[i]?.retry && (b.tries || 0) < 3);
+  const retryAt = new Map(retryItems.map((b) => [b.url,
+    Date.now() + retryDelayMs(results[batch.indexOf(b)], b.tries || 0)]));
   const retryUrls = new Set(retryItems.map((b) => b.url));
   const doneUrls = batch.map((b) => b.url).filter((u) => !retryUrls.has(u));
   if (env.DB) {
     const stmts = doneUrls.map((u) => env.DB.prepare("DELETE FROM crawl_queue WHERE url = ?").bind(u));
     for (const b of retryItems)
       stmts.push(env.DB.prepare("UPDATE crawl_queue SET tries = COALESCE(tries,0)+1, next_at = ? WHERE url = ?")
-        .bind(Date.now() + ((b.tries || 0) + 1) * 6 * 3600000, b.url));
+        .bind(retryAt.get(b.url), b.url));
     if (stmts.length) await env.DB.batch(stmts);
   } else if (kv) {
     const all = (await kv.get("crawl:queue", "json").catch(() => null)) || [];
     const rest = all.filter((q) => !doneUrls.includes(q.url)).map((q) =>
-      retryUrls.has(q.url) ? { ...q, tries: (q.tries || 0) + 1, nextAt: Date.now() + ((q.tries || 0) + 1) * 6 * 3600000 } : q);
+      retryUrls.has(q.url) ? { ...q, tries: (q.tries || 0) + 1, nextAt: retryAt.get(q.url) } : q);
     await kv.put("crawl:queue", JSON.stringify(rest.slice(0, 5000)));
   }
   let queued = 0;

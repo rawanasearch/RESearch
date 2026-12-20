@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -359,5 +359,22 @@ await t("removeFromIndex drops KV page + postings", async () => {
   globalThis.fetch = async () => new Response("<html></html>", { status: 200 });
   const found = await searchEntireWeb("sigiriya dead", env);
   assert.ok(!found.results.some((r) => r.url === doc.url), "removed page not in results");
+});
+await t("Retry-After honoured on 429/503 (Google crawl-rate)", async () => {
+  const now = Date.parse("Wed, 21 Oct 2026 07:28:00 GMT");
+  assert.equal(parseRetryAfter("120", now), 120000);
+  assert.equal(parseRetryAfter("Wed, 21 Oct 2026 08:28:00 GMT", now), 3600000);
+  assert.equal(parseRetryAfter("99999999", now), 48 * 3600000, "clamped to 48h (Google 1-2 day limit)");
+  assert.equal(parseRetryAfter("1", now), 60000, "floor 60s");
+  assert.equal(parseRetryAfter("", now), 0); assert.equal(parseRetryAfter("soon", now), 0);
+  assert.equal(parseRetryAfter("Wed, 21 Oct 2026 06:28:00 GMT", now), 0, "past date ignored");
+  assert.equal(retryDelayMs({ retryAfterMs: 120000 }, 2), 120000, "header beats backoff");
+  assert.equal(retryDelayMs({}, 0), 6 * 3600000); assert.equal(retryDelayMs({}, 2), 18 * 3600000);
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (u) => String(u).endsWith("/robots.txt")
+    ? new Response("User-agent: *\nAllow: /", { status: 200 })
+    : new Response("busy", { status: 503, headers: { "Retry-After": "900" } });
+  const r = await crawlOne(env, { url: "https://busy.lk/page", depth: 1 }, { deferIndex: true });
+  assert.equal(r.retry, true); assert.equal(r.retryAfterMs, 900000); assert.ok(!r.remove);
 });
 console.log(n + " passed");
