@@ -7050,6 +7050,30 @@
       });
     }
     shareChip.addEventListener("click", function(){ shareResearch(false); });
+    /* Side panel (RESearch athule iframe): parent eken context eka gannawa */
+    var inPanel = /[?&]panel=1/.test(location.search);
+    if (inPanel && close) {
+      close.removeAttribute("href");
+      close.addEventListener("click", function(e){
+        e.preventDefault();
+        try { parent.postMessage({type:"javes-close"}, location.origin); } catch(err){}
+      });
+    }
+    window.addEventListener("message", function(e){
+      if (e.origin !== location.origin || !e.data || e.data.type !== "javes-context") return;
+      var q = String(e.data.query || "").slice(0, 200);
+      var txt = String(e.data.text || "").slice(0, 6000);
+      sharing = true; paintShare(true);
+      activeChat().pageContext = {
+        title: (q ? ("RESearch search: " + q) : String(e.data.title || "RESearch")).slice(0,160),
+        url: String(e.data.url || location.href).slice(0,500),
+        text: ((q ? ("User RESearch eke search kale: " + q + "\n") : "") +
+               (txt || "RESearch page eka user balamin innawa.")).slice(0,6000),
+        at: Date.now()
+      };
+      saveChats();
+      setStatus("🔍 Sharing: " + (q ? q : "RESearch") + " — me context eka use karanawa");
+    });
     ctxBar.appendChild(shareChip);
     if (row) row.insertBefore(ctxBar, row.firstChild);
 

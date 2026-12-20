@@ -1,0 +1,21 @@
+import fs from "fs"; import assert from "assert";
+const html=fs.readFileSync(new URL("./index.html",import.meta.url),"utf8");
+const bot=fs.readFileSync(new URL("./bot/index.html",import.meta.url),"utf8");
+const sw=fs.readFileSync(new URL("./sw.js",import.meta.url),"utf8");
+let n=0; const ok=(c,m)=>{assert(c,m);n++;};
+ok(html.includes('id="javesPanel"'),"panel");
+ok(html.includes('id="javesFab"'),"fab");
+ok(html.includes('frame.src="bot/?panel=1"'),"iframe bot");
+ok(html.includes('postMessage(context(),location.origin)'),"context post");
+ok(html.includes('type:"javes-context"'),"ctx type");
+ok(html.includes('e.data.type==="javes-close"'),"close msg");
+ok(html.includes("@media(max-width:768px){#javesPanel{width:100vw}"),"phone full");
+ok(html.includes("width:var(--javes-w,400px)"),"desktop 400");
+ok(html.includes("javesDrag"),"resize");
+ok(bot.includes('e.data.type !== "javes-context"'),"bot listener");
+ok(bot.includes('parent.postMessage({type:"javes-close"}'),"bot close");
+ok(/res-v154/.test(sw),"sw v154");
+// panel script syntax
+const m=html.match(/<script>\n\(function\(\)\{\n var panel=[\s\S]*?\n<\/script>/);
+ok(m,"script found"); new Function(m[0].replace(/<\/?script>/g,"")); n++;
+console.log(`javes-panel ${n}/${n} pass`);
