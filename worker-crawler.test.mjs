@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -841,5 +841,31 @@ await t("crawl5: D1 read-budget indexes + stats languages/topHosts", async () =>
     assert.ok(sqls.some((q) => q.includes(idx)), "index " + idx);
   assert.ok(st.abilities.includes("json-ld-entity-quality"));
   assert.ok(st.abilities.includes("feed-pubdate-news-sitemap-fresh"), "crawl4 restore labelled");
+});
+
+await t("crawl14: D1 limit circuit breaker parks crawl+stats till UTC reset", async () => {
+  assert.equal(isD1LimitError(new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit")), true);
+  assert.equal(isD1LimitError(new Error("no such table: pages")), false);
+  assert.equal(new Date(d1LimitResetMs(Date.parse("2026-12-20T20:19:00Z"))).toISOString(),
+    "2026-12-21T00:00:00.000Z", "resets at UTC midnight (~05:30 Colombo)");
+  // Parked: runCrawl + crawlStats must not touch D1 at all.
+  const kv = fakeKV();
+  await kv.put("crawl:d1LimitUntil", JSON.stringify({ until: Date.now() + 3600000 }));
+  let d1Calls = 0;
+  const db = { prepare() { d1Calls++; throw new Error("must not be called"); } };
+  const run = await runCrawl({ DB: db, POSTS_KV: kv });
+  assert.equal(run.skipped, "d1-read-limit"); assert.ok(run.d1LimitUntil);
+  const st = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(st.backend, "d1"); assert.ok(st.d1LimitUntil);
+  assert.ok(st.statsErrors[0].startsWith("d1-read-limit until"));
+  assert.ok(st.abilities.includes("d1-limit-circuit-breaker"));
+  assert.equal(d1Calls, 0, "zero D1 reads while parked");
+  // Tripping: first queue read hitting the limit parks + reports, no throw.
+  const kv2 = fakeKV();
+  const db2 = { prepare() { throw new Error("exceeded D1's free tier daily row read limit"); } };
+  const tripped = await runCrawl({ DB: db2, POSTS_KV: kv2 });
+  assert.equal(tripped.skipped, "d1-read-limit");
+  const parked = JSON.parse(kv2.m.get("crawl:d1LimitUntil"));
+  assert.ok(parked.until > Date.now() && parked.until <= d1LimitResetMs() + 1000);
 });
 console.log(n + " passed");
