@@ -166,6 +166,49 @@ export const NAME_ENTITIES = [
   { dom: "pastpaper.lk", name: "Past Paper LK", type: "Exam past papers · Sri Lanka", aliases: ["past paper lk"] },
   { dom: "notes.lk", name: "Notes.lk", type: "Study notes · Sri Lanka", aliases: ["notes lk"] },
 ];
+
+/* Google knowledge panels end with "People also search for": related
+   entities of the same kind (other universities for a university, other
+   news brands for a news brand, other teachers for a teacher). Those
+   siblings belong in that group, not as top results for this entity. */
+export function peopleAlsoSearchFor(ent) {
+  if (!ent) return [];
+  if (ent.name || ent.panel) {
+    const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
+    if (!me) return [];
+    return NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type)
+      .map((e) => e.name).slice(0, 6);
+  }
+  const title = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
+  return TEACHER_ENTITIES.filter((e) => e.dom !== ent.dom)
+    .map((e) => `${title(e.person.join(" "))} ${e.subject}`).slice(0, 6);
+}
+export function siblingEntityHosts(ent) {
+  if (!ent?.dom) return new Set();
+  const me = NAME_ENTITIES.find((e) => e.dom === ent.dom);
+  if (!me) return new Set();
+  return new Set(NAME_ENTITIES.filter((e) => e.dom !== me.dom && e.type === me.type).map((e) => e.dom));
+}
+/* Official-site footers also link sponsors/partners (live: Sri Lanka
+   Cricket's panel showed a sponsor energy-drink Facebook page as its own).
+   Per social host, if one link clearly belongs to the entity, drop the
+   others on that host; a lone link is kept (handles like @officialslc). */
+export function filterOfficialSocial(social, brand = "", dom = "", person = []) {
+  const sq = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const words = String(brand || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const initials = String(brand || "").split(/[^A-Za-z]+/).filter(Boolean).map((w) => w[0]).join("").toLowerCase();
+  const tokens = [...new Set([sq(brand), String(dom || "").split(".")[0], ...words, ...(person || []),
+    initials.length >= 3 ? initials : ""].filter((t) => t && t.length >= 3))];
+  const belongs = (x) => { const hay = sq(x.url) + sq(x.text); return tokens.some((t) => hay.includes(t)); };
+  const byHost = new Map();
+  for (const x of social || []) { const h = String(x.host || "").replace(/^(www|web|m)\./, ""); byHost.set(h, [...(byHost.get(h) || []), x]); }
+  const out = [];
+  for (const group of byHost.values()) {
+    const mine = group.filter(belongs);
+    out.push(...(mine.length ? mine : group.slice(0, 1)));
+  }
+  return out;
+}
 const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
 export function entityOfQuery(query) {
   const q = normalizeQuery(query);
@@ -324,8 +367,9 @@ export function relatedFor(query) {
       /university/i.test(ent.type) && `${n} admission`,
       /cricket/i.test(ent.type) && "sri lanka cricket live score",
       /cricket/i.test(ent.type) && "sri lanka cricket fixtures",
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
-    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
   if (ent) {
     const brand = brandSpaced(ent.dom);
@@ -340,8 +384,9 @@ export function relatedFor(query) {
       `${ent.dom} login`,
       person && `${person} facebook`,
       subject && `${subject} past papers sri lanka`,
+      ...peopleAlsoSearchFor(ent).map((x) => x.toLowerCase()),
     ].filter(Boolean);
-    return [...new Set(rel)].filter((x) => x !== q).slice(0, 8);
+    return [...new Set(rel)].filter((x) => x !== q).slice(0, 10);
   }
   if (transportMode(q)) {
     const mode = transportMode(q);
@@ -649,7 +694,7 @@ export function extractSiteImages(html, dom, brand = "") {
   const add = (src, title) => {
     let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
-    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder)/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb))/i.test(u.pathname)) return;
     const k = u.toString(); if (seen.has(k)) return; seen.add(k);
     out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
   };
@@ -748,10 +793,14 @@ export async function fetchDomainSite(query, page = 1) {
     const hay = `${home.title} ${home.snippet}`.toLowerCase();
     if (!ent.person.some((t) => hay.includes(t))) return null; // wrong site for this person
   }
-  const brand = home.title.split(/[|–—-]/)[0].trim() || brandSpaced(dom);
+  // "Home - Sri Lanka Cricket" must brand as the entity, not "Home"
+  // (live panel social rows read "Home on Facebook").
+  const brand = ent.name || home.title.split(/[|–—-]/).map((t) => t.trim())
+    .find((t) => t.length > 2 && !/^(home|welcome|official website)$/i.test(t)) || brandSpaced(dom);
   // Brand name tokens (e.g. roshan, wickramaarachchi) for strict relevance of social/video results.
   const brandTerms = [...new Set([...tokenize(home.title).filter((t) => t.length > 3), ...(ent.person || [])])];
-  const { pages: navPages, social } = extractSiteLinks(html, dom);
+  const { pages: navPages, social: rawSocial } = extractSiteLinks(html, dom);
+  const social = filterOfficialSocial(rawSocial, brand, dom, ent.person || []);
   const [sitemapPages, videos] = await Promise.all([
     fetchSitemapPages(dom),
     page === 1 && social.some((x) => /youtube/.test(x.host))
@@ -1272,6 +1321,10 @@ export async function fetchYouTubeVideos(query) {
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
 export function rankResults(items, query, brandTerms = []) {
+  const panelEnt = entityOfQuery(query);
+  const siblings = panelEnt?.panel ? siblingEntityHosts(panelEnt) : new Set();
+  const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !["university", "sri", "lanka", "news", "super", "official"].includes(w));
   const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1 && !STOP_WORDS.has(t)))];
   const counts = new Map();
   for (const it of items) { const k = normalizeUrl(it.url); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
@@ -1296,6 +1349,16 @@ export function rankResults(items, query, brandTerms = []) {
     if (it.source === "official-page") score += 140;
     if (it.source === "official-social") score += 120;
     if (it.source === "youtube") score += 110;
+    // Sibling entities (other universities for "university of peradeniya")
+    // are "People also search for", not top results for this entity.
+    if (siblings.size && it.source !== "official-site") {
+      try {
+        const h = new URL(it.url).hostname.replace(/^www\./, "").toLowerCase();
+        const isSibling = [...siblings].some((d) => h === d || h.endsWith("." + d))
+          || (/university/i.test(panelEnt.type || "") && /\.ac\.lk$/.test(h) && h !== panelEnt.dom);
+        if (isSibling && !distinctive.some((t) => title.includes(t))) score -= 160;
+      } catch {}
+    }
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score };
   });
@@ -1605,7 +1668,12 @@ async function runUpstream(query, env, page = 1) {
       name: ent.name || "", type: ent.type || "",
       // Knowledge-panel facts, sourced from the official site itself.
       subject: ent.subject || "", officialUrl: site.home.url,
-      description: (site.home.snippet || "").slice(0, 300),
+      description: (() => { const d = (site.home.snippet || "").trim();
+        // Motto-only / generic snippets ("Buddhi Sarvathra Bhrajate",
+        // "keellssuper.com — official website") are not a panel description.
+        return d.length >= 45 && !/official website$/i.test(d) ? d.slice(0, 300)
+          : ent.name ? `${ent.name} — ${ent.type}. Official website: ${dom}` : d.slice(0, 300); })(),
+      peopleAlsoSearchFor: peopleAlsoSearchFor(ent),
       image: (site.images || [])[0]?.thumb || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
@@ -1617,7 +1685,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v8/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v9/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1640,7 +1708,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v18:lk:${query}`;
+  return `web_search:v19:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
