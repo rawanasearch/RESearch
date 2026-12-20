@@ -884,7 +884,7 @@ async function fetchLiveVideos(q){
   // 2. Cloudflare Worker video endpoint (if configured)
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     try{
-      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`);
+      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`,25000);
       if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",duration:v.duration||"Video",durationSec:v.durationSec||0,date:v.date?new Date(v.date).getTime():Date.now()}));
     }catch(e){}
   }
@@ -1190,7 +1190,8 @@ function resetSettings(){
 function workerOn(){return typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_");}
 async function renderBraveImages(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="img"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,30000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="img"||Q!==q)return true;
@@ -1200,12 +1201,13 @@ async function renderBraveImages(q){
 }
 async function renderBraveNews(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="news"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,25000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
   $("#rb").innerHTML=rs.map(x=>{const t=Date.parse(x.date||x.age||"");const meta=[x.source||hostOf(x.url),t?relTime(t,uiLang()):""].filter(Boolean).join(" · ");
-    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
+    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:""})}).join("");
   return true;
 }
 /* Mobile bottom navigation */
@@ -8469,12 +8471,8 @@ if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoo
 /* ===== BANK monetization (Discover wenuwata): wallet points, earnings, payout request.
    Points witharai — real money payout thama na, payment partner ekak set unama enable karanna. ===== */
 const RS_BANK_KEY="rs_bank_v1",RS_BANK_MIN=1000,RS_BANK_DAILY=25;
-function rsBankOwnerId(){/*RS_BANK_FIX6*/try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return String(u.id||u.uid||u.username||"").trim().toLowerCase();}catch(e){return"";}}
-function rsBankKeyFor(owner){return owner?RS_BANK_KEY+":"+owner:RS_BANK_KEY;}
-function rsBankFresh(owner){return{owner:owner||"",points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[]};}
-function rsBankClean(b,owner){const card=(b.card&&typeof b.card==="object"&&/^\d{4}$/.test(String(b.card.last4||"")))?{name:String(b.card.name||"").slice(0,60),bank:String(b.card.bank||"").slice(0,60),last4:String(b.card.last4),exp:/^(0[1-9]|1[0-2])\/\d{2}$/.test(String(b.card.exp||""))?String(b.card.exp):""}:null;return{owner:owner||"",points:Math.max(0,Math.floor(+b.points)||0),total:Math.max(0,Math.floor(+b.total)||0),rupees:Math.max(0,Math.floor(+b.rupees)||0),claimedMilestones:Array.isArray(b.claimedMilestones)?[...new Set(b.claimedMilestones.map(m=>Math.floor(+m)).filter(m=>m>0&&m%1000===0))].sort((x,y)=>x-y):[],card:card,history:Array.isArray(b.history)?b.history.slice(0,30):[],payouts:Array.isArray(b.payouts)?b.payouts.slice(0,30):[],lastClaim:String(b.lastClaim||""),creatorClaimed:Math.max(0,Math.floor(+b.creatorClaimed)||0),bankAcct:(b.bankAcct&&typeof b.bankAcct==="object")?{name:String(b.bankAcct.name||"").slice(0,80),bank:String(b.bankAcct.bank||"").slice(0,60),branch:String(b.bankAcct.branch||"").slice(0,60),accountMasked:String(b.bankAcct.accountMasked||"").slice(0,40)}:null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts.slice(0,30):[]};}
-function rsBankLoad(){const owner=rsBankOwnerId();try{let raw=localStorage.getItem(rsBankKeyFor(owner));if(!raw&&owner){const legacy=localStorage.getItem(RS_BANK_KEY);if(legacy){const lb=JSON.parse(legacy);if(lb&&typeof lb==="object"&&(!lb.owner||String(lb.owner).toLowerCase()===owner)){raw=legacy;localStorage.setItem(rsBankKeyFor(owner),legacy);localStorage.removeItem(RS_BANK_KEY);}}}const b=JSON.parse(raw||"null");if(b&&typeof b==="object"){if(b.owner&&String(b.owner).toLowerCase()!==owner)return rsBankFresh(owner);return rsBankClean(b,owner);}}catch(e){}return rsBankFresh(owner);}
-function rsBankSave(b){try{const owner=rsBankOwnerId();b.owner=owner;localStorage.setItem(rsBankKeyFor(owner),JSON.stringify(b));}catch(e){}}
+function rsBankLoad(){try{const b=JSON.parse(localStorage.getItem(RS_BANK_KEY)||"null");if(b&&typeof b==="object")return{points:Math.max(0,Math.floor(+b.points)||0),total:Math.max(0,Math.floor(+b.total)||0),rupees:Math.max(0,Math.floor(+b.rupees)||0),claimedMilestones:Array.isArray(b.claimedMilestones)?[...new Set(b.claimedMilestones.map(m=>Math.floor(+m)).filter(m=>m>0&&m%1000===0))].sort((x,y)=>x-y):[],card:(b.card&&typeof b.card==="object")?b.card:null,history:Array.isArray(b.history)?b.history:[],payouts:Array.isArray(b.payouts)?b.payouts:[],lastClaim:b.lastClaim||"",creatorClaimed:Math.max(0,Math.floor(+b.creatorClaimed)||0),bankAcct:b.bankAcct||null,serverPayouts:Array.isArray(b.serverPayouts)?b.serverPayouts:[]};}catch(e){}return{points:0,total:0,rupees:0,claimedMilestones:[],card:null,history:[],payouts:[],lastClaim:"",creatorClaimed:0,bankAcct:null,serverPayouts:[]};}
+function rsBankSave(b){try{localStorage.setItem(RS_BANK_KEY,JSON.stringify(b));}catch(e){}}
 function rsBankToday(){/*RS_BANK_FIX5*/try{const p=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const g=t=>(p.find(x=>x.type===t)||{}).value;return g("year")+"-"+g("month")+"-"+g("day");}catch(e){return new Date().toISOString().slice(0,10);}}
 function rsBankUser(){try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return u.username||u.name||"";}catch(e){return"";}}
 function rsBankUploads(){try{const a=JSON.parse(localStorage.getItem("rs_shorts_local")||"[]");return Array.isArray(a)?a.length:0;}catch(e){return 0;}}
