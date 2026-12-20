@@ -5045,6 +5045,8 @@
      Summary/canvas wage multi-step planner ekata baradenawa. */
   function localAccountPlan(text){
     var t = " " + String(text || "").toLowerCase().trim() + " ";
+    /* javesdev1: robots/BANK/Shorts/serama-check commands tryLocalCommand eken specific report ekak denawa */
+    if (/(robots?(?:la)?\s*(wadada|pennanna|balanna|status)|bank\s*(check|balanna|wadada|status)|shorts\s*(check|balanna|wadada|status)|pending commands|robot command\s*[:\-]|(serama|siyalla|siyalu|okkoma|full)(\s+wada)?\s*(check|balanna|report))/.test(t)) return null;
     if (/(summary|summarize|explain|wisthara karala|gana kiyanna|gana wisthara|saranshaya|canvas)/.test(t) &&
         /(commit|repo|issue|worker|cloudflare|github|file)/.test(t)) return null;
     if (/(issue\s+(ekak|eka)\s+(danna|create|hadanna|open)|create\s+(an?\s+)?issue)/.test(t)) return null;
@@ -6726,7 +6728,8 @@
     /* 🤖 Robots / 🏦 BANK / 🎬 Shorts commands — Madusara JAVES ta awasara dunna */
     var RS_WORKER = "https://research.amindamadusara93.workers.dev";
     /* ✨ Siyalu wada hakiyawan — Muse nathuwa JAVES thaniwa karana wada */
-    if (!IS_STARK && /(siyalu wada|hakiyawan|monawada puluwan|oba nathuwa|muse nathuwa|serama wada karanna puluwanda)/i.test(t)) {
+    if (!IS_STARK && /(siyalu wada|hakiyawan|monawada puluwan|oba nathuwa|muse nathuwa|serama wada karanna puluwanda)/i.test(t) &&
+        !/(check|balanna|report|wadada|status)/i.test(t)) {
       claim();
       localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
       return true;
@@ -6741,21 +6744,24 @@
       }).catch(function(){ localReply(text, "Pending commands balanna bari una, Madusara — aye try karanna.", opts); });
       return true;
     }
-    if (!IS_STARK && /(serama check|siyalla check|full check|okkoma check|serama balanna)/i.test(t)) {
+    if (!IS_STARK && /((serama|siyalla|siyalu|okkoma|full)(\s+wada)?\s*(check|balanna|report)|siyalu wada check|serama wada check|wada check karala report|full report)/i.test(t)) {
       claim();
       Promise.all([
         fetch(RS_WORKER + "/robots").then(function(r){return r.json();}).catch(function(){return null;}),
         fetch(RS_WORKER + "/shorts").then(function(r){return r.json();}).catch(function(){return null;}),
-        fetch(RS_WORKER + "/crawl/stats").then(function(r){return r.json();}).catch(function(){return null;})
+        fetch(RS_WORKER + "/crawl/stats").then(function(r){return r.json();}).catch(function(){return null;}),
+        fetch(RS_WORKER + "/robots/commands").then(function(r){return r.json();}).catch(function(){return null;})
       ]).then(function(a){
-        var robots=a[0], shorts=a[1], stats=a[2]||((robots||{}).stats)||{};
+        var robots=a[0], shorts=a[1], stats=a[2]||((robots||{}).stats)||{}, cmds=a[3];
         var n = Array.isArray(shorts) ? shorts.length : ((shorts&&((shorts.shorts||shorts.items)||[]).length)||"?");
-        localReply(text, "✅ **Serama check kala, Madusara:**\n- 🤖 Robots: **"+(((robots||{}).robots||[]).length||"?")+"k** wada karanawa\n- 🔎 Index pages: **"+(stats.pages||"?")+"** (LK "+(stats.lkPages||"?")+"), queue **"+(stats.queueSize||"?")+"**\n- 🎬 Shorts: **"+n+"k** thiyanawa\n- 🏦 BANK: followers 1,000 = Rs. 1,000 reward eka thiyanawa\nCommand ekak denna, mama thaniwa karannam.", opts);
+        var rlist=(robots||{}).robots||[];
+        var pending = cmds ? ((cmds.commands||cmds.items||[]).length) : "?";
+        localReply(text, "✅ **Serama wada check karala report eka, Madusara:**\n- 🤖 Robots: **"+(rlist.length||"?")+"k** wada karanawa (crawl, Google study 10, Travel, JAVES agents 12, BANK 1-5, JAVES development, STARK)\n- 🔎 Index pages: **"+(stats.pages||"?")+"** (LK "+(stats.lkPages||"?")+"), queue **"+(stats.queueSize||"?")+"**, backend **"+(stats.backend||"?")+"**\n- 🎬 Shorts: **"+n+"k** thiyanawa\n- 🏦 BANK: followers 1,000 = Rs. 1,000 reward eka thiyanawa\n- 📩 Pending robot commands: **"+pending+"**\nCommand ekak denna, mama thaniwa karannam. **robot command: bank eka balanna** wage.", opts);
       });
       return true;
     }
     var robotCmd = text.match(/robot command\s*[:\-]\s*(.+)/i);
-    if (robotCmd || /(robots?(?:la)?\s*(wadada|wada\s*da|wada\s*karanawada|wada\s*karannada|pennanna|balanna|status|kohomada)|robots?\s+wadada|crawl\s+robots?\s*(wadada|balanna|pennanna)|bank check|shorts check)/i.test(t)) {
+    if (robotCmd || /(robots?(?:la)?\s*(wadada|wada\s*da|wada\s*karanawada|wada\s*karannada|pennanna|balanna|status|kohomada)|robots?\s+wadada|crawl\s+robots?\s*(wadada|balanna|pennanna)|bank\s*(check|balanna|wadada|status)|shorts\s*(check|balanna|wadada|status))/i.test(t)) {
       claim();
       if (robotCmd) {
         var target = /bank/i.test(robotCmd[1]) ? "bank" : /shorts/i.test(robotCmd[1]) ? "shorts" :
@@ -6770,14 +6776,14 @@
           .catch(function(){ localReply(text, "Command eka yawanna bari una, Madusara — aye try karanna.", opts); });
         return true;
       }
-      if (/bank check/i.test(t)) {
+      if (/bank\s*(check|balanna|wadada|status)/i.test(t)) {
         fetch(RS_WORKER + "/robots").then(function(r){ return r.json(); }).then(function(d){
           var bank = (d.robots || []).filter(function(x){ return /^bank/.test(x.id); });
           localReply(text, "🏦 **BANK check, Madusara:**\n- BANK Shorts robots: **" + (bank.length || 5) + "k** wada karanawa (winadi 15n 15ta)\n- Followers **1,000 = Rs. 1,000** reward eka BANK tab eke thiyanawa\n- Visa card add karala payout request danna puluwan (card number eka sampurnayen danna epa, anthima ankha 4 witharai)\n- Index pages: **" + ((d.stats||{}).pages || "?") + "**", opts);
         }).catch(function(){ localReply(text, "BANK check karanna bari una, Madusara.", opts); });
         return true;
       }
-      if (/shorts check/i.test(t)) {
+      if (/shorts\s*(check|balanna|wadada|status)/i.test(t)) {
         fetch(RS_WORKER + "/shorts").then(function(r){ return r.json(); }).then(function(d){
           var n = Array.isArray(d) ? d.length : ((d.shorts || d.items || []).length);
           localReply(text, "🎬 **Shorts check, Madusara:** Shorts **" + n + "k** thiyanawa, wada karanawa ✅ Followers gana BANK eke monetize wenawa — followers 1,000 unama Rs. 1,000.", opts);
