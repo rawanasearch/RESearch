@@ -2631,24 +2631,37 @@ async function fetchSitemapText(sm) {
   }
   return (await r.text()).slice(0, 1000000);
 }
+export function pickSitemapUrls(entries, cap = 2) {
+  const newsy = (e) => /news|latest|breaking|recent/i.test(typeof e === "string" ? e : e?.url || "");
+  return [...(entries || [])]
+    .sort((a, b) => (newsy(b) - newsy(a)) || String(b?.lastmod || "").localeCompare(String(a?.lastmod || "")))
+    .slice(0, cap);
+}
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
-  // runCrawl only allows a few hosts per run to spend it.
-  const candidates = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])].slice(0, 2);
+  // runCrawl only allows a few hosts per run to spend it. A news
+  // sitemap always wins one of those slots (freshest pages first,
+  // Google News style); a news sitemap is capped at 30 URLs so the
+  // main sitemap's pages keep queue room too.
+  const all = [...new Set([...(robots.sitemaps || []), origin + "/sitemap.xml"])];
+  const candidates = pickSitemapUrls(all.map((url) => ({ url }))).map((e) => e.url);
   let urls = [], subSitemaps = [];
   for (const sm of candidates) {
     try {
       const xml = await fetchSitemapText(sm); if (!xml) continue;
       const entries = parseSitemap(xml, 200);
-      subSitemaps = entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)).map((e) => e.url);
-      urls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
-      if (urls.length || subSitemaps.length) break;
+      subSitemaps.push(...entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)));
+      const pageUrls = entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url));
+      urls.push(...pageUrls.slice(0, /news|latest|breaking|recent/i.test(sm) ? 30 : 60));
+      if (urls.length >= 60) break;
     } catch {}
   }
-  for (const sm of subSitemaps.slice(0, 2)) { // freshest child sitemaps first (lastmod sort)
+  const seenSub = new Set();
+  const kids = pickSitemapUrls(subSitemaps.filter((e) => !seenSub.has(e.url) && seenSub.add(e.url)));
+  for (const kid of kids) { // news child first, then freshest lastmod
     if (urls.length >= 60) break;
     try {
-      const xml = await fetchSitemapText(sm); if (!xml) continue;
+      const xml = await fetchSitemapText(kid.url); if (!xml) continue;
       urls.push(...parseSitemap(xml, 60)
         .filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url)));
     } catch {}
@@ -2818,9 +2831,17 @@ export function parseFeed(xml, cap = 30) {
   const out = [];
   for (const m of String(xml || "").matchAll(/<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi)) {
     const b = m[1];
-    const link = (b.match(/<link[^>]*href=["']([^"']+)["']/i) || b.match(/<link>\s*([^<\s]+)\s*<\/link>/i) || [])[1];
+    // Atom entries carry several <link>s: rel=self is the feed itself,
+    // rel=alternate (or no rel) is the article. RSS links may be CDATA,
+    // and some feeds only give a permalink guid.
+    const links = [...b.matchAll(/<link\b[^>]*>/gi)].map((x) => ({
+      href: (x[0].match(/href=["']([^"']+)["']/i) || [])[1] || "",
+      rel: ((x[0].match(/rel=["']([^"']+)["']/i) || [])[1] || "").toLowerCase() }));
+    const link = (links.find((l) => l.href && (!l.rel || l.rel === "alternate")) || {}).href
+      || (b.match(/<link>(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?<\/link>/i) || [])[1]
+      || (b.match(/<guid[^>]*isPermaLink=["']true["'][^>]*>(?:<!\[CDATA\[)?\s*(https?:[^<\s\]]+)/i) || [])[1];
     if (!link) continue;
-    const date = (b.match(/<(?:pubDate|published|updated)>([^<]+)</i) || [])[1] || "";
+    const date = (b.match(/<(?:pubDate|published|updated|dc:date|date)>([^<]+)</i) || [])[1] || "";
     out.push({ url: decodeEnt(link.trim()), at: Date.parse(date) || 0 });
   }
   const seen = new Set();
@@ -2829,7 +2850,8 @@ export function parseFeed(xml, cap = 30) {
 async function discoverFeed(feedUrls) {
   for (const f of (feedUrls || []).slice(0, 2)) {
     try { const r = await fetchT(f, { headers: { "User-Agent": BOT_UA } }, 5000);
-      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000)); if (items.length) return items.map((i) => i.url); } } catch {}
+      if (r.ok) { const items = parseFeed((await r.text()).slice(0, 500000));
+        if (items.length) return items.map((i) => ({ url: i.url, lastmod: i.at ? new Date(i.at).toISOString() : "" })); } } catch {}
   }
   return [];
 }
@@ -3194,7 +3216,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "json-ld-entity-quality", "stats-d1-read-cache"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-d1-read-cache"],
     statsErrors, lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
   if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(

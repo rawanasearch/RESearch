@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -331,6 +331,34 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
   assert.ok(crawlPriority("https://a.lk/x", 1, "feed") > crawlPriority("https://a.lk/x", 1, "link"));
 });
+await t("crawl4 freshness: feed pubDate + news sitemap first", async () => {
+  const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
+    <entry><link><![CDATA[https://a.lk/story-2]]></link><dc:date>2025-01-01T00:00:00Z</dc:date></entry></feed>`);
+  assert.equal(atom[0].url, "https://a.lk/story-1", "atom alternate link, not rel=self feed");
+  assert.ok(atom.some((x) => x.url === "https://a.lk/story-2" && x.at > 0), "CDATA link + dc:date parsed");
+  const guid = parseFeed(`<rss><channel><item><guid isPermaLink="true">https://a.lk/guid-story</guid><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`);
+  assert.equal(guid[0].url, "https://a.lk/guid-story", "permalink guid fallback");
+  // pubDate reaches the queue: today's feed story is crawled before a
+  // week-old one from the same host (was flat priority + FIFO).
+  const kv = fakeKV(), today = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
+  await enqueueUrls({ POSTS_KV: kv }, [
+    { url: "https://news.lk/week-old", lastmod: week },
+    { url: "https://news.lk/today-story", lastmod: today }], 1, "feed");
+  const q = JSON.parse(await kv.get("crawl:queue"));
+  assert.ok(q.find((x) => x.url.endsWith("today-story")).lastmodAt > 0, "feed date stored as lastmod");
+  assert.equal(selectBatch(q, 2)[0].url, "https://news.lk/today-story", "freshest feed story first");
+  const kids = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/page-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/news-sitemap.xml", lastmod: "2026-12-01" }], 2);
+  assert.equal(kids[0].url, "https://a.lk/news-sitemap.xml", "news child sitemap not crowded out");
+  assert.equal(kids.length, 2, "subrequest cap kept");
+  const cands = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml" }, { url: "https://a.lk/page-sitemap.xml" },
+    { url: "https://a.lk/news-sitemap.xml" }], 2).map((e) => e.url);
+  assert.ok(cands.includes("https://a.lk/news-sitemap.xml") && cands.includes("https://a.lk/post-sitemap.xml"),
+    "robots.txt news sitemap wins a candidate slot, main sitemap kept");
+});
 await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async () => {
   const env = { POSTS_KV: fakeKV() };
   globalThis.fetch = async (url, opts) => {
@@ -349,7 +377,7 @@ await t("crawlOne: canonical dedupe + feed discovery + conditional 304", async (
   const r = await crawlOne(env, { url: "https://news.lk/", depth: 0, src: "seed" }, { deferIndex: true });
   assert.equal(r.doc.url, "https://news.lk/story-canonical", "indexed under canonical");
   assert.equal(r.doc.etag, '"abc"'); assert.equal(r.doc.lang, "en");
-  assert.ok(r.feedUrls.includes("https://news.lk/fresh-story"), "RSS fresh urls discovered");
+  assert.ok(r.feedUrls.some((x) => x.url === "https://news.lk/fresh-story"), "RSS fresh urls discovered");
   assert.ok(r.outlinks.some((u) => u.endsWith("/other")), "outlinks for authority");
   const r2 = await crawlOne(env, { url: "https://news.lk/story-canonical", depth: 1, src: "recrawl" },
     { deferIndex: true, validators: { etag: '"abc"' } });
