@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="J.A.V.E.S. — Madusara ge real AI. Streaming uththara, Fast/Normal/Smart/Think modes, voice, internet search sources ekka, weather, file, photo, image. API key ekak one na.">
+<meta name="description" content="J.A.V.E.S. — Madusara ge real AI. Streaming uththara, Fast/Normal/Smart/Think modes, voice, internet search sources ekka, GitHub repos/issues balanna saha connect karanna, weather, file, photo, image. API key ekak one na.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23faf9f6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%231287b8'/%3E%3Ccircle cx='26' cy='26' r='6' fill='%23bfe9f7'/%3E%3C/svg%3E">
 <title>J.A.V.E.S. — Madusara ge AI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -213,7 +213,7 @@
   .bubble th,.bubble td{border:1px solid var(--line);padding:8px 10px;text-align:left;overflow-wrap:anywhere;vertical-align:top}
   .bubble th{background:var(--panel2)}
   .code-wrap{margin:0 0 10px}
-  .code-head{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);
+  .code-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);
     border-bottom:0;border-radius:14px 14px 0 0;padding:6px 8px 6px 14px}
   .code-head .lang{flex:1;font-family:"JetBrains Mono",monospace;font-size:.78rem;color:var(--muted);font-weight:700}
   .code-head button{min-height:38px;border:1px solid var(--line);background:var(--panel);color:var(--ink);
@@ -326,6 +326,106 @@
   .todo-add-row button{flex:none;min-height:44px;border:0;border-radius:999px;padding:0 17px;font-weight:800;
     background:var(--cyan);color:var(--accent-ink)}
   .empty-note{color:var(--muted);font-size:.84rem;margin:4px 0}
+  /* ---------- GitHub ---------- */
+  .gh-chip{flex:none;min-height:40px;border:1px solid var(--line);background:var(--panel);border-radius:999px;
+    padding:7px 15px;font-weight:800;font-size:.88rem;display:inline-flex;align-items:center;gap:8px}
+  .gh-chip:hover{border-color:var(--cyan);color:var(--cyan)}
+  .gh-dot{width:9px;height:9px;border-radius:50%;background:#b8b0a2;flex:none}
+  .gh-chip.connected{border-color:#2da44e}
+  .gh-chip.connected .gh-dot{background:#2da44e}
+  .gh-panel{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:16px;margin-bottom:20px;box-shadow:var(--shadow)}
+  .gh-panel.flash{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(18,135,184,.22),var(--shadow)}
+  .gh-panel h2{margin:0 0 4px}
+  .gh-status{display:flex;align-items:center;gap:11px;margin:12px 0;padding:11px 12px;border-radius:16px;background:var(--panel2);min-width:0}
+  .gh-status img{width:46px;height:46px;border-radius:50%;flex:none;border:2px solid var(--line);object-fit:cover;background:var(--panel)}
+  .gh-status .gh-who{min-width:0;flex:1}
+  .gh-status .gh-login{font-weight:800;overflow-wrap:anywhere;line-height:1.3}
+  .gh-status .gh-state{color:var(--muted);font-size:.82rem;line-height:1.35}
+  .gh-status .gh-state.on{color:#1f883d;font-weight:700}
+  @media (prefers-color-scheme:dark){.gh-status .gh-state.on{color:#56d364}}
+  .gh-label{display:block;font-weight:700;font-size:.85rem;margin:13px 0 6px}
+  .gh-panel input[type="text"],.gh-panel input[type="password"]{width:100%;min-height:48px;border:1px solid var(--line);
+    border-radius:14px;background:var(--bg);color:var(--ink);padding:10px 13px;font-size:.95rem}
+  .gh-panel input[type="password"]{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.82rem}
+  .gh-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .gh-btn{min-height:50px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);
+    font-weight:800;font-size:.9rem;padding:9px 13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    text-align:center;text-decoration:none;line-height:1.25}
+  .gh-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+  .gh-btn.primary{background:#24292f;border-color:#24292f;color:#fff}
+  .gh-btn.primary:hover{color:#fff;filter:brightness(1.25)}
+  .gh-btn.accent{background:var(--cyan);border-color:transparent;color:var(--accent-ink)}
+  .gh-btn.accent:hover{color:var(--accent-ink);filter:brightness(1.08)}
+  .gh-btn.danger{color:#c0392b}
+  .gh-btn.danger:hover{border-color:#c0392b;color:#c0392b}
+  .gh-btn.wide{grid-column:1/-1;width:100%}
+  .gh-search-row{display:flex;gap:8px;margin-top:8px}
+  .gh-search-row input{flex:1;min-width:0}
+  .gh-search-row .gh-btn{flex:none}
+  .gh-connect{margin-top:16px;border-top:1px solid var(--line);padding-top:6px}
+  .gh-connect[hidden],.gh-only-connected[hidden]{display:none}
+  .gh-steps{margin:8px 0 4px;padding-left:21px;display:grid;gap:7px;font-size:.88rem;color:var(--ink)}
+  .gh-steps code{background:var(--panel2);border-radius:5px;padding:1px 5px;font-family:"JetBrains Mono",monospace;font-size:.86em}
+  .gh-warn{margin-top:13px;background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line);
+    border-radius:14px;padding:11px 13px;font-size:.86rem;line-height:1.5}
+  .gh-note{color:var(--muted);font-size:.83rem;margin:9px 0 0;line-height:1.5}
+  .gh-msg-note{margin:4px 0 0;color:var(--muted);font-size:.86rem}
+  /* GitHub cards in chat */
+  .gh-list{display:grid;gap:10px;margin-top:10px}
+  .gh-card{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:14px 15px;box-shadow:var(--shadow);min-width:0}
+  .gh-card-top{display:flex;align-items:flex-start;gap:9px;min-width:0}
+  .gh-card-title{flex:1;min-width:0;font-weight:800;font-size:.99rem;overflow-wrap:anywhere;line-height:1.35}
+  .gh-card-title a{color:var(--ink);text-decoration:none}
+  .gh-card-title a:hover{color:var(--cyan);text-decoration:underline}
+  .gh-badge{flex:none;font-size:.72rem;font-weight:800;border:1px solid var(--line);border-radius:999px;
+    padding:3px 9px;color:var(--muted);background:var(--panel2);line-height:1.3}
+  .gh-badge.private{color:var(--warn-ink);background:var(--warn-bg);border-color:var(--warn-line)}
+  .gh-badge.open{color:#1f883d}
+  .gh-badge.pr{color:#8250df}
+  .gh-desc{color:var(--muted);font-size:.9rem;margin:6px 0 0;overflow-wrap:anywhere;line-height:1.5}
+  .gh-meta{color:var(--muted);font-size:.81rem;margin-top:8px;display:flex;flex-wrap:wrap;gap:5px 13px}
+  .gh-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .gh-card-actions button,.gh-card-actions a{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+    border-radius:999px;padding:8px 15px;font-weight:700;font-size:.86rem;display:inline-flex;align-items:center;
+    justify-content:center;text-decoration:none;line-height:1.25}
+  .gh-card-actions button:hover,.gh-card-actions a:hover{border-color:var(--cyan);color:var(--cyan)}
+  .gh-section{margin-top:16px}
+  .gh-section>h4{margin:0 0 8px;font-size:.95rem}
+  .gh-file-list{display:grid;gap:6px}
+  .gh-file-btn{display:flex;align-items:center;gap:9px;width:100%;min-height:46px;text-align:left;
+    border:1px solid var(--line);background:var(--panel);border-radius:13px;padding:8px 13px;font-size:.9rem;min-width:0}
+  .gh-file-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+  .gh-file-btn .fn{flex:1;min-width:0;overflow-wrap:anywhere;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.85rem}
+  .gh-file-btn .fs{flex:none;color:var(--muted);font-size:.78rem}
+  .gh-excerpt{background:var(--code-bg);border:1px solid var(--line);border-radius:14px;padding:12px 13px;
+    font-size:.87rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow-y:auto;line-height:1.55}
+  .gh-excerpt.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.82rem}
+  .gh-commit{display:flex;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);min-width:0}
+  .gh-commit:last-child{border-bottom:0}
+  .gh-commit .sha{flex:none;font-family:"JetBrains Mono",monospace;font-size:.8rem;font-weight:700;color:var(--cyan);padding-top:2px}
+  .gh-commit .cm{min-width:0;flex:1}
+  .gh-commit .cm a{color:var(--ink);text-decoration:none;font-weight:600;overflow-wrap:anywhere}
+  .gh-commit .cm a:hover{color:var(--cyan);text-decoration:underline}
+  .gh-commit .cd{color:var(--muted);font-size:.8rem}
+  /* Confirmation card (issue / file danna kalin) */
+  .gh-confirm{border:1.5px solid var(--warn-line);background:var(--panel);border-radius:20px;padding:16px;
+    box-shadow:var(--shadow-lg);margin-top:6px;min-width:0}
+  .gh-confirm h4{margin:0 0 4px;font-size:1rem}
+  .gh-confirm .gh-confirm-sub{color:var(--muted);font-size:.87rem;margin:0 0 10px;line-height:1.5}
+  .gh-confirm-rows{display:grid;gap:7px;margin:10px 0;font-size:.9rem}
+  .gh-confirm-rows .row{display:flex;gap:9px;min-width:0}
+  .gh-confirm-rows .k{flex:none;width:74px;color:var(--muted);font-weight:700}
+  .gh-confirm-rows .v{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+  .gh-confirm label{display:block;font-weight:700;font-size:.85rem;margin:11px 0 5px}
+  .gh-confirm input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:13px;
+    background:var(--bg);color:var(--ink);padding:10px 13px;font-size:.93rem}
+  .gh-confirm .gh-excerpt{max-height:200px;margin-top:10px}
+  .gh-confirm-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:15px}
+  .gh-confirm-actions button{flex:1 1 150px;min-height:52px;border-radius:999px;font-weight:800;font-size:.95rem;padding:10px 16px}
+  .gh-confirm-actions .yes{border:0;background:#1f883d;color:#fff}
+  .gh-confirm-actions .yes:hover{filter:brightness(1.1)}
+  .gh-confirm-actions .no{border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  .gh-confirm.done{border-color:var(--line)}
   /* ---------- Phone ---------- */
   @media (max-width:860px){
     .app{grid-template-columns:1fr}
@@ -420,6 +520,54 @@
     <div class="chat-list" id="chatList" aria-label="Obage chats"></div>
 
     <div class="side-scroll">
+      <section class="gh-panel" id="ghPanel" aria-label="GitHub">
+        <h2>🐙 GitHub</h2>
+        <p class="hint">Repo balanna, search karanna, issues balanna — login nathuwath puluwan. Connect kaloth private repos, issue danna, file hadanna/update karannath puluwan.</p>
+        <div class="gh-status">
+          <img id="ghAvatar" alt="GitHub profile photo eka" hidden>
+          <div class="gh-who">
+            <div class="gh-login" id="ghLogin">rawanasearch</div>
+            <div class="gh-state" id="ghState">Connect karala na — public repos witharai penne</div>
+          </div>
+        </div>
+        <label class="gh-label" for="ghUsername">GitHub username eka</label>
+        <input id="ghUsername" type="text" value="rawanasearch" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label class="gh-label" for="ghDefaultRepo">Default repo eka (issue / file walata)</label>
+        <input id="ghDefaultRepo" type="text" value="rawanasearch/RESearch" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div class="gh-actions">
+          <button class="gh-btn primary" id="ghReposBtn" type="button">Mage repos pennanna</button>
+          <button class="gh-btn" id="ghIssuesBtn" type="button">Issues / PRs balanna</button>
+          <button class="gh-btn accent wide" id="ghConnectToggle" type="button" aria-expanded="false">GitHub account eka connect karanna</button>
+          <button class="gh-btn danger wide gh-only-connected" id="ghDisconnectBtn" type="button" hidden>Disconnect karanna (token eka makanna)</button>
+        </div>
+        <p class="gh-note" id="ghPanelMsg" role="status"></p>
+        <label class="gh-label" for="ghSearchInput">GitHub eke repo ekak hoyanna</label>
+        <div class="gh-search-row">
+          <input id="ghSearchInput" type="text" placeholder="Udaharana: ai chatbot" autocomplete="off">
+          <button class="gh-btn" id="ghSearchBtn" type="button">Hoyanna</button>
+        </div>
+        <div class="gh-connect" id="ghConnectBox" hidden>
+          <h2 style="font-size:.95rem;margin-top:12px">Connect karanne kohomada?</h2>
+          <ol class="gh-steps">
+            <li>Yata button eken GitHub token page eka open karanna. GitHub ekata log wenna.</li>
+            <li>Token name ekata <code>JAVES</code> kiyala danna. Expiration eka <strong>90 days</strong> wage danna.</li>
+            <li><strong>Repository access</strong> walin <strong>Only select repositories</strong> thorala obage repo (RESearch wage) witharak thoranna.</li>
+            <li><strong>Permissions &rarr; Repository permissions</strong> walin <strong>Contents: Read and write</strong> saha <strong>Issues: Read and write</strong> danna. Anith ewa danna epa.</li>
+            <li><strong>Generate token</strong> obala, ena token eka copy karala yata box ekata paste karala <strong>Connect karanna</strong> obanna.</li>
+          </ol>
+          <div class="gh-actions">
+            <a class="gh-btn primary wide" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub token page eka open karanna</a>
+          </div>
+          <label class="gh-label" for="ghTokenInput">Token eka methana paste karanna</label>
+          <input id="ghTokenInput" type="password" placeholder="github_pat_..." autocomplete="off" autocapitalize="none" spellcheck="false">
+          <div class="gh-actions">
+            <button class="gh-btn accent wide" id="ghConnectBtn" type="button">Connect karanna</button>
+          </div>
+          <div class="gh-warn"><strong>⚠️ Wadagath:</strong> Token eka save wenne <strong>oyage phone eke / me browser eke witharai</strong> (localStorage). Eka yanne GitHub ekata (api.github.com) witharai — AI server ekata kawadawath yanne na. <strong>Token eka kawadawath chat eke type karanna epa</strong>, kawuruwath ekka share karannath epa. Ona welawaka Disconnect obala makanna puluwan.</div>
+        </div>
+        <p class="gh-note">Chat ekenuth kiyanna puluwan: “mage repos pennanna”, “github eke RESearch repo eka balanna”, “github search ai chatbot”, “issue ekak danna …”.</p>
+      </section>
+
       <h2>Mata mathaka thiyaganna ona dewal</h2>
       <p class="hint">Methana liyana dewal bot eka mathaka thiyagena uththara denakota use karanawa. (Me browser eke witharai save wenne.)</p>
       <textarea id="memoryNotes" rows="3" maxlength="1500" placeholder="Udaharana: Mage nama Madusara. Mama RESearch app eka hadanawa. Mata Singlish walin uththara denna."></textarea>
@@ -509,6 +657,7 @@
       <button type="button" data-quick="file">File ekak kiyawanna</button>
       <button type="button" data-quick="image">Photo ekak hadanna</button>
       <button type="button" data-quick="code">Code ekak liyanna</button>
+      <button type="button" data-quick="github">🐙 GitHub</button>
     </div>
     <div class="tools-row col" aria-label="Thawa tools">
       <button type="button" data-quick="camera">Camera eken photo ekak</button>
@@ -549,6 +698,9 @@
           <span class="st-sub" id="searchSub">Prashnayak ahuwaama internet eken hoyala, sources ekka uththara denawa</span>
         </span>
         <span class="st-pill" id="searchState">ON</span>
+      </button>
+      <button class="gh-chip" id="ghChip" type="button" aria-label="GitHub panel eka open karanna">
+        <span class="gh-dot" aria-hidden="true"></span><span id="ghChipLabel">🐙 GitHub</span>
       </button>
     </div>
 
@@ -746,6 +898,7 @@
       var langLabel = (lang || "code").toLowerCase();
       var head = '<div class="code-head"><span class="lang">' + esc(langLabel) + '</span>' +
         '<button type="button" class="copy-code-btn" data-copycode="' + idx + '">Copy</button>' +
+        '<button type="button" class="gh-save-code-btn" data-ghsave="' + idx + '" data-ghlang="' + esc(langLabel) + '">🐙 GitHub ekata danna</button>' +
         (/^(js|javascript)$/i.test(lang || "")
           ? '<button type="button" class="run-btn" data-run="' + idx + '">Run karanna</button>' : "") +
         "</div>";
@@ -923,6 +1076,9 @@
       });
       bubble.appendChild(srcBox);
     }
+    if (msg.gh && msg.role !== "user") {
+      try { bubble.appendChild(renderGhData(msg.gh)); } catch(e){}
+    }
     wrap.appendChild(bubble);
 
     var msgIndex = activeChat().messages.indexOf(msg);
@@ -1077,6 +1233,7 @@
     note.className = "home-note";
     note.textContent = personaById(activeChat().persona).label + " mode · " +
       (searchOn ? "🌐 Internet search ON" : "Internet search OFF") +
+      " · 🐙 GitHub" + (ghConnected() ? " connect wela" : "") +
       " · Sinhala / Singlish / English · API key one na";
     hero.appendChild(orb); hero.appendChild(h1); hero.appendChild(sub); hero.appendChild(note);
     messagesEl.appendChild(hero);
@@ -1500,6 +1657,8 @@
     if (/^\s*(thawa|aye|saralawa|pahadili karanna|explain( karanna)?|example ekak|udaharanayak|eeka|eka) (kiyanna|denna|karanna)?[\s!.?]*$/.test(t)) return true;
     /* memory / todo / reminder commands */
     if (/(mathaka thiyaganna|wada list|reminder|todo|mathak karanna|mage gana|mata gana)/.test(t)) return true;
+    /* GitHub dewal local API eken; internet search ona na */
+    if (/(github|git hub|\brepos?\b|\bissues?\b|\bcommits?\b|pull request)/.test(t)) return true;
     /* local commands (time/date/timer/calc/battery/weather/open) */
     if (/(welawa|welaawa|what time|timer|alarm|battery|battari|weather|wahinawada|ada dawasa|dawasa mokakda|date eka)/.test(t)) return true;
     if (/(youtube|whatsapp|google|research).*(open|yanna)/.test(t) || /(open karanna|open karannako)/.test(t)) return true;
@@ -1860,11 +2019,1156 @@
       speak("Timer eka iwaraí, Madusara.");
     }, 500);
   }
+  /* ---------- GitHub (api.github.com direct; token eka ethanata witharai) ---------- */
+  var GH_API = "https://api.github.com";
+  var GH_TOKEN_KEY = "javes-github-token-v1";
+  var GH_PROFILE_KEY = "javes-github-profile-v1";
+  var GH_USER_KEY = "javes-github-username-v1";
+  var GH_REPO_KEY = "javes-github-default-repo-v1";
+  var GH_LAST_REPO_KEY = "javes-github-last-repo-v1";
+  var GH_DEFAULT_USER = "rawanasearch";
+  var GH_DEFAULT_REPO = "rawanasearch/RESearch";
+  var ghPanelMsgEl = $("ghPanelMsg");
+
+  function ghToken(){ return read(GH_TOKEN_KEY) || ""; }
+  function ghProfile(){
+    try { var p = JSON.parse(read(GH_PROFILE_KEY) || "null"); return (p && p.login) ? p : null; }
+    catch(e){ return null; }
+  }
+  function ghConnected(){ return !!ghToken(); }
+  function ghUsername(){
+    var el = $("ghUsername");
+    var v = (el && el.value.trim()) || read(GH_USER_KEY) || GH_DEFAULT_USER;
+    return v.replace(/^@/, "");
+  }
+  function ghParseFullRepo(str){
+    var m = String(str || "").trim().match(/^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9_.-]+)$/);
+    return m ? { owner:m[1], repo:m[2].replace(/\.git$/i, "") } : null;
+  }
+  function ghDefaultRepo(){
+    var el = $("ghDefaultRepo");
+    return ghParseFullRepo((el && el.value) || read(GH_REPO_KEY) || GH_DEFAULT_REPO) ||
+           ghParseFullRepo(GH_DEFAULT_REPO);
+  }
+  function ghLastRepo(){
+    return ghParseFullRepo(read(GH_LAST_REPO_KEY) || "") || ghDefaultRepo();
+  }
+  function ghSetLastRepo(owner, repo){ store(GH_LAST_REPO_KEY, owner + "/" + repo); }
+  function ghPanelNote(text){ if (ghPanelMsgEl) ghPanelMsgEl.textContent = text || ""; }
+
+  function renderGhPanel(){
+    var profile = ghProfile();
+    var connected = ghConnected();
+    var loginEl = $("ghLogin"), stateEl = $("ghState"), avatarEl = $("ghAvatar");
+    var chip = $("ghChip"), chipLabel = $("ghChipLabel");
+    var toggle = $("ghConnectToggle"), disconnect = $("ghDisconnectBtn");
+    if (connected && profile) {
+      loginEl.textContent = "@" + profile.login + (profile.name ? " — " + profile.name : "");
+      stateEl.textContent = "✅ Connect wela thiyenne — private reposuth penawa";
+      stateEl.className = "gh-state on";
+      if (profile.avatar_url && /^https:\/\//.test(profile.avatar_url)) {
+        avatarEl.src = profile.avatar_url; avatarEl.hidden = false;
+      } else avatarEl.hidden = true;
+      chipLabel.textContent = "🐙 GitHub: @" + profile.login;
+    } else {
+      loginEl.textContent = "@" + ghUsername();
+      stateEl.textContent = "Connect karala na — public repos witharai penne";
+      stateEl.className = "gh-state";
+      avatarEl.hidden = true; avatarEl.removeAttribute("src");
+      chipLabel.textContent = "🐙 GitHub";
+    }
+    chip.classList.toggle("connected", connected);
+    toggle.textContent = connected ? "Wena account ekak connect karanna" : "GitHub account eka connect karanna";
+    disconnect.hidden = !connected;
+  }
+  function openGhPanel(showConnect){
+    if (window.innerWidth <= 860) { sidebar.classList.add("open"); scrim.classList.add("show"); }
+    var panel = $("ghPanel");
+    if (showConnect) {
+      $("ghConnectBox").hidden = false;
+      $("ghConnectToggle").setAttribute("aria-expanded", "true");
+    }
+    setTimeout(function(){
+      try { panel.scrollIntoView({ block:"start", behavior:"smooth" }); } catch(e){ panel.scrollIntoView(); }
+      panel.classList.add("flash");
+      setTimeout(function(){ panel.classList.remove("flash"); }, 1600);
+      if (showConnect && !ghConnected()) $("ghTokenInput").focus();
+    }, 60);
+  }
+
+  /* Token eka yanne api.github.com ekata witharai. Wena thanakata kawadawath na. */
+  function ghFetch(path, opts){
+    opts = opts || {};
+    if (String(path).charAt(0) !== "/") return Promise.reject(new Error("bad-path"));
+    var headers = {
+      "Accept": opts.raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+    var token = (opts.tokenOverride !== undefined) ? opts.tokenOverride : ghToken();
+    if (token) headers["Authorization"] = "Bearer " + token;
+    var fetchOpts = { method: opts.method || "GET", headers:headers };
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      fetchOpts.body = JSON.stringify(opts.body);
+    }
+    return fetchWithTimeout(GH_API + path, fetchOpts, 30000).then(function(res){
+      var remaining = res.headers.get("x-ratelimit-remaining");
+      var parse = opts.raw ? res.text() : res.json().catch(function(){ return null; });
+      return parse.then(function(data){
+        if (!res.ok) {
+          var err = new Error("github-" + res.status);
+          err.ghStatus = res.status;
+          err.ghMessage = (data && data.message) || "";
+          err.ghRemaining = remaining;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+  function ghErrorText(err){
+    var status = err && err.ghStatus;
+    if (status === 401) return "GitHub token eka waradi ho expire wela, Madusara. Disconnect karala aluth token ekakin aye connect karanna.";
+    if (status === 403 || status === 429) {
+      if (String(err.ghRemaining) === "0" || /rate limit/i.test(err.ghMessage || ""))
+        return "GitHub limit eka iwaraí, Madusara. Tikak welawak inna" + (ghConnected() ? "." : ", nathnam account eka connect karanna — ethakota limit eka wadi.");
+      return "GitHub eken meka karanna permission na, Madusara. Token eke permissions (Contents / Issues: Read and write) saha thorapu repos check karanna.";
+    }
+    if (status === 404) return "Eka GitHub eke hambune na, Madusara. Repo/file nama hari da balanna" + (ghConnected() ? "." : " — private repo ekak nam account eka connect karanna ona.");
+    if (status === 422) return "GitHub eka meka accept kale na, Madusara" + (err.ghMessage ? " (" + err.ghMessage + ")" : "") + ". Wisthara check karala aye try karanna.";
+    if (status) return "GitHub error ekak awa, Madusara (HTTP " + status + "). Tikak welawakin aye try karanna.";
+    return "GitHub ekata connect wenna bari una, Madusara. Internet connection eka check karala aye try karanna.";
+  }
+  function ghFail(err, opts){
+    removeTyping();
+    var text = ghErrorText(err);
+    addMessageEl({ role:"assistant", content:text }, true);
+    setStatus("Ready — prashnayak ahanna");
+    if (opts && opts.voice) afterReply(text, opts);
+  }
+  function ghRun(label, work, opts){
+    setBusy(true, label);
+    addTyping(label);
+    return Promise.resolve().then(work).then(function(){
+      removeTyping();
+    }).catch(function(err){
+      ghFail(err, opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
+  function ghPost(content, ghData, ghContext){
+    var botMsg = { role:"assistant", content:content, kind:"github" };
+    if (ghData) botMsg.gh = ghData;
+    if (ghContext) botMsg.ghContext = String(ghContext).slice(0, 7500);
+    pushMessage(botMsg);
+    addMessageEl(botMsg);
+    setStatus("Ready — prashnayak ahanna");
+    return botMsg;
+  }
+
+  /* ---------- GitHub data -> cards (API text okkoma textContent walin) ---------- */
+  function ghEl(tag, cls, text){
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  function ghSafeUrl(url){
+    return /^https:\/\/github\.com\//.test(String(url || "")) ? String(url) : null;
+  }
+  function ghWhen(iso){
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    var days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days <= 0) return "ada";
+    if (days === 1) return "iye";
+    if (days < 30) return "dawas " + days + "kata kalin";
+    return d.toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" });
+  }
+  function ghRepoItem(r){
+    return {
+      owner: (r.owner && r.owner.login) || "", name: r.name || "",
+      full: r.full_name || ((r.owner && r.owner.login) + "/" + r.name),
+      desc: String(r.description || "").slice(0, 300),
+      lang: r.language || "", stars: r.stargazers_count || 0, forks: r.forks_count || 0,
+      issues: r.open_issues_count || 0, updated: r.updated_at || "",
+      priv: !!r.private, url: r.html_url || "", branch: r.default_branch || "main"
+    };
+  }
+  function ghIssueItem(i, isPr){
+    return {
+      number: i.number, title: String(i.title || "").slice(0, 220), url: i.html_url || "",
+      author: (i.user && i.user.login) || "", created: i.created_at || "",
+      comments: i.comments || 0, isPr: !!isPr, draft: !!i.draft,
+      labels: (i.labels || []).map(function(l){ return typeof l === "string" ? l : l.name; }).filter(Boolean).slice(0, 4)
+    };
+  }
+  function ghActionBtn(label, action, owner, repo, path){
+    var b = ghEl("button", "", label);
+    b.type = "button";
+    b.setAttribute("data-gh-action", action);
+    if (owner) b.setAttribute("data-gh-owner", owner);
+    if (repo) b.setAttribute("data-gh-repo", repo);
+    if (path) b.setAttribute("data-gh-path", path);
+    return b;
+  }
+  function ghRepoCard(item){
+    var card = ghEl("div", "gh-card");
+    var top = ghEl("div", "gh-card-top");
+    var title = ghEl("div", "gh-card-title");
+    var url = ghSafeUrl(item.url);
+    if (url) {
+      var a = ghEl("a", "", "🐙 " + item.full);
+      a.href = url; a.target = "_blank"; a.rel = "noopener";
+      title.appendChild(a);
+    } else title.textContent = "🐙 " + item.full;
+    top.appendChild(title);
+    var badge = ghEl("span", "gh-badge" + (item.priv ? " private" : ""), item.priv ? "🔒 Private" : "Public");
+    top.appendChild(badge);
+    card.appendChild(top);
+    if (item.desc) card.appendChild(ghEl("p", "gh-desc", item.desc));
+    var meta = ghEl("div", "gh-meta");
+    if (item.lang) meta.appendChild(ghEl("span", "", "● " + item.lang));
+    meta.appendChild(ghEl("span", "", "★ " + item.stars));
+    meta.appendChild(ghEl("span", "", "Forks " + item.forks));
+    meta.appendChild(ghEl("span", "", "Open issues " + item.issues));
+    if (item.updated) meta.appendChild(ghEl("span", "", "Update: " + ghWhen(item.updated)));
+    card.appendChild(meta);
+    var actions = ghEl("div", "gh-card-actions");
+    actions.appendChild(ghActionBtn("Repo eka balanna", "view", item.owner, item.name));
+    actions.appendChild(ghActionBtn("Issues / PRs", "issues", item.owner, item.name));
+    actions.appendChild(ghActionBtn("Me repo eka gana ahanna", "ask-repo", item.owner, item.name));
+    if (url) {
+      var open = ghEl("a", "", "GitHub eke open karanna");
+      open.href = url; open.target = "_blank"; open.rel = "noopener";
+      actions.appendChild(open);
+    }
+    card.appendChild(actions);
+    return card;
+  }
+  function ghIssueCard(item, owner, repo){
+    var card = ghEl("div", "gh-card");
+    var top = ghEl("div", "gh-card-top");
+    var title = ghEl("div", "gh-card-title");
+    var url = ghSafeUrl(item.url);
+    var label = "#" + item.number + " " + item.title;
+    if (url) {
+      var a = ghEl("a", "", label);
+      a.href = url; a.target = "_blank"; a.rel = "noopener";
+      title.appendChild(a);
+    } else title.textContent = label;
+    top.appendChild(title);
+    top.appendChild(ghEl("span", "gh-badge " + (item.isPr ? "pr" : "open"),
+      item.isPr ? (item.draft ? "Draft PR" : "Pull request") : "Issue"));
+    card.appendChild(top);
+    var meta = ghEl("div", "gh-meta");
+    if (owner && repo) meta.appendChild(ghEl("span", "", owner + "/" + repo));
+    if (item.author) meta.appendChild(ghEl("span", "", "@" + item.author));
+    if (item.created) meta.appendChild(ghEl("span", "", ghWhen(item.created)));
+    meta.appendChild(ghEl("span", "", "Comments " + item.comments));
+    item.labels.forEach(function(l){ meta.appendChild(ghEl("span", "", "[" + l + "]")); });
+    card.appendChild(meta);
+    return card;
+  }
+  function ghCommitList(commits){
+    var box = ghEl("div", "");
+    if (!commits.length) { box.appendChild(ghEl("p", "gh-msg-note", "Commits na.")); return box; }
+    commits.forEach(function(c){
+      var row = ghEl("div", "gh-commit");
+      row.appendChild(ghEl("span", "sha", String(c.sha || "").slice(0, 7)));
+      var cm = ghEl("div", "cm");
+      var url = ghSafeUrl(c.url);
+      var firstLine = String(c.message || "").split("\n")[0].slice(0, 160);
+      if (url) {
+        var a = ghEl("a", "", firstLine);
+        a.href = url; a.target = "_blank"; a.rel = "noopener";
+        cm.appendChild(a);
+      } else cm.appendChild(ghEl("span", "", firstLine));
+      cm.appendChild(ghEl("div", "cd", (c.author ? c.author + " · " : "") + ghWhen(c.date)));
+      row.appendChild(cm);
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function ghFileList(owner, repo, files){
+    var box = ghEl("div", "gh-file-list");
+    if (!files.length) { box.appendChild(ghEl("p", "gh-msg-note", "Files na.")); return box; }
+    files.forEach(function(f){
+      var b = ghEl("button", "gh-file-btn");
+      b.type = "button";
+      b.setAttribute("data-gh-action", f.type === "dir" ? "dir" : "file");
+      b.setAttribute("data-gh-owner", owner);
+      b.setAttribute("data-gh-repo", repo);
+      b.setAttribute("data-gh-path", f.path);
+      b.appendChild(ghEl("span", "", f.type === "dir" ? "📁" : "📄"));
+      b.appendChild(ghEl("span", "fn", f.name));
+      if (f.type !== "dir" && f.size != null)
+        b.appendChild(ghEl("span", "fs", f.size > 1024 ? Math.round(f.size / 1024) + " KB" : f.size + " B"));
+      box.appendChild(b);
+    });
+    return box;
+  }
+  function ghSection(title, child){
+    var sec = ghEl("div", "gh-section");
+    sec.appendChild(ghEl("h4", "", title));
+    sec.appendChild(child);
+    return sec;
+  }
+  function renderGhData(gh){
+    var root = ghEl("div", "");
+    if (gh.kind === "repos" || gh.kind === "search") {
+      var list = ghEl("div", "gh-list");
+      (gh.items || []).forEach(function(item){ list.appendChild(ghRepoCard(item)); });
+      root.appendChild(list);
+      if (gh.note) root.appendChild(ghEl("p", "gh-msg-note", gh.note));
+    } else if (gh.kind === "repo") {
+      var rlist = ghEl("div", "gh-list");
+      rlist.appendChild(ghRepoCard(gh.repo));
+      root.appendChild(rlist);
+      if (gh.repo.priv)
+        root.appendChild(ghEl("p", "gh-msg-note", "🔒 Meeka private repo ekak. Oba me repo eka gana prashnayak ahuwaoth witharak, uththara denna repo wisthara AI ekata yanawa."));
+      if (gh.readme)
+        root.appendChild(ghSection("README eka", ghEl("div", "gh-excerpt", gh.readme)));
+      root.appendChild(ghSection("Files (root eke)", ghFileList(gh.repo.owner, gh.repo.name, gh.files || [])));
+      root.appendChild(ghSection("Aluthma commits", ghCommitList(gh.commits || [])));
+      var ilist = ghEl("div", "gh-list");
+      (gh.issues || []).forEach(function(i){ ilist.appendChild(ghIssueCard(i, gh.repo.owner, gh.repo.name)); });
+      if (!(gh.issues || []).length) ilist.appendChild(ghEl("p", "gh-msg-note", "Open issues na. Hondai!"));
+      root.appendChild(ghSection("Open issues", ilist));
+      var plist = ghEl("div", "gh-list");
+      (gh.pulls || []).forEach(function(i){ plist.appendChild(ghIssueCard(i, gh.repo.owner, gh.repo.name)); });
+      if (!(gh.pulls || []).length) plist.appendChild(ghEl("p", "gh-msg-note", "Open pull requests na."));
+      root.appendChild(ghSection("Pull requests", plist));
+    } else if (gh.kind === "issues") {
+      var i2 = ghEl("div", "gh-list");
+      (gh.issues || []).forEach(function(i){ i2.appendChild(ghIssueCard(i, gh.owner, gh.repo)); });
+      if (!(gh.issues || []).length) i2.appendChild(ghEl("p", "gh-msg-note", "Open issues na. Hondai!"));
+      root.appendChild(ghSection("Open issues — " + gh.owner + "/" + gh.repo, i2));
+      var p2 = ghEl("div", "gh-list");
+      (gh.pulls || []).forEach(function(i){ p2.appendChild(ghIssueCard(i, gh.owner, gh.repo)); });
+      if (!(gh.pulls || []).length) p2.appendChild(ghEl("p", "gh-msg-note", "Open pull requests na."));
+      root.appendChild(ghSection("Pull requests", p2));
+    } else if (gh.kind === "commits") {
+      root.appendChild(ghSection("Aluthma commits — " + gh.owner + "/" + gh.repo, ghCommitList(gh.commits || [])));
+    } else if (gh.kind === "files") {
+      root.appendChild(ghSection("📁 " + gh.owner + "/" + gh.repo + (gh.path ? " / " + gh.path : ""),
+        ghFileList(gh.owner, gh.repo, gh.files || [])));
+    } else if (gh.kind === "file") {
+      var card = ghEl("div", "gh-card");
+      var top = ghEl("div", "gh-card-top");
+      top.appendChild(ghEl("div", "gh-card-title", "📄 " + gh.path));
+      top.appendChild(ghEl("span", "gh-badge", gh.owner + "/" + gh.repo));
+      card.appendChild(top);
+      var actions = ghEl("div", "gh-card-actions");
+      actions.appendChild(ghActionBtn("Me file eka gana ahanna", "ask-file", gh.owner, gh.repo, gh.path));
+      var url = ghSafeUrl(gh.url);
+      if (url) {
+        var open = ghEl("a", "", "GitHub eke open karanna");
+        open.href = url; open.target = "_blank"; open.rel = "noopener";
+        actions.appendChild(open);
+      }
+      card.appendChild(actions);
+      root.appendChild(card);
+      root.appendChild(ghEl("div", "gh-excerpt mono", gh.excerpt || "(his file ekak)"));
+      if (gh.truncated) root.appendChild(ghEl("p", "gh-msg-note", "File eka loku nisa mul kotasa witharai pennanne."));
+    }
+    return root;
+  }
+
+  /* ---------- GitHub read actions ---------- */
+  function ghEncodePath(path){
+    return String(path).split("/").map(encodeURIComponent).join("/");
+  }
+  function ghListMyRepos(opts){
+    var profile = ghProfile();
+    var user = ghUsername();
+    var useMine = ghConnected() && profile && user.toLowerCase() === profile.login.toLowerCase();
+    return ghRun("🐙 GitHub repos balanawa...", function(){
+      var path = useMine
+        ? "/user/repos?per_page=100&sort=updated&affiliation=owner"
+        : "/users/" + encodeURIComponent(user) + "/repos?per_page=100&sort=updated";
+      return ghFetch(path).then(function(repos){
+        var items = (repos || []).map(ghRepoItem);
+        var shown = items.slice(0, 30);
+        var privCount = items.filter(function(r){ return r.priv; }).length;
+        var intro = useMine
+          ? "**Obage GitHub repos, Madusara** (@" + profile.login + ") — repo " + items.length + "k" +
+            (privCount ? ", eken " + privCount + "k private 🔒" : "") + ":"
+          : "**@" + user + " ge public repos** — repo " + items.length + "k:";
+        if (!items.length) intro += "\n\nRepo ekakwath na.";
+        ghPost(intro, { kind:"repos", items:shown,
+          note: items.length > shown.length ? "Aluthma repo " + shown.length + " witharai pennanne (okkoma " + items.length + ")." : "" });
+        afterReply("Obage repos pennuwa, Madusara. Repo " + items.length + "k thiyenawa.", opts);
+      });
+    }, opts);
+  }
+  function ghSearchRepos(query, opts){
+    return ghRun("🐙 GitHub eke hoyanawa...", function(){
+      return ghFetch("/search/repositories?q=" + encodeURIComponent(query) + "&per_page=10").then(function(data){
+        var items = ((data && data.items) || []).map(ghRepoItem);
+        ghPost(items.length
+          ? "**GitHub search:** “" + query + "” — results " + (data.total_count || items.length) + "k, mul " + items.length + " pennanawa:"
+          : "**GitHub search:** “" + query + "” walata repo ekak hambune na, Madusara.",
+          { kind:"search", items:items });
+        afterReply("GitHub eke hoyala results pennuwa, Madusara.", opts);
+      });
+    }, opts);
+  }
+  function ghFetchIssues(owner, repo){
+    var base = "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
+    return Promise.all([
+      ghFetch(base + "/issues?state=open&per_page=10").catch(function(){ return []; }),
+      ghFetch(base + "/pulls?state=open&per_page=10").catch(function(){ return []; })
+    ]).then(function(res){
+      return {
+        issues: (res[0] || []).filter(function(i){ return !i.pull_request; }).map(function(i){ return ghIssueItem(i, false); }),
+        pulls: (res[1] || []).map(function(i){ return ghIssueItem(i, true); })
+      };
+    });
+  }
+  function ghListIssues(owner, repo, opts){
+    ghSetLastRepo(owner, repo);
+    return ghRun("🐙 Issues balanawa...", function(){
+      return ghFetchIssues(owner, repo).then(function(data){
+        ghPost("**" + owner + "/" + repo + "** — open issues " + data.issues.length +
+               "k, pull requests " + data.pulls.length + "k:",
+          { kind:"issues", owner:owner, repo:repo, issues:data.issues, pulls:data.pulls });
+        afterReply(owner + "/" + repo + " issues pennuwa, Madusara.", opts);
+      });
+    }, opts);
+  }
+  function ghMapCommits(list){
+    return (list || []).map(function(c){
+      return {
+        sha: c.sha || "",
+        message: (c.commit && c.commit.message) || "",
+        author: (c.author && c.author.login) || (c.commit && c.commit.author && c.commit.author.name) || "",
+        date: (c.commit && c.commit.author && c.commit.author.date) || "",
+        url: c.html_url || ""
+      };
+    });
+  }
+  function ghListCommits(owner, repo, opts){
+    ghSetLastRepo(owner, repo);
+    return ghRun("🐙 Commits balanawa...", function(){
+      return ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/commits?per_page=10")
+        .then(function(list){
+          ghPost("**" + owner + "/" + repo + "** aluthma commits:",
+            { kind:"commits", owner:owner, repo:repo, commits:ghMapCommits(list) });
+          afterReply("Commits pennuwa, Madusara.", opts);
+        });
+    }, opts);
+  }
+  function ghMapFiles(list){
+    return (list || []).filter(function(f){ return f && f.name; }).map(function(f){
+      return { name:f.name, path:f.path, type:f.type, size:f.size };
+    }).sort(function(a, b){
+      if ((a.type === "dir") !== (b.type === "dir")) return a.type === "dir" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }
+  function ghListFiles(owner, repo, path, opts){
+    ghSetLastRepo(owner, repo);
+    return ghRun("🐙 Files balanawa...", function(){
+      return ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) +
+                     "/contents/" + ghEncodePath(path)).then(function(list){
+        if (!Array.isArray(list)) throw new Error("not-dir");
+        ghPost("**" + owner + "/" + repo + "**" + (path ? " / " + path : "") + " athule thiyena files:",
+          { kind:"files", owner:owner, repo:repo, path:path, files:ghMapFiles(list) });
+      });
+    }, opts);
+  }
+  function ghFetchRepoBundle(owner, repo){
+    var base = "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
+    return Promise.all([
+      ghFetch(base),
+      ghFetch(base + "/readme", { raw:true }).catch(function(){ return ""; }),
+      ghFetch(base + "/contents").catch(function(){ return []; }),
+      ghFetch(base + "/commits?per_page=5").catch(function(){ return []; }),
+      ghFetchIssues(owner, repo)
+    ]).then(function(res){
+      var item = ghRepoItem(res[0]);
+      var readme = String(res[1] || "");
+      var files = ghMapFiles(Array.isArray(res[2]) ? res[2] : []);
+      var commits = ghMapCommits(res[3]);
+      var context = "GitHub repository: " + item.full + (item.priv ? " (private)" : " (public)") +
+        "\nDescription: " + (item.desc || "-") +
+        "\nLanguage: " + (item.lang || "-") + ", stars: " + item.stars + ", forks: " + item.forks +
+        ", open issues: " + item.issues + ", default branch: " + item.branch +
+        "\nURL: " + item.url +
+        "\nFiles (root): " + files.map(function(f){ return f.path + (f.type === "dir" ? "/" : ""); }).join(", ") +
+        "\nRecent commits: " + commits.map(function(c){ return String(c.sha).slice(0, 7) + " " + String(c.message).split("\n")[0]; }).join(" | ") +
+        "\nOpen issues: " + res[4].issues.map(function(i){ return "#" + i.number + " " + i.title; }).join(" | ") +
+        "\n--- README ---\n" + readme.slice(0, 4500);
+      return {
+        repo:item, readme:readme.slice(0, 1600), files:files, commits:commits,
+        issues:res[4].issues, pulls:res[4].pulls, context:context
+      };
+    });
+  }
+  function ghViewRepo(owner, repo, opts){
+    ghSetLastRepo(owner, repo);
+    return ghRun("🐙 Repo eka balanawa...", function(){
+      return ghFetchRepoBundle(owner, repo).then(function(b){
+        ghPost("**🐙 " + b.repo.full + "**" + (b.repo.desc ? " — " + b.repo.desc : "") +
+               "\n\nFile ekak obala balanna puluwan. Me repo eka gana prashnayak ahannath puluwan: “me repo eka gana kiyanna”.",
+          { kind:"repo", repo:b.repo, readme:b.readme, files:b.files, commits:b.commits,
+            issues:b.issues, pulls:b.pulls },
+          b.context);
+        afterReply(b.repo.full + " repo eka pennuwa, Madusara.", opts);
+      });
+    }, opts);
+  }
+  function ghFetchFile(owner, repo, path){
+    return ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) +
+                   "/contents/" + ghEncodePath(path), { raw:true }).then(function(text){
+      text = String(text || "");
+      if (text.indexOf("\u0000") !== -1) throw new Error("binary");
+      return text;
+    });
+  }
+  function ghViewFile(owner, repo, path, opts){
+    ghSetLastRepo(owner, repo);
+    return ghRun("🐙 File eka kiyawanawa...", function(){
+      return ghFetchFile(owner, repo, path).then(function(text){
+        var url = "https://github.com/" + owner + "/" + repo + "/blob/HEAD/" + ghEncodePath(path);
+        ghPost("**📄 " + path + "** (" + owner + "/" + repo + ") — prashnayak ahanna puluwan: “me file eka gana kiyanna”.",
+          { kind:"file", owner:owner, repo:repo, path:path, url:url,
+            excerpt:text.slice(0, 4000), truncated:text.length > 4000 },
+          "GitHub file: " + owner + "/" + repo + "/" + path + "\n---\n" + text.slice(0, 6500));
+        afterReply(path + " file eka pennuwa, Madusara.", opts);
+      });
+    }, opts);
+  }
+  function ghLastContext(){
+    var msgs = activeChat().messages;
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].ghContext) return msgs[i].ghContext;
+    }
+    return "";
+  }
+  function ghAnswerWithContext(text, opts, context){
+    setBusy(true, "Hithanawa... GitHub wisthara balala uththara denawa");
+    runStreamedChat(context, false).then(function(result){
+      finishChatReply(result, null, opts);
+    }).catch(function(){
+      failMessage(opts);
+    }).then(function(){ setBusy(false); if (!voiceMode) input.focus(); });
+  }
+  function ghAskAboutRepo(owner, repo, text, opts){
+    ghSetLastRepo(owner, repo);
+    setBusy(true, "🐙 Repo eka balanawa...");
+    addTyping("🐙 Repo eka balanawa...");
+    ghFetchRepoBundle(owner, repo).then(function(b){
+      removeTyping();
+      ghAnswerWithContext(text, opts, b.context);
+    }).catch(function(err){
+      setBusy(false);
+      ghFail(err, opts);
+    });
+  }
+  function ghAskAboutFile(owner, repo, path, text, opts){
+    ghSetLastRepo(owner, repo);
+    setBusy(true, "🐙 File eka kiyawanawa...");
+    addTyping("🐙 File eka kiyawanawa...");
+    ghFetchFile(owner, repo, path).then(function(fileText){
+      removeTyping();
+      ghAnswerWithContext(text, opts,
+        "GitHub file: " + owner + "/" + repo + "/" + path + "\n---\n" + fileText.slice(0, 6500));
+    }).catch(function(err){
+      setBusy(false);
+      ghFail(err, opts);
+    });
+  }
+
+  /* ---------- Confirmation card (issue / file danna kalin hamawelawema) ---------- */
+  function ghConfirmCard(cfg){
+    leaveHome();
+    var wrap = ghEl("div", "msg bot");
+    var who = ghEl("div", "who", "JAVES");
+    wrap.appendChild(who);
+    var card = ghEl("div", "gh-confirm");
+    card.appendChild(ghEl("h4", "", cfg.title));
+    var sub = ghEl("p", "gh-confirm-sub", cfg.sub || "");
+    card.appendChild(sub);
+    if (cfg.rows && cfg.rows.length) {
+      var rows = ghEl("div", "gh-confirm-rows");
+      cfg.rows.forEach(function(r){
+        var row = ghEl("div", "row");
+        row.appendChild(ghEl("span", "k", r[0]));
+        row.appendChild(ghEl("span", "v", r[1]));
+        rows.appendChild(row);
+      });
+      card.appendChild(rows);
+    }
+    var inputEls = {};
+    (cfg.inputs || []).forEach(function(inp){
+      var lab = ghEl("label", "", inp.label);
+      var el = document.createElement("input");
+      el.type = "text";
+      el.value = inp.value || "";
+      el.placeholder = inp.placeholder || "";
+      el.autocomplete = "off";
+      el.setAttribute("autocapitalize", "none");
+      el.spellcheck = false;
+      lab.appendChild(el);
+      card.appendChild(lab);
+      inputEls[inp.id] = el;
+    });
+    if (cfg.preview) card.appendChild(ghEl("div", "gh-excerpt" + (cfg.previewMono ? " mono" : ""), cfg.preview));
+    var errLine = ghEl("p", "gh-msg-note", "");
+    errLine.style.color = "#c0392b";
+    errLine.hidden = true;
+    card.appendChild(errLine);
+    var actions = ghEl("div", "gh-confirm-actions");
+    var yes = ghEl("button", "yes", cfg.confirmLabel || "Ow, karanna");
+    yes.type = "button";
+    var no = ghEl("button", "no", "Cancel — epa");
+    no.type = "button";
+    actions.appendChild(yes);
+    actions.appendChild(no);
+    card.appendChild(actions);
+    wrap.appendChild(card);
+    messagesEl.appendChild(wrap);
+    scrollToBottom();
+    function setDisabled(on){
+      yes.disabled = on; no.disabled = on;
+      Object.keys(inputEls).forEach(function(k){ inputEls[k].disabled = on; });
+    }
+    no.addEventListener("click", function(){
+      setDisabled(true);
+      card.classList.add("done");
+      sub.textContent = "Cancel kala, Madusara. GitHub ekata mukuth giye na.";
+      actions.remove();
+      setStatus("Ready — prashnayak ahanna");
+    });
+    yes.addEventListener("click", function(){
+      var values = {};
+      Object.keys(inputEls).forEach(function(k){ values[k] = inputEls[k].value.trim(); });
+      var invalid = cfg.validate ? cfg.validate(values) : "";
+      if (invalid) {
+        errLine.textContent = invalid;
+        errLine.hidden = false;
+        return;
+      }
+      errLine.hidden = true;
+      setDisabled(true);
+      yes.textContent = "Yawamin...";
+      setStatus("🐙 GitHub ekata yawamin...");
+      Promise.resolve().then(function(){ return cfg.onConfirm(values); }).then(function(doneText){
+        card.classList.add("done");
+        sub.textContent = doneText || "Iwaraí, Madusara ✅";
+        actions.remove();
+        setStatus("Ready — prashnayak ahanna");
+        scrollToBottom();
+      }).catch(function(err){
+        setDisabled(false);
+        yes.textContent = cfg.confirmLabel || "Ow, karanna";
+        errLine.textContent = ghErrorText(err);
+        errLine.hidden = false;
+        setStatus("Ready — prashnayak ahanna");
+      });
+    });
+    return wrap;
+  }
+  function ghNeedConnect(opts){
+    openGhPanel(true);
+    localReply("", "Ekata mulin **GitHub account eka connect karanna ona**, Madusara. Panel eka open kala — steps tika follow karala token eka paste karanna. Token eka chat eke type karanna epa.", opts);
+  }
+  function ghProposeIssue(owner, repo, title, body, opts){
+    if (!ghConnected()) { ghNeedConnect(opts); return; }
+    ghSetLastRepo(owner, repo);
+    ghConfirmCard({
+      title: "🐙 Issue ekak danna da?",
+      sub: "Me issue eka GitHub ekata yawanawa. Hari nam witharak confirm karanna.",
+      rows: [["Repo", owner + "/" + repo], ["Title", title]],
+      preview: body || "(body ekak na)",
+      confirmLabel: "Ow, issue eka danna",
+      onConfirm: function(){
+        return ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/issues", {
+          method:"POST", body:{ title:title, body:body || "" }
+        }).then(function(issue){
+          var url = ghSafeUrl(issue.html_url);
+          ghPost("✅ **Issue eka damma, Madusara:** #" + issue.number + " " + title +
+                 (url ? "\n\n" + url : ""));
+          afterReply("Issue eka damma, Madusara. Number eka " + issue.number + ".", opts);
+          return "Issue eka damma ✅ (#" + issue.number + ")";
+        });
+      }
+    });
+  }
+  function ghB64Encode(text){
+    var bytes = new TextEncoder().encode(text);
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+  function ghWriteFile(owner, repo, path, content, message){
+    var apiPath = "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) +
+                  "/contents/" + ghEncodePath(path);
+    return ghFetch(apiPath).then(function(existing){
+      return existing && existing.sha ? existing.sha : null;
+    }, function(err){
+      if (err && err.ghStatus === 404) return null;
+      throw err;
+    }).then(function(sha){
+      var body = { message: message || ("JAVES: " + (sha ? "update " : "add ") + path),
+                   content: ghB64Encode(content) };
+      if (sha) body.sha = sha;
+      return ghFetch(apiPath, { method:"PUT", body:body }).then(function(res){
+        return { created: !sha, res: res };
+      });
+    });
+  }
+  function ghFileDone(owner, repo, path, result, opts){
+    var url = result.res && result.res.content && ghSafeUrl(result.res.content.html_url);
+    ghPost("✅ **File eka " + (result.created ? "haduwa" : "update kala") + ", Madusara:** `" + path +
+           "` (" + owner + "/" + repo + ")" + (url ? "\n\n" + url : ""));
+    afterReply("File eka GitHub ekata damma, Madusara.", opts);
+    return "File eka damma ✅";
+  }
+  function ghProposeFile(owner, repo, path, content, opts){
+    if (!ghConnected()) { ghNeedConnect(opts); return; }
+    ghSetLastRepo(owner, repo);
+    setBusy(true, "🐙 File eka thiyenawada balanawa...");
+    ghFetch("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) +
+            "/contents/" + ghEncodePath(path)).then(function(existing){
+      return !!(existing && existing.sha);
+    }, function(err){
+      if (err && err.ghStatus === 404) return false;
+      throw err;
+    }).then(function(exists){
+      setBusy(false);
+      ghConfirmCard({
+        title: exists ? "🐙 File eka update karanna da?" : "🐙 Aluth file ekak hadanna da?",
+        sub: exists
+          ? "Me file eka danatamath thiyenawa. Confirm kaloth athule thiyena de aluth content eken replace wenawa."
+          : "Me aluth file eka repo ekata danawa. Hari nam witharak confirm karanna.",
+        rows: [["Repo", owner + "/" + repo], ["Path", path],
+               ["Wada", exists ? "Update karanawa" : "Aluth file ekak hadanawa"],
+               ["Size", content.length + " characters"]],
+        inputs: [{ id:"message", label:"Commit message eka",
+                   value:"JAVES: " + (exists ? "update " : "add ") + path }],
+        preview: content.slice(0, 900) + (content.length > 900 ? "\n…" : ""),
+        previewMono: true,
+        confirmLabel: exists ? "Ow, update karanna" : "Ow, file eka hadanna",
+        onConfirm: function(values){
+          return ghWriteFile(owner, repo, path, content, values.message).then(function(result){
+            return ghFileDone(owner, repo, path, result, opts);
+          });
+        }
+      });
+    }).catch(function(err){
+      setBusy(false);
+      ghFail(err, opts);
+    });
+  }
+  function ghSaveCodeCard(code, lang){
+    if (!ghConnected()) { ghNeedConnect({}); return; }
+    var ext = { javascript:"js", js:"js", html:"html", css:"css", python:"py", py:"py",
+                json:"json", markdown:"md", md:"md", java:"java", php:"php", c:"c", cpp:"cpp" }[lang] || "txt";
+    var last = ghLastRepo();
+    ghConfirmCard({
+      title: "🐙 Me code eka GitHub ekata danna da?",
+      sub: "Repo ekai file path ekai check karala confirm karanna. File eka thiyenawanam update wenawa, nathnam aluthin hadenawa.",
+      inputs: [
+        { id:"repo", label:"Repo eka (owner/repo)", value:last.owner + "/" + last.repo },
+        { id:"path", label:"File path eka", value:"javes-code." + ext },
+        { id:"message", label:"Commit message eka", value:"JAVES: add javes-code." + ext }
+      ],
+      preview: code.slice(0, 900) + (code.length > 900 ? "\n…" : ""),
+      previewMono: true,
+      confirmLabel: "Ow, GitHub ekata danna",
+      validate: function(values){
+        if (!ghParseFullRepo(values.repo)) return "Repo eka owner/repo widiyata liyanna (udaharana: rawanasearch/RESearch).";
+        if (!values.path || values.path.indexOf("..") !== -1) return "File path ekak liyanna (udaharana: notes/code.js).";
+        return "";
+      },
+      onConfirm: function(values){
+        var target = ghParseFullRepo(values.repo);
+        ghSetLastRepo(target.owner, target.repo);
+        return ghWriteFile(target.owner, target.repo, values.path, code, values.message)
+          .then(function(result){
+            return ghFileDone(target.owner, target.repo, values.path, result, {});
+          });
+      }
+    });
+  }
+
+  /* ---------- Connect / disconnect ---------- */
+  function ghConnect(){
+    var tokenEl = $("ghTokenInput");
+    var token = tokenEl.value.trim();
+    if (!token) { ghPanelNote("Token eka paste karanna, Madusara."); tokenEl.focus(); return; }
+    var btn = $("ghConnectBtn");
+    btn.disabled = true;
+    btn.textContent = "Check karanawa...";
+    ghPanelNote("GitHub ekka check karanawa...");
+    ghFetch("/user", { tokenOverride:token }).then(function(user){
+      store(GH_TOKEN_KEY, token);
+      store(GH_PROFILE_KEY, JSON.stringify({
+        login:user.login, name:user.name || "", avatar_url:user.avatar_url || ""
+      }));
+      store(GH_USER_KEY, user.login);
+      $("ghUsername").value = user.login;
+      tokenEl.value = "";
+      $("ghConnectBox").hidden = true;
+      $("ghConnectToggle").setAttribute("aria-expanded", "false");
+      renderGhPanel();
+      ghPanelNote("✅ Connect una, @" + user.login);
+      setStatus("🐙 GitHub connect una — @" + user.login);
+      ghPost("✅ **GitHub connect una, Madusara!** @" + user.login +
+             "\n\nDan mata puluwan: private reposuth balanna, issue danna, file hadanna/update karanna (hamawelawema oba confirm kalama witharai). Token eka me phone eke witharai save wela thiyenne.");
+    }).catch(function(err){
+      ghPanelNote(ghErrorText(err));
+      setStatus("GitHub connect wenna bari una");
+    }).then(function(){
+      btn.disabled = false;
+      btn.textContent = "Connect karanna";
+    });
+  }
+  function ghDisconnect(){
+    try {
+      localStorage.removeItem(GH_TOKEN_KEY);
+      localStorage.removeItem(GH_PROFILE_KEY);
+    } catch(e){}
+    $("ghTokenInput").value = "";
+    renderGhPanel();
+    ghPanelNote("Disconnect kala. Token eka me phone eken makuwa.");
+    setStatus("GitHub disconnect kala");
+    ghPost("GitHub disconnect kala, Madusara. Token eka me phone eken makuwa. Public repos thama balanna puluwan.");
+  }
+
+  /* ---------- Panel + card buttons ---------- */
+  function ghInitPanel(){
+    var userEl = $("ghUsername"), repoEl = $("ghDefaultRepo");
+    userEl.value = read(GH_USER_KEY) || GH_DEFAULT_USER;
+    repoEl.value = read(GH_REPO_KEY) || GH_DEFAULT_REPO;
+    userEl.addEventListener("change", function(){
+      var v = userEl.value.trim().replace(/^@/, "");
+      if (v) { userEl.value = v; store(GH_USER_KEY, v); renderGhPanel(); }
+    });
+    repoEl.addEventListener("change", function(){
+      var parsed = ghParseFullRepo(repoEl.value);
+      if (parsed) {
+        repoEl.value = parsed.owner + "/" + parsed.repo;
+        store(GH_REPO_KEY, repoEl.value);
+        ghPanelNote("Default repo eka: " + repoEl.value);
+      } else {
+        ghPanelNote("Repo eka owner/repo widiyata liyanna (udaharana: rawanasearch/RESearch).");
+        repoEl.value = read(GH_REPO_KEY) || GH_DEFAULT_REPO;
+      }
+    });
+    $("ghChip").addEventListener("click", function(){ openGhPanel(false); });
+    $("ghConnectToggle").addEventListener("click", function(){
+      var box = $("ghConnectBox");
+      box.hidden = !box.hidden;
+      this.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+      if (!box.hidden) $("ghTokenInput").focus();
+    });
+    $("ghConnectBtn").addEventListener("click", ghConnect);
+    $("ghTokenInput").addEventListener("keydown", function(e){
+      if (e.key === "Enter") { e.preventDefault(); ghConnect(); }
+    });
+    $("ghDisconnectBtn").addEventListener("click", ghDisconnect);
+    $("ghReposBtn").addEventListener("click", function(){
+      if (busy) return;
+      closeSidebar();
+      ghListMyRepos({});
+    });
+    $("ghIssuesBtn").addEventListener("click", function(){
+      if (busy) return;
+      var target = ghDefaultRepo();
+      closeSidebar();
+      ghListIssues(target.owner, target.repo, {});
+    });
+    function doSearch(){
+      var q = $("ghSearchInput").value.trim();
+      if (!q || busy) return;
+      closeSidebar();
+      ghSearchRepos(q, {});
+    }
+    $("ghSearchBtn").addEventListener("click", doSearch);
+    $("ghSearchInput").addEventListener("keydown", function(e){
+      if (e.key === "Enter") { e.preventDefault(); doSearch(); }
+    });
+    renderGhPanel();
+  }
+  messagesEl.addEventListener("click", function(e){
+    var saveBtn = e.target.closest ? e.target.closest(".gh-save-code-btn") : null;
+    if (saveBtn) {
+      var code = codeRegistry[parseInt(saveBtn.getAttribute("data-ghsave"), 10)];
+      if (code != null) ghSaveCodeCard(code, saveBtn.getAttribute("data-ghlang") || "code");
+      return;
+    }
+    var btn = e.target.closest ? e.target.closest("[data-gh-action]") : null;
+    if (!btn || busy) return;
+    var action = btn.getAttribute("data-gh-action");
+    var owner = btn.getAttribute("data-gh-owner");
+    var repo = btn.getAttribute("data-gh-repo");
+    var path = btn.getAttribute("data-gh-path");
+    if (action === "view") ghViewRepo(owner, repo, {});
+    else if (action === "issues") ghListIssues(owner, repo, {});
+    else if (action === "commits") ghListCommits(owner, repo, {});
+    else if (action === "dir") ghListFiles(owner, repo, path, {});
+    else if (action === "file") ghViewFile(owner, repo, path, {});
+    else if (action === "ask-repo") {
+      input.value = "github eke " + owner + "/" + repo + " repo eka gana kiyanna";
+      charCountEl.textContent = String(input.value.length);
+      autoGrow(); input.focus();
+    } else if (action === "ask-file") {
+      input.value = "github eke " + owner + "/" + repo + " repo eke " + path + " file eka gana kiyanna";
+      charCountEl.textContent = String(input.value.length);
+      autoGrow(); input.focus();
+    }
+  });
+
+  /* ---------- Chat commands ---------- */
+  var GH_STOPWORDS = { mage:1, me:1, meeka:1, github:1, repo:1, repos:1, eka:1, eke:1,
+                       aluth:1, default:1, obage:1, oyage:1, the:1, my:1, a:1 };
+  function ghParseOwnerRepo(text){
+    var url = String(text).match(/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9_.-]+)/i);
+    if (url) return { owner:url[1], repo:url[2].replace(/\.git$/i, "") };
+    var m = String(text).match(/\b([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9_][A-Za-z0-9_.-]*)\b/);
+    if (m && !/\.(txt|md|js|mjs|html|css|json|py|png|jpg|jpeg|gif|svg)$/i.test(m[2]) &&
+        !GH_STOPWORDS[m[1].toLowerCase()]) {
+      return { owner:m[1], repo:m[2].replace(/\.git$/i, "") };
+    }
+    return null;
+  }
+  function ghParseNamedRepo(text){
+    var m = String(text).match(/\b([A-Za-z0-9][A-Za-z0-9_.-]*)\s+repo(?:\s|ekata|eke|eka|$)/i);
+    if (m && !GH_STOPWORDS[m[1].toLowerCase()]) {
+      return { owner:ghUsername(), repo:m[1] };
+    }
+    var def = ghDefaultRepo();
+    if (new RegExp("\\b" + def.repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(text)) return def;
+    return null;
+  }
+  function ghResolveRepo(text, fallback){
+    return ghParseOwnerRepo(text) || ghParseNamedRepo(text) || fallback || null;
+  }
+  function ghParseFilePath(text){
+    var m = String(text).match(/(?:path\s*[:=]\s*)?((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,10})\b/);
+    if (!m) return "";
+    var p = m[1];
+    /* owner/repo wage ekak file path ekak nemei */
+    if (/^[^/]+\/[^/.]+$/.test(p)) return "";
+    return p;
+  }
+  function ghHelpText(){
+    return "**🐙 GitHub walin mata karanna puluwan dewal, Madusara:**\n" +
+      "- “mage repos pennanna” — obage repos (connect kaloth private ewath)\n" +
+      "- “github eke RESearch repo eka balanna” — README, files, commits, issues\n" +
+      "- “github search ai chatbot” — GitHub eke repo hoyanna\n" +
+      "- “RESearch issues pennanna” / “commits pennanna”\n" +
+      "- “me repo eka gana kiyanna” — repo eka kiyawala explain karanawa\n" +
+      "- “issue ekak danna: title eka” — confirm kalama issue eka danawa (connect ona)\n" +
+      "- Code block ekaka **🐙 GitHub ekata danna** button eken file ekak hadanna/update karanna (connect ona)\n" +
+      "- “github connect karanna” — account eka connect karanna\n\n" +
+      (ghConnected()
+        ? "Dan connect wela thiyenne @" + (ghProfile() ? ghProfile().login : "") + " widiyata ✅"
+        : "Dan connect karala na — public repos balanna puluwan. Private/issue/file walata connect karanna.");
+  }
+  function tryGithubCommand(text, opts, claim){
+    var t = " " + text.toLowerCase().trim() + " ";
+    var mentionsGh = /github|git hub/.test(t);
+
+    /* Connect / disconnect / help */
+    if (mentionsGh && /(disconnect|ain karanna|makanna|log ?out)/.test(t)) {
+      claim();
+      if (ghConnected()) ghDisconnect();
+      else localReply(text, "GitHub connect karala na, Madusara.", opts);
+      return true;
+    }
+    if ((mentionsGh && /(connect|log ?in|login|account)/.test(t)) ||
+        /^\s*connect karanna\s*$/.test(t)) {
+      claim();
+      if (ghConnected()) {
+        localReply(text, "GitHub danatamath connect wela thiyenne, Madusara — @" +
+          (ghProfile() ? ghProfile().login : "") + " ✅ “Mage repos pennanna” kiyala balanna.", opts);
+      } else {
+        openGhPanel(true);
+        localReply(text, "Hari Madusara, **GitHub connect panel eka open kala** 🐙 Steps tika follow karala token eka paste karanna. Token eka oyage phone eke witharai save wenne — chat eke type karanna epa.", opts);
+      }
+      return true;
+    }
+    if (mentionsGh && /(monawada karanna|help|puluwan dewal|commands)/.test(t)) {
+      claim();
+      localReply(text, ghHelpText(), opts);
+      return true;
+    }
+
+    /* Issue ekak danna */
+    if (/(issue\s+(ekak|eka)\s+(danna|create|hadanna|open)|github\s+issue\s+(danna|create|hadanna)|create\s+(an?\s+)?issue)/.test(t)) {
+      claim();
+      var issueTarget = ghResolveRepo(text, ghLastRepo());
+      var rest = "";
+      var im = text.match(/issue(?:\s+ekak|\s+eka)?\s+(?:danna|create karanna|hadanna|open karanna)\s*[:\-]?\s*([\s\S]+)$/i) ||
+               text.match(/create\s+(?:an?\s+)?issue\s*[:\-]?\s*([\s\S]+)$/i);
+      if (im) rest = im[1].trim();
+      rest = rest.replace(/^[A-Za-z0-9_.-]+\s+repo\s+ekata\s*[:\-]?\s*/i, "")
+                 .replace(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\s+(?:repo\s+)?ekata\s*[:\-]?\s*/i, "").trim();
+      var title = rest, body = "";
+      var bodySplit = rest.split(/\bbody\s*:/i);
+      if (bodySplit.length > 1) {
+        title = bodySplit[0].replace(/[:\-\s]+$/, "").trim();
+        body = bodySplit.slice(1).join("body:").trim();
+      } else if (rest.indexOf("\n") !== -1) {
+        title = rest.split("\n")[0].trim();
+        body = rest.split("\n").slice(1).join("\n").trim();
+      }
+      title = title.replace(/^title\s*:\s*/i, "").slice(0, 200);
+      if (!title || title.length < 3) {
+        localReply(text, "Issue eke title eka kiyanna, Madusara. Udaharana: **“issue ekak danna: Login button eka wada na”** — repo eka wenas karanna ona nam “RESearch repo ekata issue ekak danna: …” kiyanna.", opts);
+        return true;
+      }
+      if (!body) body = "JAVES haraha damma issue ekak.";
+      ghProposeIssue(issueTarget.owner, issueTarget.repo, title, body, opts);
+      return true;
+    }
+
+    /* File ekak hadanna / update karanna (github mention ona) */
+    if (mentionsGh && /file/.test(t) && /(hadanna|create|update|liyanne|danna)/.test(t) &&
+        !/(balanna|kiyawanna|pennanna)/.test(t)) {
+      claim();
+      var fileTarget = ghResolveRepo(text, ghLastRepo());
+      var fpath = ghParseFilePath(text);
+      var content = "";
+      var cm = text.match(/(?:content|athule|text eka)\s*[:=]\s*([\s\S]+)$/i);
+      if (cm) content = cm[1].trim();
+      else if (fpath) {
+        var afterPath = text.slice(text.indexOf(fpath) + fpath.length);
+        var am = afterPath.match(/^\s*(?:file eka\s*)?(?:hadanna|update karanna|liyanne|danna)?\s*[:\-]\s*([\s\S]+)$/i);
+        if (am) content = am[1].trim();
+      }
+      content = content.replace(/^["“]|["”]$/g, "").trim();
+      if (!fpath || !content) {
+        localReply(text, "File eka danna path ekai content ekai ona, Madusara. Me widiyata kiyanna:\n\n`github file ekak hadanna path=notes/hello.txt content: Ayubowan!`\n\nNathnam code block ekaka **🐙 GitHub ekata danna** button eka obanna.", opts);
+        return true;
+      }
+      ghProposeFile(fileTarget.owner, fileTarget.repo, fpath, content, opts);
+      return true;
+    }
+
+    /* Search */
+    var searchQ = "";
+    var sm = text.match(/github\s+search\s*[:\-]?\s*(.+)$/i) ||
+             text.match(/github\s+eke\s+(.+?)\s+(?:hoyanna|search karanna)\s*$/i) ||
+             text.match(/github\s+(?:eke\s+)?hoyanna\s*[:\-]?\s*(.+)$/i);
+    if (sm) searchQ = sm[1].replace(/\brepos?\b/gi, " ").replace(/\s+/g, " ").trim();
+    if (searchQ) {
+      claim();
+      ghSearchRepos(searchQ, opts);
+      return true;
+    }
+
+    /* Repo / file eka gana prashna (context ekka uththara) */
+    var asksAbout = /(gana|explain|mokakda|karane|karanna|kiyanna|wisthara)/.test(t);
+    if (asksAbout && (mentionsGh || /\brepo\b/.test(t) || /\bfile\b/.test(t) ||
+        /(me repo|me file|me code|meka|meeka)/.test(t))) {
+      var askPath = ghParseFilePath(text);
+      var askTarget = ghResolveRepo(text, null);
+      if (askPath && /\bfile\b/.test(t)) {
+        claim();
+        var ft = askTarget || ghLastRepo();
+        ghAskAboutFile(ft.owner, ft.repo, askPath, text, opts);
+        return true;
+      }
+      if (askTarget && (mentionsGh || /\brepo\b/.test(t))) {
+        claim();
+        ghAskAboutRepo(askTarget.owner, askTarget.repo, text, opts);
+        return true;
+      }
+      var ctx = ghLastContext();
+      if (ctx && /(me repo|me file|me code|meka|meeka|repo eka|file eka)/.test(t)) {
+        claim();
+        ghAnswerWithContext(text, opts, ctx);
+        return true;
+      }
+      if (/\b(repo|file)\b/.test(t) && /(me repo|me file|repo eka|file eka)/.test(t)) {
+        claim();
+        localReply(text, "Mulin repo ekak balamu, Madusara: **“github eke RESearch repo eka balanna”** kiyanna, eta passe “me repo eka gana kiyanna” kiyala ahanna puluwan. Nathnam kelinma **“github eke RESearch repo eka gana kiyanna”** kiyannath puluwan.", opts);
+        return true;
+      }
+    }
+
+    /* Commits */
+    if (/\bcommits?\b/.test(t) && (mentionsGh || /\brepo\b/.test(t) || /(pennanna|balanna|kiyanna)/.test(t))) {
+      claim();
+      var cTarget = ghResolveRepo(text, ghLastRepo());
+      ghListCommits(cTarget.owner, cTarget.repo, opts);
+      return true;
+    }
+    /* Issues / PRs list */
+    if ((/\bissues?\b/.test(t) || /pull requests?|\bprs?\b/.test(t)) &&
+        (mentionsGh || /\brepo\b/.test(t) || /(pennanna|balanna|kiyanna|monawada)/.test(t))) {
+      claim();
+      var iTarget = ghResolveRepo(text, ghLastRepo());
+      ghListIssues(iTarget.owner, iTarget.repo, opts);
+      return true;
+    }
+    /* File ekak balanna */
+    if (/\bfile\b/.test(t) && /(balanna|kiyawanna|pennanna|open)/.test(t)) {
+      var viewPath = ghParseFilePath(text);
+      if (viewPath) {
+        claim();
+        var vTarget = ghResolveRepo(text, ghLastRepo());
+        ghViewFile(vTarget.owner, vTarget.repo, viewPath, opts);
+        return true;
+      }
+    }
+    /* Mage repos list eka */
+    if (/(mage|my|obage)\s+(github\s+)?repos?\b/.test(t) ||
+        (mentionsGh && /\brepos\b/.test(t) && /(pennanna|balanna|list|monawada)/.test(t)) ||
+        /^\s*repos\s+(pennanna|balanna|list)\s*$/.test(t)) {
+      claim();
+      ghListMyRepos(opts);
+      return true;
+    }
+    /* Repo ekak balanna */
+    if (/\brepo\b/.test(t) && /(balanna|pennanna|open|kiyawanna)/.test(t)) {
+      claim();
+      var rTarget = ghResolveRepo(text, null);
+      if (!rTarget) {
+        if (/(mage|my)/.test(t)) rTarget = ghDefaultRepo();
+        else {
+          localReply(text, "Koi repo ekada balanna ona, Madusara? Udaharana: **“github eke RESearch repo eka balanna”**", opts);
+          return true;
+        }
+      }
+      ghViewRepo(rTarget.owner, rTarget.repo, opts);
+      return true;
+    }
+    /* GitHub open karanna */
+    if (mentionsGh && /(open|yanna|ekata)/.test(t)) {
+      claim();
+      window.open("https://github.com/" + ghUsername(), "_blank", "noopener");
+      localReply(text, "GitHub open karanawa, Madusara: https://github.com/" + ghUsername(), opts);
+      return true;
+    }
+    /* GitHub witharak kiwwoth help eka */
+    if (/^\s*(github|git hub)\s*[!.?]*\s*$/.test(t)) {
+      claim();
+      localReply(text, ghHelpText(), opts);
+      return true;
+    }
+    return false;
+  }
+
   /* true nam command eka local widiyata handle kala */
   function tryLocalCommand(text, opts){
     var t = " " + text.toLowerCase().trim() + " ";
     var userMsg = { role:"user", content:text };
     function claim(){ pushMessage(userMsg); addMessageEl(userMsg); }
+
+    /* GitHub commands */
+    if (tryGithubCommand(text, opts, claim)) return true;
 
     /* v4: auto-memory save */
     var memSave = text.match(/mathaka thiyaganna(?: ona)?[:\s]+(.+)/i);
@@ -2172,6 +3476,13 @@
 
   function handleSend(text, opts){
     opts = opts || {};
+    /* Token ekak chat eke type kaloth: save karanneth na, AI ekata yawanneth na */
+    if (text && /\b(github_pat_[A-Za-z0-9_]{15,}|gh[pousr]_[A-Za-z0-9_]{20,})\b/.test(text)) {
+      addMessageEl({ role:"assistant", content:"⚠️ **Madusara, token eka chat eke type karanna epa!** Mama eka save kale na, AI ekata yawweth na. GitHub panel eka open kala — token eka ethanata paste karanna. Me token eka wena thanaka share wela thiyenawanam, GitHub eken eka delete karala aluth ekak hadanna." }, true);
+      openGhPanel(true);
+      setStatus("Token eka GitHub panel ekata paste karanna");
+      return;
+    }
     if (!attached && !attachedFile && !imageMode && text && tryLocalCommand(text, opts)) return;
     if (attachedFile && !attached) {
       var file = attachedFile;
@@ -2521,6 +3832,33 @@
       var el = clone.querySelector(sel);
       if (el) el.innerHTML = "";
     });
+    /* GitHub token / account wisthara download wena file ekata yanna epa */
+    var ghTok = clone.querySelector("#ghTokenInput");
+    if (ghTok) { ghTok.value = ""; ghTok.removeAttribute("value"); }
+    var ghUser = clone.querySelector("#ghUsername");
+    if (ghUser) { ghUser.value = "rawanasearch"; ghUser.setAttribute("value", "rawanasearch"); }
+    var ghRepo = clone.querySelector("#ghDefaultRepo");
+    if (ghRepo) { ghRepo.value = "rawanasearch/RESearch"; ghRepo.setAttribute("value", "rawanasearch/RESearch"); }
+    var ghAv = clone.querySelector("#ghAvatar");
+    if (ghAv) { ghAv.removeAttribute("src"); ghAv.setAttribute("hidden", ""); }
+    var ghLogin = clone.querySelector("#ghLogin");
+    if (ghLogin) ghLogin.textContent = "rawanasearch";
+    var ghState = clone.querySelector("#ghState");
+    if (ghState) { ghState.textContent = "Connect karala na — public repos witharai penne"; ghState.className = "gh-state"; }
+    var ghMsg = clone.querySelector("#ghPanelMsg");
+    if (ghMsg) ghMsg.textContent = "";
+    var ghBox = clone.querySelector("#ghConnectBox");
+    if (ghBox) ghBox.setAttribute("hidden", "");
+    var ghDisc = clone.querySelector("#ghDisconnectBtn");
+    if (ghDisc) ghDisc.setAttribute("hidden", "");
+    var ghTog = clone.querySelector("#ghConnectToggle");
+    if (ghTog) { ghTog.textContent = "GitHub account eka connect karanna"; ghTog.setAttribute("aria-expanded", "false"); }
+    var ghChipEl = clone.querySelector("#ghChip");
+    if (ghChipEl) ghChipEl.classList.remove("connected");
+    var ghChipLbl = clone.querySelector("#ghChipLabel");
+    if (ghChipLbl) ghChipLbl.textContent = "🐙 GitHub";
+    var ghSearch = clone.querySelector("#ghSearchInput");
+    if (ghSearch) { ghSearch.value = ""; ghSearch.removeAttribute("value"); }
 
     var html = "<!doctype html>\n" + clone.outerHTML;
     var blob = new Blob([html], { type:"text/html;charset=utf-8" });
@@ -2667,6 +4005,7 @@
       else if (q === "file") { $("docInput").click(); }
       else if (q === "camera") { $("cameraInput").click(); }
       else if (q === "todo") { if (!busy) handleSend("Wada list eka"); }
+      else if (q === "github") { openGhPanel(false); }
       else if (q === "image") { setImageMode(true); setStatus("Hadanna ona image eka type karanna"); }
       else if (q === "vision") { fileInput.click(); }
       else if (q === "business") { if (!busy) handleSend("Mata podi business idea ekak denna"); }
@@ -2796,6 +4135,7 @@
   renderMessages();
   renderTodos();
   renderReminders();
+  ghInitPanel();
   checkReminders();
   setInterval(checkReminders, 5000);
   setSearchOn(searchOn, true);
