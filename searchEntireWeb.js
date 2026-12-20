@@ -38,7 +38,10 @@ function normalizeUrl(rawUrl) {
     u.hash = "";
     u.hostname = u.hostname.replace(/^www\./, ""); // www/non-www = same page (Google canonical)
     for (const k of [...u.searchParams.keys()])
-      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
+      if (/^(utm_|msockid|fbclid|gclid|mc_|ref$|source$|cbrd$|ucbcb$|feature$|si$|igshid$|_branch)/i.test(k)) u.searchParams.delete(k);
+    // Same channel, two URLs: youtube.com/@X/featured == youtube.com/@X
+    // (live: Sri Lanka Cricket channel listed twice, once ?cbrd=1&ucbcb=1).
+    if (/youtube\.com$/i.test(u.hostname)) u.pathname = u.pathname.replace(/\/(featured|videos|shorts|streams|playlists|community)\/?$/i, "/");
     return u.toString();
   } catch {
     return null;
@@ -346,6 +349,10 @@ export function queryIntent(query) {
   // Google matches the searcher's language: Sinhala/Tamil-script queries
   // carry the same intents as English (live before: si A/L results n=1
   // Wikipedia only, ta O/L results n=0, no doenets.lk).
+  // "today" is freshness, not always news: "gold price sri lanka today"
+  // filled with news homepages live, "lottery results" hit exam sites.
+  if (/\b(gold price|exchange rate|dollar rate|lottery|powerball)\b|රත්තරන් මිල|ඩොලර්/.test(q)) return "shopping";
+  if (/\bprice\b/.test(q) && !/\b(news|headlines)\b/.test(q)) return "shopping";
   if (/\b(news|today|breaking|headlines)\b|ප්‍රවෘත්ති|පුවත්|செய்தி/.test(q)) return "news";
   if (/past papers|exam|a\/l|o\/l|\b[ao] level\b|scholarship|tuition|classes|notes|marking scheme|advanced level|ordinary level|උසස් පෙළ|සාමාන්‍ය පෙළ|අපොස|විභාග|ප්‍රතිඵල|පසුගිය ප්‍රශ්න|ශිෂ්‍යත්ව|උපකාරක පන්ති|உயர்தர|சாதாரண தர|பரீட்சை|முடிவுகள்|கடந்த வினாத்தாள்|புலமைப்பரிசில்/.test(q)) return "exam";
   if (/\bresults?\b/.test(q) && /(a\/l|o\/l|\b[ao] level\b|exam|advanced|ordinary|sri lanka|202[0-9])/.test(q)) return "exam";
@@ -597,14 +604,41 @@ export const LK_OFFICIAL = [
   { url: "https://www.gov.lk/", title: "Government of Sri Lanka | gov.lk",
     snippet: "Official Government of Sri Lanka portal — ministries, departments and government services (gov.lk).",
     aliases: ["government of sri lanka", "gov.lk", "sri lanka government"] },
+  { url: "https://www.dialog.lk/", title: "Dialog Sri Lanka | Mobile, Data Packages & Broadband",
+    snippet: "Official Dialog Sri Lanka website — mobile data packages, broadband, TV and offers (dialog.lk).",
+    aliases: ["dialog sri lanka", "dialog data packages", "dialog packages", "dialog broadband", "dialog.lk", "ඩයලොග්"] },
+  { url: "https://www.sltmobitel.lk/", title: "SLT-MOBITEL Sri Lanka | Mobile & Data Packages",
+    snippet: "Official SLT-MOBITEL Sri Lanka website — mobile data packages, broadband and offers (sltmobitel.lk).",
+    aliases: ["mobitel sri lanka", "mobitel data packages", "mobitel packages", "slt mobitel", "mobitel.lk"] },
+  { url: "https://www.nlb.lk/results", title: "National Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official National Lotteries Board Sri Lanka — latest lottery results (nlb.lk).",
+    aliases: ["lottery results sri lanka", "nlb lottery results", "national lotteries board", "nlb.lk", "ලොතරැයි ප්‍රතිඵල"] },
+  { url: "https://www.dlb.lk/result/en", title: "Development Lotteries Board Sri Lanka | Lottery Results",
+    snippet: "Official Development Lotteries Board Sri Lanka — latest lottery results (dlb.lk).",
+    aliases: ["lottery results sri lanka", "dlb lottery results", "development lotteries board", "dlb.lk"] },
+  { url: "https://www.cbsl.gov.lk/", title: "Central Bank of Sri Lanka | Exchange Rates",
+    snippet: "Official Central Bank of Sri Lanka — exchange rates, monetary policy and statistics (cbsl.gov.lk).",
+    aliases: ["central bank sri lanka", "exchange rate sri lanka", "dollar rate sri lanka", "cbsl", "cbsl.gov.lk"] },
+  { url: "https://www.goldpricetoday.lk/", title: "Gold Price Today Sri Lanka | GoldPriceToday.lk",
+    snippet: "Today gold price in Sri Lanka — 22 carat and 24 carat gold rates in LKR (goldpricetoday.lk).",
+    aliases: ["gold price sri lanka", "gold price today", "gold rate sri lanka", "රත්තරන් මිල"] },
 ];
 export function lkOfficialResults(query) {
   const q = normalizeQuery(query);
   if (!q || domainOfQuery(q)) return [];
   const out = [];
   const mode = transportMode(q);
+  const qWords = new Set(q.split(" "));
+  // Meaning match, not exact phrase: "electricity bill CHECK sri lanka"
+  // missed alias "electricity bill sri lanka" live (n=0). Multiword aliases
+  // match when every alias word is present, any order, extra words allowed.
+  const aliasHit = (a) => {
+    if (/[^\x00-\x7F]/.test(a)) return q.includes(a);
+    const words = a.split(" ");
+    return words.length > 1 ? words.every((w) => qWords.has(w)) : qWords.has(a) || q.includes(a);
+  };
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some((a) => q === a || q.includes(a))
+    if (e.aliases.some(aliasHit)
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
@@ -662,6 +696,22 @@ export function curatedIntentResults(query, page = 1) {
     if (/notes/.test(q)) out.push({ title: "A/L notes & classes | Idasara Academy", url: "https://academy.idasara.org/", snippet: "Sri Lanka A/L notes and classes — Idasara Academy.", source: "curated-lk", date: "" });
     return out;
   }
+  // A named model + price is a product search, not a generic phone list:
+  // "samsung galaxy a55 price sri lanka" returned Wikipedia Galaxy
+  // M-series/Star/C7 live. LK shop search pages for that exact model.
+  const model = q.replace(/\b(price|prices|buy|online|best|cheap|under|over|rs|lkr|sri lanka|lk|in|the|for)\b/g, " ")
+    .replace(/\d{4,6}/g, " ").replace(/\s+/g, " ").trim();
+  if (intent === "shopping" && model
+      && /\b(samsung|galaxy|iphone|apple|redmi|xiaomi|oppo|vivo|realme|honor|infinix|tecno|nokia|pixel|oneplus|huawei)\b/.test(model)
+      && !/\b(phone|smartphone|mobile)\b/.test(model)) {
+    const capM = cap(model);
+    return [
+      { title: `${capM} price in Sri Lanka | Daraz.lk`, url: `https://www.daraz.lk/catalog/?q=${encodeURIComponent(model)}`, snippet: `Buy ${model} online in Sri Lanka — prices, offers and delivery on Daraz.lk.`, source: "curated-lk", date: "" },
+      { title: `${capM} for sale in Sri Lanka | ikman.lk`, url: `https://ikman.lk/en/ads/sri-lanka/mobile-phones?query=${encodeURIComponent(model)}`, snippet: `New and used ${model} for sale across Sri Lanka on ikman.lk.`, source: "curated-lk", date: "" },
+      { title: `${capM} | Singer Sri Lanka`, url: "https://www.singersl.com/", snippet: `${capM} with warranty and installment plans in Sri Lanka — Singer.`, source: "curated-lk", date: "" },
+      { title: `${capM} | Abans Sri Lanka`, url: "https://abansgroup.com/", snippet: `${capM} with warranty in Sri Lanka — Abans.`, source: "curated-lk", date: "" },
+    ];
+  }
   if (intent === "shopping" && /phone|smartphone|mobile/.test(q)) {
     const price = (q.match(/\d{4,6}/) || [""])[0];
     const under = price ? ` under Rs ${Number(price).toLocaleString("en-US")}` : "";
@@ -690,6 +740,34 @@ export function curatedIntentResults(query, page = 1) {
     ].map(([title, url, snippet]) => ({ title, url, snippet, source: "curated-lk", date: "" }));
   }
   return [];
+}
+/* Google meaning: the topic is what remains after intent words
+   ("how to make kiribath" -> "kiribath"). Datacenter Bing returns random
+   decoy junk for rare/long-tail topics (live: every kiribath variant ->
+   Make.com/Chrome/NFL, 0 relevant of 60), so a thin pool must fan out to
+   other keyless sources around the core topic, never pad with junk.
+   Restored: a parallel whole-file push dropped this (kiribath back to
+   n=1 live, worker-search tests failing on main). */
+export function coreTopic(query) {
+  const q = normalizeQuery(parseOperators(query).rest);
+  return q.replace(/^how (to|do i|can i)\s+/, "")
+    .replace(/^(make|cook|prepare|bake|fry|boil)\s+/, "")
+    .replace(/\b(recipe|recipes|guide|tutorial|step by step|instructions)\b/g, " ")
+    .replace(/\s+/g, " ").trim() || q;
+}
+const LK_FOODS = /\b(kiribath|sambol|pol sambol|lunumiris|seeni sambol|hoppers|appa|pittu|string hoppers|kottu|watalappan|kavum|kokis|athirasa|mun kavum|aluwa|thala|aggala|parippu|mallum|achcharu|pol roti|godamba|isso|ambul thiyal|kukul mas|bath|rice and curry)\b/;
+export function curatedFoodResults(query) {
+  const topic = coreTopic(query);
+  if (!LK_FOODS.test(topic) && !LK_FOODS.test(normalizeQuery(query))) return [];
+  const cap = topic.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Verified live 2026-12-20: both WordPress search pages return 200 with
+  // the dish present (kiribath x43 / x41). Same pattern as exam/shopping.
+  return [
+    { title: `${cap} recipe | Hungry Lankan`, url: `https://hungrylankan.com/?s=${encodeURIComponent(topic)}`,
+      snippet: `Sri Lankan ${topic} recipe with ingredients and step-by-step method — Hungry Lankan.`, source: "curated-lk", date: "" },
+    { title: `${cap} recipe | Island Smile`, url: `https://www.islandsmile.org/?s=${encodeURIComponent(topic)}`,
+      snippet: `Authentic Sri Lankan ${topic} recipe — Island Smile.`, source: "curated-lk", date: "" },
+  ];
 }
 export async function fetchBingWebBatch(query, page = 1) {
   const variants = queryVariants(query, page);
@@ -1071,6 +1149,15 @@ export function isRelevant(item, query, brandTerms = []) {
   if (/wallpaper/.test(titleUrl) && !/wallpaper/.test(qn)) return false;
   if (queryIntent(qn) === "shopping" && /sri lanka|\blk\b/.test(qn)
       && /(flipkart|walmart|t-mobile|bestbuy|target\.com|amazon\.com|ebay\.com|play\.google\.com|apps\.apple\.com)/.test(host)) return false;
+  // Foreign Daraz siblings are not Sri Lanka results ("daraz sri lanka"
+  // listed daraz.pk live); Google localises to the LK store.
+  if (/^daraz\.(pk|bd|np|mm)$/.test(host) && /sri lanka|\blk\b/.test(qn)) return false;
+  // Model tokens are the meaning of a product query: "galaxy a55" must not
+  // match Galaxy M-series/Star/C7 pages that share only brand words.
+  if (/\b(price|buy)\b/.test(qn)) {
+    const models = qn.split(" ").filter((t) => /^[a-z]+\d+[a-z]*$/.test(t) && t.length >= 3);
+    if (models.length && !models.some((m) => termHit(titleUrl, m))) return false;
+  }
   if (queryIntent(qn) === "exam") {
     // Exam junk: calendars, elections, year-in-review, raw image files.
     if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url || "")) return false;
@@ -1865,6 +1952,20 @@ async function runUpstream(query, env, page = 1) {
     const retry = await fetchBingWebBatch(query, 2).catch(() => ({ items: [] }));
     if (retry.items.length) results = dedupeAndRank([...items, ...retry.items], query, brandTerms);
   }
+  if (page === 1 && results.length < 5 && !(dom && !ent.panel)) {
+    // Thin-pool fan-out (Google query fan-out / synonyms): core-topic
+    // YouTube + Wikipedia + verified LK recipe sites. Each source is
+    // relevance-gated in dedupeAndRank, so this adds depth, not junk.
+    const topic = coreTopic(query);
+    const [yt, wikiCore] = await Promise.all([
+      fetchYouTubeSearch(topic).catch(() => []),
+      topic !== normalizeQuery(query) ? fetchWikipedia(topic).catch(() => []) : Promise.resolve([]),
+    ]);
+    const ytUseful = yt.filter((x) => /music|song|lyrics|official video/i.test(query)
+      || !/\b(music video|official music|song|lyrics|audio)\b/i.test(x.title || ""));
+    const extra = [...curatedFoodResults(query), ...ytUseful.slice(0, 4), ...wikiCore];
+    if (extra.length) results = dedupeAndRank([...items, ...extra], query, brandTerms);
+  }
   results = applyOperators(results, query); // site:/-word/filetype: are filters, not topic words
   const hasMore = dom && !ent.panel
     ? (site ? site.totalPages > page * site.perPage : false)
@@ -1899,7 +2000,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v12/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v13/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1922,7 +2023,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v22:lk:${query}`;
+  return `web_search:v23:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2028,6 +2129,7 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
+    .replace(/^\s*\d+\s+(minute|min|hour|day|week|month|year)s?\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
 export function overviewSources(results, max = 6, query = "") {
@@ -2041,7 +2143,11 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    const key = r.url.replace(/\/$/, "");
+    // Language variants are the same source (Mayo /es/ duplicate).
+    let key = r.url.replace(/\/$/, "");
+    try { const u = new URL(r.url);
+      key = host + u.pathname.replace(/^\/(es|fr|de|pt|it|nl|ja|zh|ko|ar|hi|si|ta)(\/|$)/, "/").replace(/\/$/, "");
+    } catch {}
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -2051,6 +2157,14 @@ export function overviewSources(results, max = 6, query = "") {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
+    // LK local query: sources must be LK or mention Lanka ("best phone
+    // in sri lanka" overview cited Verizon/Apple US pages live).
+    if (/sri lanka|\blk\b/i.test(query) && !/\.lk$/i.test(host)
+        && !/sri lanka|lanka|colombo/i.test(`${snippet} ${r.title || ""}`)) continue;
+    // Foreign-language snippet for an English query is not a usable source.
+    if (queryLang(query) === "en"
+        && (snippet.toLowerCase().match(/\b(el|la|los|las|una|unos|unas|enfermedad|transmitida|por|para|con|del|les|des|une|est|dans|der|die|das|und|ist|ein|eine)\b/g) || []).length >= 3)
+      continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
     if ((perHost.get(group) || 0) >= cap) continue;
@@ -2085,8 +2199,12 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
-      .map((x) => x.replace(/\u0001/g, ".").trim());
+    // Complete sentences only: a truncated fragment is not a bullet.
+    const complete = (raw.match(/[^.!?]+[.!?]+/g) || [])
+      .map((x) => x.replace(/\u0001/g, ".").trim())
+      .filter((x) => x.length >= 25);
+    const sentences = complete.length ? complete
+      : (/\([a-z0-9.-]+[.\u0001][a-z]{2,}\)\s*[—-]/.test(raw) ? [raw.replace(/\u0001/g, ".")] : []);
     let text = "";
     for (const t of sentences) {
       if (t.length < 25) continue;
@@ -2097,7 +2215,17 @@ export function extractiveOverview(sources, maxBullets = 4) {
     if (!text) continue;
     const key = text.toLowerCase().slice(0, 60);
     if (seen.has(key)) continue;
-    seen.add(key);
+    // Near-duplicate claims from two sources say it once (Google synthesis).
+    const words = new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+    let dupClaim = false;
+    for (const prev of seen) {
+      if (!prev.includes(" ")) continue;
+      const pw = new Set(prev.split(" "));
+      let hit = 0; for (const w of words) if (pw.has(w)) hit++;
+      if (words.size && hit / Math.max(words.size, pw.size) >= 0.8) { dupClaim = true; break; }
+    }
+    if (dupClaim) continue;
+    seen.add(key); seen.add([...words].join(" "));
     // Google shape: direct answer first (lead, no bullet), then bullets.
     lines.push(lines.length === 0 ? `${text} [${src.n}]` : `• ${text} [${src.n}]`);
     if (lines.length > maxBullets) break;
