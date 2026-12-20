@@ -391,7 +391,7 @@ $("#ov").onclick=e=>{if(e.target.id=="ov")closeM()};document.addEventListener("k
 /* ---------- Weather & FX (Auto-Updating) ---------- */
 let RATES={USD:1,EUR:.92,GBP:.79,AED:3.67,SAR:3.75,JPY:150,INR:83,LKR:300};
 async function loadWx(){try{const d=await gj("https://api.open-meteo.com/v1/forecast?latitude=6.93&longitude=79.85&current_weather=true");$("#wx").textContent=`⛅ Colombo ${Math.round(d.current_weather.temperature)}°C`}catch(e){$("#wx").textContent="⛅ Colombo"}}
-async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}{const fxEl=$("#fx");if(fxEl)fxEl.textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;}mkt()}
+async function loadFx(){try{const d=await gj("https://open.er-api.com/v6/latest/USD");if(d.rates)RATES=d.rates}catch(e){}$("#fx").textContent=`USD/LKR ${RATES.LKR.toFixed(1)}`;mkt()}
 /* Speed/mobile (Google INP): home extras must not compete with search paint/taps on phones.
    Defer non-critical startup fetches to idle time; pause refresh timers while the tab is hidden
    (the visibilitychange handler refreshes weather/FX/news when Madusara returns). */
@@ -884,7 +884,7 @@ async function fetchLiveVideos(q){
   // 2. Cloudflare Worker video endpoint (if configured)
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     try{
-      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`);
+      const wr=await gj(`${AI_WORKER_URL}?type=video&q=${encodeURIComponent(q)}`,25000);
       if(wr.videos?.length)return wr.videos.filter(v=>videoRelevant(v,q)).map(v=>({...v,provider:"yt",duration:v.duration||"Video",durationSec:v.durationSec||0,date:v.date?new Date(v.date).getTime():Date.now()}));
     }catch(e){}
   }
@@ -1190,7 +1190,8 @@ function resetSettings(){
 function workerOn(){return typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_");}
 async function renderBraveImages(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="img"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=images&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,30000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="img"||Q!==q)return true;
@@ -1200,12 +1201,13 @@ async function renderBraveImages(q){
 }
 async function renderBraveNews(q){
   if(!workerOn())return false;
-  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`).catch(()=>null);
+  if(TAB==="news"&&Q===q)$("#rb").innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';
+  const d=await gj(`${AI_WORKER_URL}?type=news&q=${encodeURIComponent(q)}&safe=${encodeURIComponent(PF().safe)}`,25000).catch(()=>null);
   const rs=(d&&d.results)||[];
   if(!rs.length)return false;
   if(TAB!=="news"||Q!==q)return true;
   $("#rb").innerHTML=rs.map(x=>{const t=Date.parse(x.date||x.age||"");const meta=[x.source||hostOf(x.url),t?relTime(t,uiLang()):""].filter(Boolean).join(" · ");
-    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:t?new Date(t).toISOString():""})}).join("");
+    return rcard(x.title||x.url,x.url,(meta?`<span class="mu">${esc(meta)}</span><br>`:"")+esc(x.snippet||"")+(x.thumb?`<br><img loading="lazy" decoding="async" alt="" src="${esc(x.thumb)}" style="max-width:260px;border-radius:10px;margin-top:6px">`:""),null,{...x,date:""})}).join("");
   return true;
 }
 /* Mobile bottom navigation */
@@ -2445,8 +2447,18 @@ document.querySelector("footer").onclick=e=>{const b=e.target.closest("button");
 
   // Floating shortcut buttons for the new features
   const fab=document.createElement("div");fab.className="rs-fab";
-  fab.innerHTML='<button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
+  fab.innerHTML='<button type="button" aria-label="Saved" title="Saved" onclick="openLater()">🔖 Saved</button><button type="button" aria-label="Accessibility" title="Accessibility" onclick="openA11y()">Aa</button>';
   document.body.appendChild(fab);
+
+  // Move the Read later (🔖) button into the top bar, next to Login
+  const laterBtn=fab.querySelector('button[aria-label="Saved"]');
+  const authBtn=document.getElementById("authB");
+  if(laterBtn&&authBtn&&authBtn.parentNode){
+    laterBtn.className="pill pill-btn";
+    laterBtn.removeAttribute("style");
+    laterBtn.textContent="🔖 Saved";
+    authBtn.parentNode.insertBefore(laterBtn,authBtn.nextSibling);
+  }
 
   // Offline notice
   const off=()=>toast(navigator.onLine?"ඉන්ටර්නෙට් ආපසු ලැබුණා":"Offline: cache කළ පිටු පමණක් පෙන්වයි");
