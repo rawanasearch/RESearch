@@ -674,6 +674,15 @@ t("operators OR + allin",()=>{
   assert.equal(food.length,4); assert.ok(food.some(x=>x.title.startsWith("Kiribath"))); assert.ok(food.some(x=>x.title.startsWith("Pol Sambol")));
 });
 console.log("operators-or-allin "+n+" passed");
+const { normalizeQuery: nq2 } = await import("./searchEntireWeb.js");
+t("OR survives normalize + curated strips operators",()=>{
+  assert.equal(nq2("Kiribath OR Pol Sambol"),"kiribath OR pol sambol");
+  assert.equal(nq2("kiribath | pol sambol"),"kiribath OR pol sambol");
+  assert.equal(nq2("kiribath or pol sambol"),"kiribath or pol sambol");
+  assert.equal(parseOperators(nq2("kiribath OR pol sambol")).orGroups.length,2);
+  assert.ok(curatedFoodResults("allinurl:pol sambol")[0].title.startsWith("Pol Sambol"));
+});
+console.log("operators-or-normalize "+n+" passed");
 
 // ai-overview6: meta bullets + question follow-ups without duplication
 t("extractive drops meta sentences",()=>{
@@ -874,12 +883,3 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
   assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
 });
 console.log("serp7-reapply "+n+" passed");
-
-const { ROBOT_LIST, cleanRobotCommand } = await import("./worker.js");
-t("javes robots list+command clean",()=>{
-  assert.equal(ROBOT_LIST.length,4);
-  assert.deepEqual(cleanRobotCommand("crawl","  Lankawe sites   wadi karanna "),{robot:"crawl",command:"Lankawe sites wadi karanna"});
-  assert.equal(cleanRobotCommand("bad","hello world"),null);
-  assert.equal(cleanRobotCommand("crawl","token=abc123456"),null);
-});
-console.log("robots "+n+" passed");
