@@ -7493,18 +7493,19 @@ td,th{overflow-wrap:anywhere}
       if(current!==url)return;
       if(!r.ok||d.error||!(d.blocks||[]).length)throw new Error(d.error||"empty");
       siteEl.textContent=d.site||siteEl.textContent;
-      inner.innerHTML=`<h1>${esc(d.title||"")}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
+      inner.innerHTML=(d.note?`<p style="background:rgba(255,193,7,.18);padding:10px 12px;border-radius:10px">${esc(d.note)}</p>`:"")+`<h1>${esc(d.title||"")}</h1>`+(d.image?`<img src="${esc(d.image)}" alt="">`:"")
         +d.blocks.map(b=>b.t==="img"?`<img loading="lazy" src="${esc(b.src)}" alt="">`:b.t==="h"?`<h2>${esc(b.text)}</h2>`:b.t==="li"?`<li>${esc(b.text)}</li>`:`<p>${esc(b.text)}</p>`).join("")
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>මෙම පිටුව ඇතුළතින් open කරන්න බැරි වුණා</h1><p>Site එක reader එකට ඉඩ දෙන්නේ නැහැ. Original site එකෙන් බලන්න පුළුවන්.</p><p><a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
+      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka reader ekata kelinma denna na. RESearch athulema site eka pennanna try karanawa…</p><iframe src="${esc(url)}" style="width:100%;height:70vh;border:0;border-radius:12px;background:#fff" loading="lazy" referrerpolicy="no-referrer"></iframe><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button> <a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
     }
   }
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
   box.addEventListener("click",e=>{
     const b=e.target.closest("[data-rsr]");
     if(b){if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}else if(current)window.open(current,"_blank","noopener");return;}
+    if(e.target.closest("[data-rsr-retry]")){openReader(current,false);return;}
     const a=e.target.closest("a[data-rsr-link]");
     if(a){e.preventDefault();openReader(a.href);}
   });
