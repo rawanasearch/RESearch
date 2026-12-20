@@ -2175,8 +2175,17 @@ export function overviewSources(results, max = 6, query = "") {
   for (const r of results || []) {
     let host = "";
     try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
-    // Language variants of one page (/es/...) are the same source.
-    const key = r.url.replace(/\/$/, "").replace(/\/(es|fr|de|pt|it|nl|ru|zh|ja|ko)(\/|$)/i, "/");
+    // Canonical source identity: www/non-www, http/https, tracking
+    // params and language variants (/es/...) are the SAME page — Google
+    // shows it once (kiribath cited islandsmile.org twice, [3] and [4]).
+    let key;
+    try {
+      const u = new URL(r.url);
+      const params = [...u.searchParams.entries()]
+        .filter(([k]) => !/^(utm_|fbclid|gclid|ref$|source$)/i.test(k)).sort();
+      const path = u.pathname.replace(/\/(es|fr|de|pt|it|nl|ru|zh|ja|ko)(\/|$)/i, "/").replace(/\/$/, "") || "/";
+      key = host + path + (params.length ? "?" + params.map(([k, v]) => k + "=" + v).join("&") : "");
+    } catch { key = r.url; }
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     // Foreign-language snippet for an English query is not grounding
@@ -2231,7 +2240,12 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // chemical") is not an overview bullet. Official-page labels
     // ("NAME (domain) — Title") have no period and stay.
     const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/\([a-z0-9.\u0001-]+\)\s*—/.test(raw) ? [raw] : []))
-      .map((x) => x.replace(/\u0001/g, ".").trim())
+      .map((x) => x.replace(/\u0001/g, ".").trim()
+        // Page furniture glued to the claim: "Key points About 1 in 4...",
+        // "PDF Photosynthesis Infographic Photosynthesis is..." (live junk).
+        .replace(/^key points?[:\s]+/i, "")
+        .replace(/^pdf\s+[^.!?]{0,60}?\binfographic\s+/i, "")
+        .replace(/^(pdf|infographic)[:\s]+/i, ""))
       // Meta/navigation sentences are not claims ("Learn about X with a
       // definition...", "Dengue website overview including featured pages").
       .filter((t) => !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
@@ -2268,7 +2282,17 @@ export function overviewFollowups(query) {
   // searches ("what is photosynthesis youtube" helps nobody).
   const q = normalizeQuery(query); if (!q) return [];
   const ent = entityOfQuery(q);
-  if (ent) return relatedFor(q).slice(0, 4);
+  if (ent) {
+    const brand = ent.name || ent.dom.split(".")[0];
+    const capB = brand.charAt(0).toUpperCase() + brand.slice(1);
+    // AI Mode continues with questions even for a site/teacher entity;
+    // related searches ("rw physics youtube") are SERP chips, not follow-ups.
+    return ent.subject && !ent.panel
+      ? [`What classes does ${capB} offer?`, `How do I join ${capB} classes?`,
+         `Where is the ${brand} youtube channel?`, `How do I contact ${capB}?`]
+      : [`What is ${capB}?`, `What does ${capB} offer?`,
+         `Where is the ${brand} youtube channel?`, `How do I contact ${capB}?`];
+  }
   let topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
   topic = topic.replace(/\s+in sri lanka$/, "").replace(/(\s+(symptoms?|treatment|causes?))+$/, "").trim() || topic;
   const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
@@ -2285,6 +2309,18 @@ export function overviewFollowups(query) {
   if (/^what (is|are)\b/.test(q))
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
   return [`What is ${topic}?`, `Why is ${topic} important?`, `How does ${topic} work?`, `${cap} in Sri Lanka`];
+}
+export function reconcileCitedSources(answer, sources) {
+  // Google shows the pages that support the answer. Cards never cited
+  // (photosynthesis showed 6 sources, cited [1] and [6]) look like
+  // grounding the text does not have — drop them and renumber [n].
+  const cited = [...new Set(validCitations(answer, (sources || []).length))];
+  if (!cited.length) return { answer, sources };
+  const remap = new Map(cited.map((old, i) => [old, i + 1]));
+  const out = cited.map((old) => ({ ...sources[old - 1], n: remap.get(old) }));
+  const text = String(answer).replace(/\[(\d+)\]/g, (m, n) =>
+    remap.has(+n) ? `[${remap.get(+n)}]` : m);
+  return { answer: text, sources: out };
 }
 export function validCitations(answer, sourceCount) {
   const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
