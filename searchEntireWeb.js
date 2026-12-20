@@ -715,7 +715,7 @@ export function parseYouTubeSearch(html) {
     const unesc = (t) => { try { return JSON.parse(`"${t}"`); } catch { return t; } };
     const owner = (chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/) || [])[1] || "YouTube";
     const published = (chunk.match(/"publishedTimeText":\{"simpleText":"([^"]+)"/) || [])[1] || "";
-    const duration = (chunk.match(/"lengthText":\{[\s\S]{0,300}?"simpleText":"([0-9:]+)"/) || [])[1] || "";
+    const duration = (chunk.match(/"lengthText":\{[\s\S]{0,900}?"simpleText":"([0-9:]+)"/) || [])[1] || "";
     seen.add(id);
     out.push({ title: unesc(titleM[1]), url: `https://www.youtube.com/watch?v=${id}`,
       snippet: `${unesc(owner)} · YouTube${published ? " · " + published : ""}`, channel: unesc(owner),
@@ -746,19 +746,45 @@ export function parseNewsRss(xml, fallbackSource = "") {
     try { const u = new URL(url); const real = u.searchParams.get("url"); if (real) url = real; } catch {}
     const title = pick(b, "title");
     if (!url || !title || !/^https?:/i.test(url)) continue;
-    out.push({ title, url, snippet: pick(b, "description").slice(0, 240),
+    // Google News cards = publisher + time + thumbnail. Thumbs hide in
+    // News:Image (Bing), media:content/thumbnail, enclosure, or the first
+    // <img> inside description/content:encoded (WordPress LK feeds).
+    const thumb = ((b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]
+      || (b.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i) || [])[1]
+      || (b.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i) || [])[1]
+      || (b.match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || "")
+      .replace(/&amp;/g, "&").trim();
+    let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
+    if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
+    out.push({ title, url, snippet,
       source: pick(b, "News:Source") || fallbackSource,
       age: pick(b, "pubDate"), date: pick(b, "pubDate"),
-      thumb: (b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]?.replace(/&amp;/g, "&").trim() || "" });
+      thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
   return out;
 }
 const LK_NEWS_FEEDS = [
   ["Ada Derana", "https://www.adaderana.lk/rss.php"],
-  ["Hiru News", "https://www.hirunews.lk/rss/english.xml"],
-  ["Newsfirst", "https://english.newsfirst.lk/feed"],
-  ["Daily Mirror", "https://www.dailymirror.lk/RSS_Feeds/breaking-news/108"],
+  ["Newswire", "https://www.newswire.lk/feed/"],
+  ["EconomyNext", "https://economynext.com/feed/"],
+  ["Ada Derana Sinhala", "https://sinhala.adaderana.lk/rss.php"],
 ];
+/* Google News/Top Stories: many publishers clustered, freshest first, one
+   publisher never floods the page. Cap per source in the head (defer, not
+   drop), and when fresh stories exist, months-old ones leave the News tab. */
+export function rankNews(items, now = Date.now()) {
+  const sorted = [...items].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  const fresh = sorted.filter((x) => now - (Date.parse(x.date) || 0) < 7 * 864e5);
+  const pool = fresh.length >= 5
+    ? sorted.filter((x) => now - (Date.parse(x.date) || 0) < 30 * 864e5) : sorted;
+  const counts = new Map(), head = [], deferred = [];
+  for (const x of pool) {
+    const k = (x.source || "").toLowerCase() || "?", n = counts.get(k) || 0;
+    if (head.length < 20 && n >= 5) { deferred.push(x); continue; }
+    counts.set(k, n + 1); head.push(x);
+  }
+  return [...head, ...deferred].slice(0, 20);
+}
 export async function fetchNews(query) {
   const q = normalizeQuery(query);
   const lk = /sri lanka|\blk\b|cricket/.test(q) || queryIntent(q) === "news";
@@ -794,18 +820,28 @@ export async function fetchNews(query) {
     if (!terms.length && !isLkFeed && !/sri lanka|lanka/.test(hay)) continue;
     seen.add(k); seen.add(x.url); out.push(x);
   }
-  out.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-  return out.slice(0, 20);
+  return rankNews(out);
 }
 /* Images without an API key. Bing Images from datacenter IPs returns junk
    (dinosaurs for "sri lanka cricket"), so relevant images come from:
    entity official site, og:image of the top relevant web results, Bing
    images that pass the relevance gate, and strict Wikimedia Commons. */
+export function isJunkImageUrl(u) {
+  const p = decodeURIComponent(String(u || "")).toLowerCase();
+  return /(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo|social-card|header-|tv-bg|onebox|weather\/\d+\/|partly_cloudy|\/right\.png|\/left\.png|brand)/.test(p)
+    || /ssl\.gstatic\.com/.test(p);
+}
+export function imageDims(url, w = 0, h = 0) {
+  if (w && h) return { w, h };
+  const m = String(url || "").match(/[-_](\d{2,5})x(\d{2,5})(?:\.|[-_])/);
+  return m ? { w: +m[1], h: +m[2] } : { w: w || 0, h: h || 0 };
+}
 export function parseOgImage(html, baseUrl) {
   const m = String(html || "").match(/<meta[^>]+(?:property|name)=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i)
     || String(html || "").match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']/i);
   if (!m) return "";
-  try { const u = new URL(decodeEntities(m[1]), baseUrl); return /^https?:$/.test(u.protocol) ? u.toString() : ""; } catch { return ""; }
+  try { const u = new URL(decodeEntities(m[1]), baseUrl);
+    return /^https?:$/.test(u.protocol) && !isJunkImageUrl(u.toString()) ? u.toString() : ""; } catch { return ""; }
 }
 export function extractPageImages(html, baseUrl, title = "", cap = 4) {
   const out = [], seen = new Set();
@@ -822,10 +858,11 @@ export function extractPageImages(html, baseUrl, title = "", cap = 4) {
     if ((w && w < 200) || (h && h < 120)) continue;
     let u; try { u = new URL(decodeEntities(src), baseUrl); } catch { continue; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) continue;
-    if (/(logo|icon|favicon|sprite|pixel|avatar|emoji|placeholder|banner|advert|promo)/i.test(u.pathname)) continue;
-    const k = u.toString().split("?")[0]; if (seen.has(k)) continue; seen.add(k);
+    if (isJunkImageUrl(u.toString())) continue;
     const alt = stripTags((tag.match(/alt=["']([^"']*)["']/i) || [])[1] || "");
-    out.push({ title: alt || title, url: baseUrl, thumb: u.toString(), source: "page-image" });
+    if (/^(brand logo|logo|img|image|right|left|icon)$/i.test(alt)) continue;
+    const k = u.toString().split("?")[0]; if (seen.has(k)) continue; seen.add(k);
+    out.push({ title: alt || title, url: baseUrl, thumb: u.toString(), source: "page-image", ...imageDims(u.toString(), w, h) });
     if (out.length >= cap) break;
   }
   return out;
@@ -869,13 +906,14 @@ export async function fetchImages(query) {
     const { text } = await fetchText(pg.url, 250000);
     const thumb = parseOgImage(text, pg.url);
     const imgs = extractPageImages(text, pg.url, pg.title);
-    return [...(thumb ? [{ title: pg.title, url: pg.url, thumb, source: "page-image" }] : []), ...imgs];
+    return [...(thumb ? [{ title: pg.title, url: pg.url, thumb, source: "page-image", ...imageDims(thumb) }] : []), ...imgs];
   }));
   for (const o of ogs) if (o.status === "fulfilled") o.value.forEach(push);
   if (commons.status === "fulfilled") relevantOnly(commons.value, query).forEach(push);
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   const intent = queryIntent(query);
   return out.filter((x) => {
+    if (isJunkImageUrl(x.thumb)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (intent === "exam") return /paper|exam|past/i.test(x.title || "") || x.source === "page-image" || x.source === "official-image";
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
@@ -915,7 +953,8 @@ export async function fetchYouTubeVideos(query) {
   }
   relevantOnly(found, query).forEach(push);
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
-  if (bingVid.status === "fulfilled") bingVid.value.forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
+  if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
+    .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
   return out.slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */

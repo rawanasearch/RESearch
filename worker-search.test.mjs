@@ -354,3 +354,30 @@ t("kb gate: domain query gets no hotel junk, real topic still hits",()=>{
   assert.ok(kbSearch("hotels in trincomalee").length>0);
 });
 console.log("ai-overview3 "+n+" passed");
+
+// media2: Google News publisher diversity + thumbs, Images junk/dims, Videos gate
+const { rankNews, isJunkImageUrl, imageDims } = await import("./searchEntireWeb.js");
+t("news rss thumb from img-in-description, snippet not title",()=>{
+  const r=parseNewsRss(`<item><title>Big story</title><link>https://www.newswire.lk/x/</link><description><![CDATA[<p><img src="https://www.newswire.lk/wp-content/uploads/a-494x300.jpg" /></p><p>Real summary here.</p>]]></description><pubDate>Sun, 20 Dec 2026 14:05:54 +0000</pubDate></item><item><title>Same headline</title><link>https://adaderana.lk/news/1</link><description>Same headline</description><pubDate>Sun, 20 Dec 2026 14:00:00 GMT</pubDate></item>`,"Newswire");
+  assert.equal(r[0].thumb,"https://www.newswire.lk/wp-content/uploads/a-494x300.jpg");
+  assert.ok(r[0].snippet.includes("Real summary")); assert.equal(r[1].snippet,"");
+  const m=parseNewsRss(`<item><title>T</title><link>https://x.lk/a</link><media:content url="https://x.lk/i.jpg" medium="image"/><pubDate>Sun, 20 Dec 2026 14:00:00 GMT</pubDate></item>`);
+  assert.equal(m[0].thumb,"https://x.lk/i.jpg");
+});
+t("news rank: publisher cap + stale drop",()=>{
+  const now=Date.parse("2026-12-20T15:00:00Z");
+  const mk=(src,h)=>({title:src+h,url:"https://x.lk/"+src+h,source:src,date:new Date(now-h*36e5).toISOString()});
+  const items=[...Array(10)].map((_,i)=>mk("Ada Derana",i)).concat([...Array(6)].map((_,i)=>mk("Newswire",i+1)),[mk("Old",24*90)]);
+  const r=rankNews(items,now);
+  assert.ok(r.slice(0,10).filter(x=>x.source==="Ada Derana").length<=5);
+  assert.ok(r.some(x=>x.source==="Newswire")); assert.ok(!r.some(x=>x.source==="Old"));
+});
+t("image junk + dims",()=>{
+  assert.ok(isJunkImageUrl("https://adaderana.lk/images/meta/social-card-v3.webp"));
+  assert.ok(isJunkImageUrl("https://ssl.gstatic.com/onebox/weather/48/partly_cloudy.png"));
+  assert.ok(!isJunkImageUrl("https://rwphysics.com/wp-content/uploads/RICH-ZONE-1024x573.png"));
+  assert.deepEqual(imageDims("https://x.lk/a-1024x573.png"),{w:1024,h:573});
+  const pi=extractPageImages(`<img src="/img/social-card.png" width="1200"><img src="/photos/team-800x450.jpg" alt="Team">`,"https://example.lk/news","News");
+  assert.equal(pi.length,1); assert.equal(pi[0].w,800); assert.equal(pi[0].h,450);
+});
+console.log("media2 "+n+" passed");
