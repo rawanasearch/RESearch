@@ -171,7 +171,7 @@ t("youtube search scrape parse",()=>{
   const v=parseYouTubeSearch(html);assert.equal(v.length,1);assert.equal(v[0].channel,"Sri Lanka Cricket");assert.ok(v[0].thumb.includes("abc123XYZ_-"));
   assert.equal(parseDurationSec("12:34"),754);assert.equal(parseDurationSec("1:02:03"),3723);assert.equal(parseDurationSec(""),0);
   assert.ok(Math.abs(Date.parse(relativeAgeToIso("3 days ago",1700000000000))-(1700000000000-3*864e5))<1000);
-  const vd=parseYouTubeSearch(`"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka cricket highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2 days ago"},"lengthText":{"simpleText":"12:34"}}`);
+  const vd=parseYouTubeSearch(`"videoRenderer":{"videoId":"abc123XYZ_-","title":{"runs":[{"text":"Sri Lanka cricket highlights"}]},"ownerText":{"runs":[{"text":"Sri Lanka Cricket"}]},"publishedTimeText":{"simpleText":"2d ago"},"lengthText":{"accessibility":{"accessibilityData":{"label":"12 minutes, 34 seconds"}},"simpleText":"12:34"}}`);
   assert.equal(vd[0].duration,"12:34");assert.equal(vd[0].durationSec,754);assert.ok(vd[0].date);
   const pi=extractPageImages(`<img src="/img/logo.png" width="800"><img src="/photos/team.jpg" alt="Sri Lanka team" width="800" height="450"><img src="/photos/small.jpg" width="80">`,"https://example.lk/news","News");
   assert.equal(pi.length,1);assert.ok(pi[0].thumb.endsWith("/photos/team.jpg"));assert.equal(pi[0].title,"Sri Lanka team");
@@ -271,7 +271,36 @@ t("wikipedia fetch capped per language", () => {
 });
 console.log("wiki-cap " + n + " passed");
 
-// AI Overview quality: entity grounding, follow-up questions, kb gate (res-v166)
+// LK official/local coverage (2026-12-20): navigational local-service queries
+const { lkOfficialResults } = await import("./searchEntireWeb.js");
+t("lk official directory surfaces official sites",()=>{
+  assert.ok(lkOfficialResults("sri lanka railway timetable")[0].url.includes("railway.gov.lk"));
+  assert.ok(lkOfficialResults("a level results 2025 sri lanka")[0].url.includes("doenets.lk"));
+  assert.ok(lkOfficialResults("university admission sri lanka")[0].url.includes("ugc.ac.lk"));
+  assert.ok(lkOfficialResults("water board sri lanka")[0].url.includes("waterboard.lk"));
+  assert.ok(lkOfficialResults("immigration sri lanka")[0].url.includes("immigration.gov.lk"));
+  assert.ok(lkOfficialResults("colombo weather")[0].url.includes("meteo.gov.lk"));
+  assert.ok(curatedIntentResults("sri lanka railway timetable").length>=1);
+  assert.equal(lkOfficialResults("weather in london").length,0);
+  assert.equal(lkOfficialResults("indian passport").length,0);
+  assert.equal(lkOfficialResults("ugc.ac.lk").length,0); // domain query uses site itself
+});
+t("spelled a/o level + scholarship are exam intent",()=>{
+  assert.equal(queryIntent("a level results 2025 sri lanka"),"exam");
+  assert.equal(queryIntent("o level results sri lanka"),"exam");
+  assert.equal(queryIntent("grade 5 scholarship past papers sinhala"),"exam");
+  assert.ok(curatedIntentResults("a level results 2025 sri lanka").some(x=>x.url.includes("doenets.lk")));
+});
+t("lk domain query drops same-brand foreign junk",()=>{
+  assert.equal(isRelevant({title:"UGC",url:"https://ugc.com/",snippet:"user-generated content"},"ugc.ac.lk"),false);
+  assert.equal(isRelevant({title:"What is a UGC Creator?",url:"https://blog.example.com/ugc",snippet:""},"ugc.ac.lk"),false);
+  assert.ok(isRelevant({title:"University Grants Commission",url:"https://www.ugc.ac.lk/",snippet:""},"ugc.ac.lk"));
+  assert.ok(isRelevant({title:"Amila Chemistry",url:"https://www.facebook.com/AmilaChemistry",snippet:""},"echem.lk"));
+  assert.ok(isRelevant({title:"RW PHYSICS",url:"https://www.youtube.com/@rwphysics",snippet:""},"rwphysics.com"));
+});
+console.log("lk-official "+n+" passed");
+
+// AI Overview quality: entity grounding, follow-up questions, kb gate (res-v169)
 const { overviewFollowups } = await import("./searchEntireWeb.js");
 const { kbSearch } = await import("./kb.js");
 t("entity overview drops first-name-only junk",()=>{
