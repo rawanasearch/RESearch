@@ -405,9 +405,8 @@ footer{text-align:center;padding:24px 16px 86px;border-top:1px solid var(--bd);c
   .pill{font-size:11px}
 }
 
-/* ===== Mobile top row (v48): hide gear (bottom bar has Settings), login at the right ===== */
+/* ===== Mobile top row: gear visible (Settings tab removed from bottom bar), login at the right ===== */
 @media(max-width:720px){
-  #setB{display:none!important}
   #authB{order:99;margin-left:auto}
 }
 
