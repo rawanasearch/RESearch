@@ -27,23 +27,8 @@ export function normalizeQuery(raw) {
    query (අලියා) got setlang=en Bing, en Wikipedia and no LK news feeds,
    so Images/News returned 0. Detect the script typed and ask every
    upstream in that language (si/ta), like autocomplete already does. */
-export function queryLang(q) {
-  const t = String(q || "");
-  if (/[\u0D80-\u0DFF]/.test(t)) return "si";
-  if (/[\u0B80-\u0BFF]/.test(t)) return "ta";
-  return "en";
-}
-/* Sinhala/Tamil words inflect (අලියා -> අලියෙකු/අලින්): an exact-substring
-   gate drops real LK headlines. Non-ASCII terms also match on their stem
-   (all but the last two code units, min 3). */
-export function termMatches(hay, term) {
-  const h = String(hay || ""), t = String(term || "");
-  if (!t) return false;
-  if (h.includes(t)) return true;
-  if (/^[^\x00-\x7F]+$/.test(t) && t.length >= 4)
-    return h.includes(t.slice(0, Math.max(3, t.length - 2)));
-  return false;
-}
+/* queryLang/termMatches are defined once, below with termHit (duplicate
+   definitions from parallel whole-file pushes broke module load). */
 
 function normalizeUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
@@ -289,6 +274,8 @@ export function relatedFor(query) {
   return [...new Set(base)].filter((x) => x !== q).slice(0, 8);
 }
 export function queryVariants(query, page = 1) {
+  const op = parseOperators(query);
+  if (op.has && op.site) return [String(query).trim(), `site:${op.site} ${op.rest}`.trim(), op.rest, `${op.rest} site:.lk`].filter(Boolean);
   const q = normalizeQuery(query);
   const ent = entityOfQuery(q);
   const dom = ent?.dom;
@@ -727,10 +714,40 @@ export async function fetchWikipedia(query) {
 }
 /* Relevance gate: a result must match the query somewhere (title/url/snippet).
    Kills datacenter-Bing junk (e.g. Crossref/casino results for "rwphysics.com"). */
+/* Google search operators (restored: a parallel whole-file push dropped
+   these while their tests stayed): site:/filetype:/intitle:/-word/"phrase"
+   are filters, not topic terms. */
+export function parseOperators(query) {
+  const q = String(query || "");
+  const site = (q.match(/\bsite:([a-z0-9.-]+)/i) || [])[1]?.toLowerCase() || null;
+  const filetype = (q.match(/\bfiletype:([a-z0-9]+)/i) || [])[1]?.toLowerCase() || null;
+  const intitle = (q.match(/\bintitle:(\S+)/i) || [])[1]?.toLowerCase() || null;
+  const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)/gi)].map((m) => m[1].toLowerCase());
+  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  const rest = q.replace(/\b(site|filetype|intitle):\S+/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
+    .replace(/"/g, " ").replace(/\s+/g, " ").trim();
+  return { site, filetype, intitle, exclude, phrases, rest,
+    has: !!(site || filetype || intitle || exclude.length || phrases.length) };
+}
+export function applyOperators(items, query) {
+  const op = parseOperators(query);
+  if (!op.has) return items;
+  return (items || []).filter((it) => {
+    let host = "", path = "";
+    try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); } catch {}
+    if (op.site && !(host === op.site || host.endsWith("." + op.site) || host.endsWith(op.site))) return false;
+    if (op.filetype && !path.endsWith("." + op.filetype)) return false;
+    if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
+    const hay = `${it.title || ""} ${it.url || ""} ${it.snippet || ""}`.toLowerCase();
+    if (op.exclude.some((w) => hay.includes(w))) return false;
+    if (op.phrases.some((ph) => !hay.includes(ph))) return false;
+    return true;
+  });
+}
 export function relevanceTerms(query) {
   const ent = entityOfQuery(query);
   if (ent && !ent.panel) return [ent.dom, ent.dom.split(".")[0], ...(ent.person || [])];
-  return [...new Set(normalizeQuery(query).replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")
+  return [...new Set(normalizeQuery(parseOperators(query).rest).replace(/"/g, " ")
     .split(" ").filter((t) => (t.length > 2 || (/[^\x00-\x7F]/.test(t) && t.length >= 2)) && !STOP_WORDS.has(t)))];
 }
 const STOP_WORDS = new Set(("the and for with that this from are was were has have not but you your our their they them then than its best top new free online site web page home sri lanka under over near " +
@@ -755,6 +772,24 @@ export function termHit(hay, term) {
   if (term.length <= 3 && /^[a-z0-9]+$/.test(term))
     return new RegExp(`\\b${term}s?\\b`).test(hay);
   return hay.includes(term);
+}
+/* Result language follows the script typed (Google localisation):
+   Sinhala/Tamil queries need si/ta sources, and inflected headlines
+   match on the stem, not the exact form. Restored: tests shipped for
+   this but a parallel whole-file push dropped the functions. */
+export function queryLang(query) {
+  const q = String(query || "");
+  if (/[\u0D80-\u0DFF]/.test(q)) return "si";
+  if (/[\u0B80-\u0BFF]/.test(q)) return "ta";
+  return "en";
+}
+export function termMatches(hay, term) {
+  const h = String(hay || "").toLowerCase(), t = String(term || "").toLowerCase();
+  if (!t) return false;
+  if (h.includes(t)) return true;
+  if (/^[a-z0-9]+$/.test(t)) return termHit(h, t);
+  const stem = t.slice(0, Math.max(3, t.length - 2));
+  return stem.length >= 3 && h.includes(stem);
 }
 export function isRelevant(item, query, brandTerms = []) {
   if (item.kind === "image" || isImageFileUrl(item.url)) return false;
@@ -1609,30 +1644,20 @@ export function cleanSnippet(snippet) {
   return String(snippet || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/^\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\s*[·—-]\s*/i, "")
-    .replace(/^\s*\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago\s*[·—-]\s*/i, "")
     .replace(/\s+/g, " ").replace(/…/g, "").trim();
 }
-// Intent words describe the question shape, not its topic: "how to make
-// kiribath" grounded on a Popular Mechanics beer snippet because it
-// contained "make". Google checks ranked results are relevant to the
-// topic before synthesising, and shows no overview when they are not.
-const OVERVIEW_INTENT_WORDS = new Set("how what why when where who which make makes made do does did is are was were can could should would get gets use using used work works happen happens mean means difference between vs versus explain explained simply step steps guide tutorial recipe".split(" "));
-const FOREIGN_SNIPPET = /\b(el|la|los|las|una|unos|unas|enfermedad|transmitida|picaduras|mosquitos|ocurre|\u00e1reas|tropicales|subtropicales|le|les|des|une|est|dans|pour|avec|der|die|das|und|ist|ein|eine|mit|os|as|um|uma|do|da|em|il|lo|gli|che|di|per|con)\b/gi;
 export function overviewSources(results, max = 6, query = "") {
   const ent = query ? entityOfQuery(query) : null;
   const terms = query ? relevanceTerms(query) : [];
-  const topicTerms = terms.filter((t) => !OVERVIEW_INTENT_WORDS.has(t) && !/^\d+$/.test(t));
   // Entity grounding must be strong: "Roshan" alone pulled Hrithik Roshan /
   // Dota Roshan into the rwphysics.com overview. Require the domain, the
   // brand, or the person's full name in the snippet or host.
   const strong = ent ? [ent.dom, ent.name ? ent.name.toLowerCase() : ent.dom.split(".")[0], (ent.person || []).join(" ")].filter(Boolean) : null;
   const perHost = new Map(), seen = new Set(), out = [];
   for (const r of results || []) {
-    let host = "", path = "";
-    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); path = u.pathname; } catch { continue; }
-    // Language variants of one page are one source (Mayo /es/ dengue page
-    // duplicated the English Mayo bullet in Spanish).
-    const key = host + path.replace(/^\/(es|fr|de|pt|it|nl|ja|ko|zh|ar|hi|ta|si)(\/|$)/i, "/").replace(/\/$/, "");
+    let host = "";
+    try { const u = new URL(r.url); if (!/^https?:$/.test(u.protocol)) continue; host = u.hostname.replace(/^www\./, ""); } catch { continue; }
+    const key = r.url.replace(/\/$/, "");
     if (seen.has(key)) continue;
     const snippet = cleanSnippet(r.snippet);
     if (snippet.length < 30) continue; // grounding needs real text, not a bare title
@@ -1641,12 +1666,6 @@ export function overviewSources(results, max = 6, query = "") {
     if (strong) {
       const hay = `${snippet} ${r.title || ""}`.toLowerCase();
       if (host !== ent.dom && !host.endsWith("." + ent.dom) && !strong.some((t) => hay.includes(t))) continue;
-    } else if (topicTerms.length) {
-      const hay = snippet.toLowerCase(); // snippet must talk about the topic, title alone is promo
-      if (!topicTerms.some((t) => hay.includes(t))) continue;
-      // English query, foreign-language snippet: not a usable citation.
-      if (/^[\x00-\x7F]+$/.test(query) && (snippet.match(FOREIGN_SNIPPET) || []).length >= 4
-        && !/\b(the|and|of|to|in|is|are|with|for)\b/i.test(snippet)) continue;
     } else if (terms.length && !terms.some((t) => snippet.toLowerCase().includes(t))) continue;
     const group = /(wikipedia|youtube|facebook)\.(org|com)$/.test(host) ? host.split(".").slice(-2).join(".") : host;
     const cap = group === host ? 2 : 1; // diverse sources, like Google's display step
@@ -1682,15 +1701,8 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // and drop trailing "Read more" boilerplate from snippets.
     const raw = cleanSnippet(src.snippet).replace(/\s*Read more\s*$/i, "")
       .replace(/([a-z0-9])\.(com|lk|org|net|gov|ac|edu|io|co)\b/gi, "$1\u0001$2");
-    // Complete sentences only: a snippet cut mid-thought ("...carbon
-    // dioxide and water" with no ending) must not become a bullet.
-    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [])
-      .map((x) => x.replace(/\u0001/g, ".").trim())
-      .filter((x) => !/[,;:]\s*[.!?]$/.test(x));
-    // Official-page labels ("RW PHYSICS (rwphysics.com) — Classes List")
-    // are complete labels, not truncated sentences.
-    if (!sentences.length && raw.length <= 120 && raw.includes(" — "))
-      sentences.push(raw.replace(/\u0001/g, ".").trim());
+    const sentences = (raw.match(/[^.!?]+[.!?]+/g) || [raw])
+      .map((x) => x.replace(/\u0001/g, ".").trim());
     let text = "";
     for (const t of sentences) {
       if (t.length < 25) continue;

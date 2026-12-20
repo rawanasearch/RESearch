@@ -14,18 +14,18 @@
     "SHORTS_AUTO_APPROVE": "1",
     "CRAWL_PAGES_PER_RUN": "25",
     "CRAWL_CONCURRENCY": "25",
-    "CRAWL_TERMS_PER_PAGE": "20",
+    "CRAWL_TERMS_PER_PAGE": "12",
     "ALLOWED_ORIGINS": "https://rawanasearch.github.io,https://amindamadusara93.github.io",
     "GOOGLE_CLIENT_ID": "930980341937-5ec79oagqaq7a4anf1b7ujgotvu6h6aa.apps.googleusercontent.com"
   },
 
-  // RESearchBot crawl runs (every 15 min, 25 pages/run; KV-only mode self-throttles
-  // to ~2h to protect the KV write budget, D1 mode uses every run = ~2,400 pages/day).
+  // RESearchBot crawl runs (every 8 min, 25 pages/run = 180 runs/day, ~4,500
+  // pages/day free; KV-only mode self-throttles to ~2h for the KV write budget).
   // Deploying with wrangler applies this; via the dashboard/API the trigger
   // must be set on the Worker (Settings -> Triggers).
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["*/8 * * * *"] },
 
-  // D1 index (RESearchBot scale-up, ~2,400 pages/day). Created 2026-12-20;
+  // D1 index (RESearchBot scale-up, ~4,500 pages/day). Created 2026-12-20;
   // schema in d1-schema.sql. Keep this binding on every deploy — dropping it
   // silently falls back to the KV shard mode (~240 pages/day).
   "d1_databases": [
