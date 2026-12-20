@@ -2573,11 +2573,6 @@ export async function ensureD1(env) {
   for (const s of [
     "CREATE INDEX IF NOT EXISTS pages_next_crawl ON pages (next_crawl, at)",
     "CREATE INDEX IF NOT EXISTS pages_lang ON pages (lang)",
-    // Budget governor: every hot crawl query rides an index, no scans.
-    "CREATE INDEX IF NOT EXISTS queue_next_pri ON crawl_queue (next_at, priority DESC, at ASC)",
-    "CREATE INDEX IF NOT EXISTS pages_url ON pages (url)",
-    "CREATE INDEX IF NOT EXISTS postings_page ON postings (page_id)",
-    "CREATE INDEX IF NOT EXISTS pages_kind_next ON pages (kind, next_crawl, at)",
   ]) { try { await env.DB.prepare(s).run(); } catch {} }
   d1Ready.add(env.DB);
   return true;
@@ -2591,6 +2586,31 @@ function pageRecord(env, { url, title, description, text, kind = "page", image =
     kind, image: image || null, contentType: contentType || null,
     lang: lang || detectLang(title + " " + text), published: published || null,
     structured: structured ? 1 : 0, etag: etag || null, lastmod: lastmod || null };
+}
+/* Change-rate recrawl tiers (Google-style freshness, free-tier budget):
+   a news homepage changes hourly, a static inner page monthly. The old
+   rules forced every unchanged/304 page to >=24h (news home included)
+   and every changed non-news page to >=24h, while the recrawl query's
+   OR at<24h clause re-queued static pages daily anyway — budget burned
+   on pages that never change, news homes starved. Tiers: floor = fastest
+   recrawl when changing, cap = slowest when unchanged, fresh = first
+   interval for a new page. */
+export function recrawlTier(url) {
+  let host = "", path = "/";
+  try { const u = new URL(url); host = u.hostname; path = u.pathname || "/"; } catch {}
+  const newsy = /news|adaderana|hiru|derana|mirror|times|newswire|lankadeepa|dinamina|island/i.test(host);
+  const home = path === "/" || path === "";
+  const fastPath = /\/(news|latest|breaking|live|today)(\/|$)/i.test(path);
+  if (newsy && (home || fastPath)) return { floor: 6, cap: 48, fresh: 12 };
+  if (home) return { floor: 12, cap: 168, fresh: 24 };
+  if (newsy || fastPath) return { floor: 12, cap: 96, fresh: 24 };
+  return { floor: 24, cap: 720, fresh: 168 };
+}
+export function recrawlHours(url, prevH, changed, isNew = false) {
+  const t = recrawlTier(url), prev = Math.max(1, parseInt(prevH, 10) || 168);
+  if (isNew) return t.fresh;
+  return changed ? Math.max(t.floor, Math.floor(prev / 2))
+                 : Math.min(t.cap, Math.max(t.floor, prev * 2));
 }
 /* Batch-index many pages at once: the write-cost win. Returns per-doc results. */
 export async function indexPages(env, docs) {
@@ -2637,11 +2657,11 @@ export async function indexPages(env, docs) {
     const nowMs = Date.now();
     for (const r of live) {
       const ex = existing.get(r.id);
-      const newsy = /news|adaderana|hiru|derana|mirror|times/i.test(r.host);
+      // recrawl tier from URL (news home / home / news inner / static)
       if (ex && ex.hash === r.hash) {
-        // Unchanged: back off (interval x2, cap 30d; news cap 2d) so crawl
-        // budget goes to pages that actually change — Google-style.
-        if (r.kind === "page") { const h = Math.min(newsy ? 48 : 720, Math.max(24, (ex.recrawl_h || 168) * 2));
+        // Unchanged: back off x2 within the tier cap (news home 48h,
+        // static inner 30d) so budget goes to pages that change.
+        if (r.kind === "page") { const h = recrawlHours(r.url, ex.recrawl_h, false);
           stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
             .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
@@ -2662,8 +2682,8 @@ export async function indexPages(env, docs) {
           continue;
         }
       }
-      // Changed/new: halve interval (floor 6h news, 24h others).
-      const h = ex ? Math.max(newsy ? 6 : 24, Math.floor((ex.recrawl_h || 168) / 2)) : (newsy ? 12 : 168);
+      // Changed: halve interval to the tier floor; new: tier fresh.
+      const h = recrawlHours(r.url, ex?.recrawl_h, true, !ex);
       stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=excluded.etag,lastmod=excluded.lastmod")
         .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType, r.lang, r.published, r.structured, ex ? 1 : 0, h, nowMs + h * 3600000, r.etag, r.lastmod));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
@@ -2706,7 +2726,7 @@ async function loadQueue(env) {
   if (env.DB) {
     await ensureD1(env);
     const { results } = await env.DB.prepare(
-      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 300").bind(Date.now()).all();
+      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 600").bind(Date.now()).all();
     return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0, lastmodAt: r.lastmod_at || 0 }));
   }
   const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
@@ -2767,7 +2787,7 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
       const pats = hosts.flatMap((h) => ["https://" + h + "/%", "https://www." + h + "/%",
         "http://" + h + "/%", "http://www." + h + "/%"]);
       const { results } = await env.DB.prepare(
-        `SELECT url FROM crawl_queue WHERE ${pats.map(() => "url LIKE ?").join(" OR ")} LIMIT 2000`)
+        `SELECT url FROM crawl_queue WHERE ${pats.map(() => "url LIKE ?").join(" OR ")}`)
         .bind(...pats).all().catch(() => ({ results: [] }));
       queuedUrls = (results || []).map((r) => r.url);
     } else if (env.POSTS_KV) queuedUrls = (await loadQueue(env)).map((q) => q.url);
@@ -3350,16 +3370,11 @@ export async function crawlStats(env) {
   const kv = env.POSTS_KV;
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
   const limitUntil = await d1LimitUntil(env);
-  const budget = env.DB
-    ? crawlBudgetPlan(Date.now(), await loadCrawlBudget(env),
-        parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) : null;
   if (kv && env.DB) {
     const cached = await kv.get("crawl:statsCache", "json").catch(() => null);
-    if (cached?.data && (budget?.mode === "pause" || limitUntil
-        || Date.now() - (cached.at || 0) < (cached.ttl || 1800000))) {
+    if (cached?.data && Date.now() - (cached.at || 0) < (cached.ttl || 1800000)) {
       const today = new Date().toISOString().slice(0, 10);
-      return { ...cached.data, budget, pagesPerDay: budget.pagesPerDay,
-        pages: Math.max(cached.data.pages || 0, stats.pages || 0),
+      return { ...cached.data, pages: Math.max(cached.data.pages || 0, stats.pages || 0),
         runs: stats.runs || cached.data.runs || 0, lastRun: stats.lastRun || cached.data.lastRun,
         pagesToday: stats.day === today ? (stats.pagesToday || 0) : (cached.data.pagesToday || 0),
         queuePruned: stats.queuePruned || cached.data.queuePruned || 0,
@@ -3429,8 +3444,7 @@ export async function crawlStats(env) {
   const out = { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
-    budget,
-    pagesPerDay: budget ? budget.pagesPerDay : 240, // governor-paced, cron */6
+    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 240 : 240, // cron */6 = 240 runs/day
     robots: Math.min(25, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
@@ -3446,7 +3460,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "recrawl-change-rate-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
@@ -3496,65 +3510,6 @@ export function d1GuardPerRun(perRun, pagesToday) {
   if (today >= 4000) return Math.min(n, 10);
   return n;
 }
-/* D1 budget governor (Madusara 2026-12-21: crawl robots must work on
-   their own without hitting the free limit). Free D1: 5M rows read/day,
-   100k rows written/day, reset 00:00 UTC (05:30 Asia/Colombo). Crawl
-   may spend only 60% of reads + 70% of writes; the rest is reserved
-   for user search. Usage is tracked in KV (crawl:budget, one write per
-   run) and paced evenly over the remaining 6-min runs of the UTC day,
-   so the crawler slows down instead of dying at the wall, pauses
-   safely if the budget is spent, and auto-resumes after reset.
-   No paid upgrade, no bill: the governor never lets crawl cross its
-   share, and search keeps its reserve. */
-export const D1_FREE = { readsPerDay: 5000000, writesPerDay: 100000,
-  crawlReadShare: 0.6, crawlWriteShare: 0.7, runMinutes: 6 };
-const BUDGET_READ_PER_PAGE = 450, BUDGET_WRITE_PER_PAGE = 22;
-export function crawlBudgetPlan(nowMs = Date.now(), used = {}, basePerRun = 25) {
-  const now = new Date(nowMs);
-  const day = now.toISOString().slice(0, 10);
-  const resetMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-  const runsLeft = Math.max(1, Math.ceil((resetMs - nowMs) / (D1_FREE.runMinutes * 60000)));
-  const readBudget = Math.floor(D1_FREE.readsPerDay * D1_FREE.crawlReadShare);
-  const writeBudget = Math.floor(D1_FREE.writesPerDay * D1_FREE.crawlWriteShare);
-  const readsUsed = used.day === day ? Math.max(0, used.reads || 0) : 0;
-  const writesUsed = used.day === day ? Math.max(0, used.writes || 0) : 0;
-  const readLeft = Math.max(0, readBudget - readsUsed);
-  const writeLeft = Math.max(0, writeBudget - writesUsed);
-  const pausedUntil = used.day === day ? (used.pausedUntil || 0) : 0;
-  const base = Math.max(1, parseInt(basePerRun, 10) || 25);
-  const byRead = Math.floor((readLeft / runsLeft) / BUDGET_READ_PER_PAGE);
-  const byWrite = Math.floor((writeLeft / runsLeft) / BUDGET_WRITE_PER_PAGE);
-  let perRun = Math.min(base, byRead, byWrite);
-  let mode = "normal";
-  if (pausedUntil > nowMs || readLeft <= 0 || writeLeft <= 0) { mode = "pause"; perRun = 0; }
-  else if (perRun < base) mode = "slow";
-  if (mode !== "pause") perRun = Math.max(1, perRun);
-  return { day, resetAt: new Date(resetMs).toISOString(), runsLeft,
-    readBudget, writeBudget, readsUsed, writesUsed, readLeft, writeLeft,
-    searchReserveReads: D1_FREE.readsPerDay - readBudget,
-    searchReserveWrites: D1_FREE.writesPerDay - writeBudget,
-    perRun, mode, termsPerPage: mode === "slow" ? 8 : 12,
-    metaPerRun: mode === "slow" ? 2 : 4,
-    pagesPerDay: perRun * 240,
-    pausedUntil: pausedUntil > nowMs ? new Date(pausedUntil).toISOString() : null };
-}
-export function estimateCrawlRunCost({ queueLoaded = 0, batch = 0, indexed = 0,
-    queued = 0, metaIndexed = 0, termsPerPage = 12 } = {}) {
-  // Conservative row estimates: queue scan + validators/existing/hash
-  // lookups + enqueue host-cap prefix scans on the read side; page row
-  // + postings + queue delete/enqueue + authority touches on writes.
-  const reads = Math.round(queueLoaded + batch * 60 + queued * 8 + 400);
-  const writes = Math.round(indexed * (2 + termsPerPage) + metaIndexed * 8
-    + batch + queued + Math.min(20, batch));
-  return { reads, writes };
-}
-async function loadCrawlBudget(env) {
-  const kv = env.POSTS_KV; if (!kv) return {};
-  return (await kv.get("crawl:budget", "json").catch(() => null)) || {};
-}
-async function saveCrawlBudget(env, budget) {
-  if (env.POSTS_KV) await env.POSTS_KV.put("crawl:budget", JSON.stringify(budget)).catch(() => {});
-}
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
@@ -3570,11 +3525,6 @@ export async function runCrawl(env, opts = {}) {
   let perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
   if (env.DB && !opts.pages)
     perRun = d1GuardPerRun(perRun, stats.day === new Date().toISOString().slice(0, 10) ? stats.pagesToday : 0);
-  const budgetUsed = env.DB ? await loadCrawlBudget(env) : {};
-  const budgetPlan = env.DB ? crawlBudgetPlan(Date.now(), budgetUsed, perRun) : null;
-  if (budgetPlan && budgetPlan.mode === "pause" && !opts.force)
-    return { ...stats, skipped: "budget-pause", budget: budgetPlan, queueSize: null };
-  if (budgetPlan && !opts.pages) perRun = Math.max(1, budgetPlan.perRun);
   let queue;
   try { queue = await loadQueue(env); }
   catch (e) {
@@ -3583,7 +3533,6 @@ export async function runCrawl(env, opts = {}) {
     return { ...stats, skipped: "d1-read-limit",
       d1LimitUntil: new Date(until).toISOString(), queueSize: null };
   }
-  const queueLoaded = queue.length;
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
   if (queue.length < perRun || !stats.lastSeed || Date.now() - Date.parse(stats.lastSeed) > 86400000) {
@@ -3597,8 +3546,8 @@ export async function runCrawl(env, opts = {}) {
     try {
       await ensureD1(env);
       const { results } = await env.DB.prepare(
-        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ? ORDER BY COALESCE(next_crawl,0) ASC, at ASC LIMIT 5")
-        .bind(Date.now()).all();
+        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND ((COALESCE(next_crawl,0) > 0 AND next_crawl <= ?) OR (COALESCE(next_crawl,0) = 0 AND at < ?)) ORDER BY (host LIKE '%.lk') DESC, CASE WHEN COALESCE(next_crawl,0) > 0 THEN next_crawl ELSE at + 86400000 END ASC, at ASC LIMIT 5")
+        .bind(Date.now(), Date.now() - 86400000).all();
       if (results?.length) { await enqueueUrls(env, results.map((r) => r.url), 1, "recrawl"); queue = await loadQueue(env); }
       if (queue.length > 6000) // prune lowest-priority tail, keep queue bounded
         await env.DB.prepare(`DELETE FROM crawl_queue WHERE url IN
@@ -3697,14 +3646,11 @@ export async function runCrawl(env, opts = {}) {
     if (r.doc && r.permanentRedirect && r.redirectFrom && r.redirectFrom !== r.doc.url)
       await removeFromIndex(env, r.redirectFrom).catch(() => {});
   const docs = results.filter((r) => r.doc);
-  const indexEnv = budgetPlan
-    ? { ...env, CRAWL_TERMS_PER_PAGE: String(budgetPlan.termsPerPage) } : env;
-  const indexed = docs.length ? await indexPages(indexEnv, docs.map((r) => r.doc)) : [];
+  const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
   // File/image metadata: files first, capped 4/run (D1 write budget, 6-min cron).
   const metaDocs = results.flatMap((r) => r.metaDocs || [])
-    .sort((a, b) => (a.kind === "image") - (b.kind === "image"))
-    .slice(0, budgetPlan ? budgetPlan.metaPerRun : 4);
+    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 4);
   const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
   const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
   // Link-graph authority (PageRank-lite): inlinks from this run's pages,
@@ -3718,11 +3664,12 @@ export async function runCrawl(env, opts = {}) {
     const top = [...inCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
     if (top.length) await env.DB.batch(top.map(([u, n]) =>
       env.DB.prepare("UPDATE pages SET inlinks = COALESCE(inlinks,0) + ?, authority = LN(1 + COALESCE(inlinks,0) + ?) WHERE url = ?").bind(n, n, u)));
-    // 304 not-modified: touch + back off like unchanged.
+    // 304 not-modified: touch + back off like unchanged, tier floor/cap
+    // per URL (news home 6-48h, static inner up to 30d — not flat 24h+).
     const nm = results.filter((r) => r.notModified).map((r) => r.url);
-    if (nm.length) await env.DB.batch(nm.map((u) =>
-      env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = MIN(720, MAX(24, COALESCE(recrawl_h,168)*2)), next_crawl = ? + MIN(720, MAX(24, COALESCE(recrawl_h,168)*2))*3600000 WHERE url = ?")
-        .bind(Date.now(), Date.now(), u)));
+    if (nm.length) await env.DB.batch(nm.map((u) => { const t = recrawlTier(u), now = Date.now();
+      return env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = MIN(?, MAX(?, COALESCE(recrawl_h,168)*2)), next_crawl = ? + MIN(?, MAX(?, COALESCE(recrawl_h,168)*2))*3600000 WHERE url = ?")
+        .bind(now, t.cap, t.floor, now, t.cap, t.floor, u); }));
   } catch {} }
   // Transient failures retry with backoff (max 3 tries); permanent skips drop.
   const retryItems = batch.filter((b, i) => results[i]?.retry && ((b.tries || 0) < 3 || results[i].hostPaused));
@@ -3777,8 +3724,7 @@ export async function runCrawl(env, opts = {}) {
       if (r.feedUrls?.length) feeds.push(...r.feedUrls);
       if (r.fileUrls?.length) files.push(...r.fileUrls);
     }
-    for (const [d, links] of byDepth) // governor: cap enqueue writes per run
-      queued += await enqueueUrls(env, links.slice(0, 150), d, "link");
+    for (const [d, links] of byDepth) queued += await enqueueUrls(env, links, d, "link");
     if (sitemaps.length) queued += await enqueueUrls(env, sitemaps, 1, "sitemap");
     if (feeds.length) queued += await enqueueUrls(env, feeds, 1, "feed");
     if (files.length) queued += await enqueueUrls(env, files, 2, "file");
@@ -3798,19 +3744,8 @@ export async function runCrawl(env, opts = {}) {
   if (kv && newHostPauses) await kv.put("crawl:hostPause",
     JSON.stringify(Object.fromEntries([...hostPause].filter(([, u]) => u > Date.now())))).catch(() => {});
   if (kv) await kv.put("crawl:stats", JSON.stringify(stats));
-  let budget = budgetPlan;
-  if (env.DB && budgetPlan) {
-    const cost = estimateCrawlRunCost({ queueLoaded, batch: batch.length,
-      indexed: ok.length, queued, metaIndexed: metaIndexed.filter((r) => r.indexed).length,
-      termsPerPage: budgetPlan.termsPerPage });
-    const used = { day: budgetPlan.day,
-      reads: budgetPlan.readsUsed + cost.reads,
-      writes: budgetPlan.writesUsed + cost.writes };
-    await saveCrawlBudget(env, used);
-    budget = crawlBudgetPlan(Date.now(), used, perRun);
-  }
   const after = await crawlStats(env).catch(() => ({}));
-  return { ...stats, ...after, budget, crawled: results.length, indexed: ok.length,
+  return { ...stats, ...after, crawled: results.length, indexed: ok.length,
     metaIndexed: metaIndexed.filter((r) => r.indexed).length, retried: retryItems.length, queued, concurrency,
     removed: removals.length, hostPauses: hostPause.size, hostPausedUrls: results.filter((r) => r.hostPaused).length };
 }
@@ -3820,10 +3755,6 @@ async function opportunisticIndex(env, data) {
   const now = Date.now();
   if (now - opportunisticWindow > 3600000) { opportunisticWindow = now; opportunisticCount = 0; }
   if (opportunisticCount >= (env.DB ? 30 : 3) || !data?.url) return;
-  if (env.DB) { // governor pause: reader indexing must not burn the reserve
-    const plan = crawlBudgetPlan(Date.now(), await loadCrawlBudget(env), 25);
-    if (plan.mode === "pause") return;
-  }
   const text = (data.blocks || []).filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
   if (text.length < 80) return;
   opportunisticCount++;
