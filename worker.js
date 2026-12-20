@@ -2908,7 +2908,7 @@ export default {
         { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (reqUrl.pathname === "/site" && request.method === "GET") {
-      return sitePage(reqUrl.searchParams.get("url") || "", reqUrl.origin);
+      return sitePage(reqUrl.searchParams.get("url") || reqUrl.searchParams.get("q") || "", reqUrl.origin);
     }
     if (reqUrl.pathname === "/read" || reqUrl.searchParams.get("type") === "read") {
       const data = await readPage(reqUrl.searchParams.get("url") || "", env);
