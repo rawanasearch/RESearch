@@ -54,7 +54,34 @@ export function decodeEntities(t) {
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
 }
-export function stripTags(t) { return decodeEntities(String(t || "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); }
+export function stripTags(t) { return decodeEntities(decodeEntities(String(t || "")).replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim(); }
+/* Google SERP date presentation: the date prints ONCE, before the snippet
+   ("2 days ago — Photosynthesis is..."), never duplicated inside it.
+   Bing captions embed the same date at the snippet head; lift it into the
+   date field (when missing) and strip it from the snippet either way. */
+export function tidySnippetDate(snippet, date = "") {
+  let snip = String(snippet || "").trim(), d = String(date || "").trim();
+  const m = snip.match(/^(\d+\s+(?:minute|min|hour|hr|day|week|month|year)s?\s+ago|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})\s*[\u00b7\u2014\u2013|:-]\s+/i);
+  if (m) { if (!d) d = m[1].replace(/\s+/g, " "); snip = snip.slice(m[0].length).trim(); }
+  else if (d && snip.toLowerCase().startsWith(d.toLowerCase()))
+    snip = snip.slice(d.length).replace(/^\s*[\u00b7\u2014\u2013|:-]\s*/, "").trim();
+  return { snippet: snip, date: d };
+}
+/* Google Top Stories / News cards show relative time ("51 minutes ago",
+   "2 hours ago"), then a plain date once a story is a week old — never a
+   raw GMT timestamp. */
+export function relativeTimeLabel(value, now = Date.now()) {
+  const t = typeof value === "number" ? value : Date.parse(value || "");
+  if (!t || !Number.isFinite(t)) return "";
+  const mins = Math.max(0, Math.floor((now - t) / 6e4));
+  if (mins < 1) return "just now";
+  if (mins < 60) return mins + (mins === 1 ? " minute ago" : " minutes ago");
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return hrs + (hrs === 1 ? " hour ago" : " hours ago");
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return days + (days === 1 ? " day ago" : " days ago");
+  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
 export function decodeBingUrl(href) {
   const h = decodeEntities(href || "");
   try {
@@ -79,7 +106,8 @@ export function parseBingHtml(html) {
     if (!/^https?:\/\//i.test(url) || /bing\.com\/(search|ck)/i.test(url)) continue;
     const cap = b.match(/<div class="b_caption"[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/) || b.match(/<p class="b_lineclamp[^"]*"[^>]*>([\s\S]*?)<\/p>/);
     const date = (b.match(/<span class="news_dt">([^<]+)<\/span>/) || [])[1] || "";
-    out.push({ title: stripTags(m[2]), url, snippet: cap ? stripTags(cap[1]) : "", source: "bing", date: stripTags(date) });
+    const tidy = tidySnippetDate(cap ? stripTags(cap[1]) : "", stripTags(date));
+    out.push({ title: stripTags(m[2]), url, snippet: tidy.snippet, source: "bing", date: tidy.date });
   }
   return out;
 }
@@ -1214,9 +1242,11 @@ export function parseNewsRss(xml, fallbackSource = "") {
       .replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
+    if (/href=|news\.google\.com\/rss/i.test(snippet)) snippet = ""; // markup junk, never a summary
+    const pub = pick(b, "pubDate");
     out.push({ title, url, snippet,
       source: pick(b, "News:Source") || fallbackSource,
-      age: pick(b, "pubDate"), date: pick(b, "pubDate"),
+      age: relativeTimeLabel(pub) || pub, date: pub,
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
   return out;
@@ -1920,7 +1950,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v13/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v16/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1943,7 +1973,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v23:lk:${query}`;
+  return `web_search:v26:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
