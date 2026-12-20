@@ -1585,7 +1585,9 @@ function relevanceScore(x,q){
 }
 function feedbackBoost(url){const m=RS.get("rs_fb",{});return m[url]==="up"?0.6:m[url]==="down"?-1:0;}
 function sortWeb(list,q){
-  return list.map((x,i)=>({x,i,s:relevanceScore(x,q)+feedbackBoost(x.url)})).sort((p,r)=>(r.s-p.s)||(p.i-r.i)).map(o=>o.x);
+  // Server order is authoritative for domain queries (official site/pages/social/videos first).
+  const srcBoost=x=>x.source==="official-site"?10:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0;
+  return list.map((x,i)=>({x,i,s:srcBoost(x)+relevanceScore(x,q)+feedbackBoost(x.url)})).sort((p,r)=>(r.s-p.s)||(p.i-r.i)).map(o=>o.x);
 }
 const SRC_KINDS=[
   [/(\.gov\.lk|\.gov$|\.edu$|\.edu\.lk|^gov\.lk$)/i,"Official"],
@@ -1973,7 +1975,7 @@ async function webRes(w,q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;webBox.dataset.k=String(k);renderWebPage(webBox);}
+      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
 applySafety();
     }).catch(()=>{});
   }
@@ -1984,7 +1986,7 @@ applySafety();
   const noHits=rs.every(r=>!r.h.length);const sg=noHits?rs.map(r=>r.sg).find(Boolean):null;
   if(sg)w.insertAdjacentHTML("beforeend",`<div class="card">Did you mean: <a href="#" data-q="${esc(sg)}"><b>${esc(sg)}</b></a>?</div>`);
   const seen=new Set(),out=[];for(let n=0;n<6;n++)rs.forEach(r=>{const h=r.h[n];if(h&&!seen.has(h.title.toLowerCase())){seen.add(h.title.toLowerCase());out.push([r.lg,h])}});
-  w.insertAdjacentHTML("beforeend",out.slice(0,PF().cnt).map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join("")||`<div class="card mu">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`);
+  w.insertAdjacentHTML("beforeend",out.slice(0,PF().cnt).map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join("")||(document.querySelector(".web-results .rc")?"":`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`));
   {const rb=document.createElement("div");rb.className="related";w.appendChild(rb);
    Promise.allSettled([
      gj(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=8&namespace=0&format=json&origin=*`),
@@ -7475,6 +7477,7 @@ td,th{overflow-wrap:anywhere}
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb||!wb.querySelector(".rc"))return;
     if(forQ!==Q){forQ=Q;page=1;}
+    if(typeof WEB_HAS_MORE!=="undefined"&&!WEB_HAS_MORE){const old=wb.querySelector(".rsr-loadmore");if(old)old.remove();return;}
     if(wb.querySelector(".rsr-loadmore"))return;
     const btn=document.createElement("button");btn.type="button";btn.className="rsr-loadmore";btn.textContent="තවත් results / Load more";
     btn.onclick=async()=>{

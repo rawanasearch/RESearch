@@ -28,3 +28,32 @@ t("snippet-only match dropped",()=>assert.equal(isRelevant({title:"Microsoft",ur
 t("variants expand",()=>{const v=queryVariants("sri lanka cricket",1);assert.ok(v.length>=5);assert.ok(queryVariants("rwphysics.com",1).some(x=>x.includes("site:rwphysics.com")))});
 t("official site ranks first",()=>{const r=rankResults([{title:"RW PHYSICS courses",url:"https://rwphysics.com/courses/",snippet:""},{title:"RW PHYSICS",url:"https://rwphysics.com/",snippet:"",source:"official-site"}],"rwphysics.com");assert.equal(r[0].url,"https://rwphysics.com/")});
 console.log("v172 "+n+" passed");
+
+// v173: domain query = many strictly-related results only
+const { extractSiteLinks, parseSitemapLocs, parseYouTubeFeed, brandSpaced } = await import("./searchEntireWeb.js");
+t("spaced brand relevant, generic physics dropped",()=>{
+  assert.ok(isRelevant({title:"Roshan Wickramaarachchi (RW PHYSICS) - YouTube",url:"https://www.youtube.com/@roshandeshapriya1215",snippet:""},"rwphysics.com"));
+  assert.equal(isRelevant({title:"Physics - Wikipedia",url:"https://en.wikipedia.org/wiki/Physics",snippet:"rw physics classes"},"rwphysics.com"),false);
+  assert.equal(isRelevant({title:"RW - Wikipedia",url:"https://en.wikipedia.org/wiki/RW",snippet:""},"rwphysics.com"),false);
+  assert.ok(isRelevant({title:"කාර්ය හා ශක්තිය|Roshan wickramaarachchi",url:"https://www.youtube.com/watch?v=x",snippet:""},"rwphysics.com",["roshan","wickramaarachchi"]));
+  assert.equal(brandSpaced("rwphysics.com"),"rw physics");
+});
+t("site links: pages+social, junk dropped",()=>{
+  const {pages,social}=extractSiteLinks(`<a href="/classes-list/">Classes</a><a href="/cart-2/">Cart</a><a href="https://www.youtube.com/@rw">YT</a><a href="https://web.facebook.com/rw">FB</a><a href="https://example.com/x">Other</a>`,"rwphysics.com");
+  assert.equal(pages.length,1);assert.equal(pages[0].url,"https://rwphysics.com/classes-list/");
+  assert.equal(social.length,2);
+});
+t("sitemap + youtube feed parse",()=>{
+  assert.deepEqual(parseSitemapLocs(`<loc>https://rwphysics.com/courses/a/</loc><loc>https://rwphysics.com/about-us/</loc>`).length,2);
+  const v=parseYouTubeFeed(`<entry><yt:videoId>abc123</yt:videoId><title>Work &amp; Energy</title><published>2026-12-18T00:00:00Z</published></entry>`,"RW PHYSICS");
+  assert.equal(v.length,1);assert.equal(v[0].thumb,"https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+});
+console.log("v173 "+n+" passed");
+t("microsoft junk dropped for domain query",()=>{
+  for(const junk of [
+    {title:"Microsoft - Official Home Page",url:"https://www.microsoft.com/en-us/",snippet:"rwphysics.com site search",source:"bing"},
+    {title:"Download Microsoft Authenticator | Microsoft Support",url:"https://support.microsoft.com/en-us/authenticator/download-microsoft-authenticator",snippet:"",source:"bing"},
+    {title:"HIBACHI HOFFMAN ESTATES",url:"https://www.kyotosteakandsushi.com/copy-of-hibachi",snippet:"",source:"bing"},
+  ]) assert.equal(isRelevant(junk,"rwphysics.com",["roshan","wickramaarachchi"]),false,junk.title);
+});
+console.log("v173 microsoft fixture "+n+" passed");

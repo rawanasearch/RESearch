@@ -320,7 +320,7 @@ async function apiSearch(request, env, url, ctx) {
   //    Free sources (Wikipedia, DuckDuckGo) only when that returns nothing.
   const web = await searchEntireWeb(q, env, ctx);
   let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source }));
-  if (!results.length) results = await freeWeb(q, env);
+  if (!results.length && !domainOfQuery(normalizeQuery(q))) results = (await freeWeb(q, env)).filter((r) => isRelevant(r, q));
 
   return new Response(JSON.stringify({
     version: "v1",
@@ -1862,7 +1862,7 @@ async function opportunisticIndex(env, data) {
   await indexPage(env, { url: normalizeCrawlUrl(data.url) || data.url, title: data.title, description: data.description, text }).catch(() => {});
 }
 
-import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard } from "./searchEntireWeb.js";
+import { searchEntireWeb, fetchBingWeb, fetchBingImages, fetchBingVideos, pageId, termWeights, idxShard, isRelevant, domainOfQuery, normalizeQuery } from "./searchEntireWeb.js";
 import { kbSearch } from "./kb.js";
 
 export default {
@@ -2172,9 +2172,11 @@ export default {
       if (type === "web") {
         const page = Math.min(10, Math.max(1, parseInt(new URL(request.url).searchParams.get("page") || "1", 10) || 1));
         const web = await searchEntireWeb(query, env, ctx, page);
-        let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", sitelinks: r.sitelinks || undefined }));
-        if (page === 1 && results.length < 5) {
-          const extra = await freeWeb(query, env);
+        let results = web.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source, date: r.date || "", thumb: r.thumb || undefined, sitelinks: r.sitelinks || undefined }));
+        if (page === 1 && results.length < 5 && !domainOfQuery(normalizeQuery(query))) {
+          // Extra free sources must pass the same strict relevance gate —
+          // unfiltered, this is where Microsoft/Crossref junk leaked in.
+          const extra = (await freeWeb(query, env)).filter((r) => isRelevant(r, query));
           const seen = new Set(results.map((r) => r.url.replace(/\/$/, "")));
           results = [...results, ...extra.filter((r) => !seen.has((r.url || "").replace(/\/$/, "")))];
         }
