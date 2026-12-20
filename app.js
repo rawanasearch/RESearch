@@ -1515,56 +1515,19 @@ async function openWeather(){
     ${sug.length?`<div class="set-sec"><div class="set-h">අද ගැලපෙන දේවල්</div>${sug.map(([q,l])=>`<a class="btn" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="${esc(affLink(q))}">${esc(l)}</a>`).join("")}<p class="mu" style="font-size:12px">Affiliate links: මේවා මගින් ඔයාට ගාස්තුවක් නැතිව අපට කොමිෂන් ලැබිය හැකියි. (Affiliate disclosure)</p></div>`:""}`;
 }
 (function(){const el=document.getElementById("wx");if(!el)return;el.style.cursor="pointer";el.setAttribute("role","button");el.setAttribute("tabindex","0");el.addEventListener("click",openWeather);el.addEventListener("keydown",e=>{if(e.key==="Enter")openWeather();});})();
-/* RS_ADS_SLOTS1: Google AdSense slots ONLY inside Cricket + BANK tabs (Madusara 2026-12-21).
-   IDs live in config.js -> ads.adsenseClient (ca-pub-...) + ads.adsenseSlots.{cricketTop,cricketBottom,bankTop,bankBottom}.
-   No valid ID = labelled placeholder only, no Google script loads. AdMob IDs (config ads.admob) are for a future
-   native Android/iOS app: AdMob has no web SDK, so they are stored/validated here but never loaded in the PWA. */
+/* Ads: only when config.js has your AdSense publisher id (ca-pub-...). Nothing loads otherwise. */
 (function(){
-  const cfg=()=>window.RS_CONFIG||{};
-  const adsCfg=()=>cfg().ads||{};
-  const client=()=>String(adsCfg().adsenseClient||cfg().adsenseClient||"").trim();
-  const slotId=n=>String((adsCfg().adsenseSlots||{})[n]||"").trim();
-  const validClient=id=>/^ca-pub-\d{10,}$/.test(id);
-  const validSlot=id=>/^\d{6,}$/.test(id);
-  const nodes={};let scriptDone=false;
-  function loadScript(){
-    if(scriptDone||!validClient(client()))return;scriptDone=true;
-    if(document.querySelector("script[data-rs-adsense]"))return;
-    const s=document.createElement("script");
-    s.async=true;s.crossOrigin="anonymous";s.dataset.rsAdsense="1";
-    s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(client());
-    document.head.appendChild(s);
-  }
-  window.rsAdSlot=function(name,tall){
-    return `<div class="rs-ad" data-rs-ad="${name}" aria-label="Advertisement" style="margin:14px 0">`
-      +`<div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:4px">Advertisement</div>`
-      +`<div style="min-height:${tall?250:90}px;display:grid;place-items:center;border:1px dashed var(--bd,#8886);border-radius:12px;padding:10px;text-align:center">`
-      +`<span class="mu" style="font-size:12px">📣 Google AdSense / AdMob ad space<br>Slot: ${name}</span></div></div>`;
-  };
-  window.rsAdsMount=function(root){
-    (root||document).querySelectorAll("[data-rs-ad]").forEach(box=>{
-      const name=box.getAttribute("data-rs-ad");
-      if(nodes[name]){box.replaceWith(nodes[name]);return;} /* keep filled ad across BANK re-renders */
-      const id=client(),slot=slotId(name);
-      if(!validClient(id)||!validSlot(slot))return; /* placeholder stays until Madusara adds IDs */
-      loadScript();
-      const wrap=document.createElement("div");
-      wrap.className="rs-ad";wrap.setAttribute("data-rs-ad",name);wrap.setAttribute("aria-label","Advertisement");wrap.style.margin="14px 0";
-      wrap.innerHTML=`<div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:4px">Advertisement</div>`
-        +`<ins class="adsbygoogle" style="display:block" data-ad-client="${id}" data-ad-slot="${slot}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
-      box.replaceWith(wrap);nodes[name]=wrap;
-      try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}
-    });
-  };
-  window.rsAdsStatus=function(){
-    const a=adsCfg(),m=a.admob||{};
-    const appId=v=>/^ca-app-pub-\d{10,}~\d+$/.test(String(v||"").trim());
-    const unit=v=>/^ca-app-pub-\d{10,}\/\d+$/.test(String(v||"").trim());
-    return {adsenseClient:validClient(client()),
-      slots:Object.fromEntries(["cricketTop","cricketBottom","bankTop","bankBottom"].map(n=>[n,validSlot(slotId(n))])),
-      admob:{androidAppId:appId(m.androidAppId),iosAppId:appId(m.iosAppId),cricketBanner:unit(m.cricketBanner),bankBanner:unit(m.bankBanner)}};
-  };
-  loadScript(); /* Auto ads only when a real publisher id is configured */
+  const id=((window.RS_CONFIG||{}).adsenseClient||"").trim();
+  if(!/^ca-pub-\d+$/.test(id))return;
+  const s=document.createElement("script");
+  s.async=true;s.crossOrigin="anonymous";
+  s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(id);
+  document.head.appendChild(s);
+  const slot=document.createElement("div");slot.className="ad-slot";slot.setAttribute("aria-label","Advertisement");
+  slot.innerHTML=`<ins class="adsbygoogle" style="display:block" data-ad-client="${id}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+  const feed=document.getElementById("feed");
+  if(feed)feed.appendChild(slot);
+  s.onload=()=>{try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}catch(e){}};
 })();
 /* ---- Posts (Discover): composer + feed. Needs Google login, the subscription and a posts API to go live. ---- */
 (function(){
@@ -3892,11 +3855,10 @@ function openCricket(){
       <a class="btn pri" target="_blank" rel="noopener" href="https://www.espncricinfo.com/live-cricket-score" style="text-decoration:none;display:block">ESPNcricinfo — Live scores ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="https://www.cricbuzz.com/cricket-match/live-scores" style="text-decoration:none;display:block">Cricbuzz — Live scores ↗</a>
     </div>
-    ${rsAdSlot("cricketTop")}
     <h4 style="margin:14px 0 6px;font-size:15px">🏆 ජාතික කණ්ඩායම්</h4>
     <table style="width:100%;border-collapse:collapse;font-size:14px"><tbody>${rows}</tbody></table>
     <p class="mu" style="font-size:12px;margin-top:8px">ICC ශ්‍රේණිගත කිරීම්: <a href="https://www.icc-cricket.com/rankings" target="_blank" rel="noopener">icc-cricket.com/rankings ↗</a></p>
-    <p class="mu" style="font-size:12px">Score සහ ශ්‍රේණි දත්ත ඒ වෙබ් අඩවිවලින් බලන්න. RESearch එකේ ඒවා cache කරන්නේ නැහැ.</p>${rsAdSlot("cricketBottom",1)}`,()=>{if(window.rsAdsMount)rsAdsMount(document.getElementById("mbd"));});
+    <p class="mu" style="font-size:12px">Score සහ ශ්‍රේණි දත්ත ඒ වෙබ් අඩවිවලින් බලන්න. RESearch එකේ ඒවා cache කරන්නේ නැහැ.</p>`);
 }
 
 
@@ -5628,7 +5590,7 @@ setTimeout(async()=>{
     document.head.appendChild(st);
   }
   const FKEY="rs_follows";
-  const ttFollows=()=>{try{const v=JSON.parse(localStorage.getItem(FKEY)||"[]");if(!Array.isArray(v))return[];const seen=new Set(),out=[];for(const x of v){if(typeof x!=="string")continue;const id=x.trim();if(!id||seen.has(id.toLowerCase()))continue;seen.add(id.toLowerCase());out.push(id);}return out;}catch(e){return[];}};
+  const ttFollows=()=>{try{const v=JSON.parse(localStorage.getItem(FKEY)||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"):[];}catch(e){return[];}};
   const ttSaveFollows=list=>{try{localStorage.setItem(FKEY,JSON.stringify([...new Set(list)].slice(0,500)));}catch(e){}};
   function ttCreator(it){
     if(!it)return null;
@@ -5649,49 +5611,40 @@ setTimeout(async()=>{
   const ttIsOwn=owner=>!!owner&&ttMyIds().includes(owner);
   const ttIsFollowing=owner=>ttFollows().includes(owner);
   let ttSyncFor=null;
-  async function ttSyncFollows(){ /* RS_BANK_FOLLOWERS_ACC3: server is the truth for a known account. The old union-merge resurrected creators unfollowed on another device (re-POSTing following:true, inflating their count) and migrated a previous account's list on this phone into a newly signed-in account. Guest follows still migrate on first login. */
+  async function ttSyncFollows(){
     if(typeof myLoggedIn!=="function"||!myLoggedIn())return;
     const token=(typeof me!=="undefined"&&me&&me.idToken)||"";
     if(!token||ttSyncFor===token)return;
     ttSyncFor=token;
     const base=typeof svWorkerBase==="function"?svWorkerBase():"";
-    if(!base){ttSyncFor=null;return;}
+    if(!base)return;
     try{
       const r=await fetch(base+"/follows",{headers:{...authHdr()},cache:"no-cache"});
-      if(!r.ok){ttSyncFor=null;return;}
-      const server=[...new Set(((await r.json()).follows||[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()))];
-      const myUid=ttMyIds()[0]||"";
-      let ownerMark="";try{ownerMark=localStorage.getItem("rs_follows_owner")||"";}catch(e){}
-      if(myUid&&ownerMark){
-        ttSaveFollows(server); /* same account: unfollow elsewhere stays; different account: never inherit its list */
-      }else{
-        const local=ttFollows();
-        const missing=local.filter(x=>!server.includes(x)&&!ttIsOwn(x));
-        for(const owner of missing){
-          await fetch(base+"/follow",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},body:JSON.stringify({owner,following:true})}).catch(()=>{});
-        }
-        ttSaveFollows([...new Set([...server,...local])]);
+      if(!r.ok)return;
+      const server=((await r.json()).follows||[]).filter(x=>typeof x==="string");
+      const local=ttFollows();
+      const missing=local.filter(x=>!server.includes(x)&&!ttIsOwn(x));
+      for(const owner of missing){
+        await fetch(base+"/follow",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},body:JSON.stringify({owner,following:true})}).catch(()=>{});
       }
-      try{if(myUid)localStorage.setItem("rs_follows_owner",myUid);}catch(e){}
+      ttSaveFollows([...new Set([...server,...local])]);
       ttFollowInject();
-    }catch(e){ttSyncFor=null;}
+    }catch(e){}
   }
-  async function ttToggleFollow(owner){ /* RS_BANK_FOLLOWERS_ACC3: if the server did not record it, the button/count must not claim it did */
+  async function ttToggleFollow(owner){
     if(!owner||ttIsOwn(owner))return;
-    const before=ttFollows();
-    const on=!before.includes(owner);
-    ttSaveFollows(on?[owner,...before]:before.filter(x=>x!==owner));
+    const on=!ttIsFollowing(owner);
+    ttSaveFollows(on?[owner,...ttFollows()]:ttFollows().filter(x=>x!==owner));
     ttFollowInject();
     if(typeof myLoggedIn==="function"&&myLoggedIn()){
       const base=typeof svWorkerBase==="function"?svWorkerBase():"";
       if(base){
         try{
           const r=await fetch(base+"/follow",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},body:JSON.stringify({owner,following:on})});
-          if(r.ok){const d=await r.json();if(Array.isArray(d.follows))ttSaveFollows(d.follows);try{const u=ttMyIds()[0];if(u)localStorage.setItem("rs_follows_owner",u);}catch(e){}}
-          else ttSaveFollows(before);
-        }catch(e){ttSaveFollows(before);}
+          if(r.ok){const d=await r.json();if(Array.isArray(d.follows))ttSaveFollows(d.follows);}
+        }catch(e){}
         ttFollowInject();
-      }else{ttSaveFollows(before);ttFollowInject();}
+      }
     }
     if(window.TT_SIDE&&window.TT_SIDE.mode==="following")renderSV();
   }
@@ -6009,7 +5962,7 @@ td,th{overflow-wrap:anywhere}
       .filter(c=>!q||c.toLowerCase().includes(q));
     if(searchTab==="users"){
       if(!users.length)return `<p style="color:#aaa">No users found</p>`;
-      const follows=[...new Set((lsGet("rs_follows",[])||[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()))];
+      const follows=lsGet("rs_follows",[]);
       return users.map(c=>`<div class="tt-suggest"><div class="tt-ava">${esc(c.slice(0,1).toUpperCase())}</div>
         <div class="tt-sname">@${esc(c)}</div>
         <button type="button" class="tt-follow-pill ${follows.includes(c)?"following":""}" data-follow="${esc(c)}">${follows.includes(c)?"Following":"Follow"}</button></div>`).join("");
@@ -6018,7 +5971,7 @@ td,th{overflow-wrap:anywhere}
     return (users.length?`<h4 style="margin:4px 0 8px">Users</h4>`+searchResultsUsers(users):"")+`<h4 style="margin:16px 0 8px">Videos</h4>`+gridHTML(videos);
   }
   function searchResultsUsers(users){
-    const follows=[...new Set((lsGet("rs_follows",[])||[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()))];
+    const follows=lsGet("rs_follows",[]);
     return users.slice(0,5).map(c=>`<div class="tt-suggest"><div class="tt-ava">${esc(c.slice(0,1).toUpperCase())}</div>
       <div class="tt-sname">@${esc(c)}</div>
       <button type="button" class="tt-follow-pill ${follows.includes(c)?"following":""}" data-follow="${esc(c)}">${follows.includes(c)?"Following":"Follow"}</button></div>`).join("");
@@ -6180,7 +6133,7 @@ td,th{overflow-wrap:anywhere}
   async function openProfile(){
     const name=myName()||"you";
     const prof=lsGet("rs_profile",{});
-    const follows=[...new Set((lsGet("rs_follows",[])||[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()))];
+    const follows=lsGet("rs_follows",[]);
     const liked=igSet("rs_shorts_likes"),saved=igSet("rs_shorts_saved");
     const all=svLoad();
     const mine=all.filter(it=>creator(it)===myId()||creator(it)===myName());
@@ -6214,7 +6167,7 @@ td,th{overflow-wrap:anywhere}
     if(base&&(myId()||myName())){
       try{
         const r=await fetch(base+"/followers?owner="+encodeURIComponent(myId()||myName()),{cache:"no-cache"});
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount");if(el)el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount");if(el)el.textContent=d.count;}
       }catch(e){}
     }
   }
@@ -6372,7 +6325,7 @@ td,th{overflow-wrap:anywhere}
             .then(d=>{
               if(!d)return;
               const pc=ps.querySelector(".tt-pcount");
-              if(pc&&!pc.textContent.includes("followers"))pc.textContent+=" · "+(Math.max(0,Math.floor(+d.count)||0)).toLocaleString()+" followers";
+              if(pc&&!pc.textContent.includes("followers"))pc.textContent+=" · "+d.count+" followers";
             }).catch(()=>{});
         }
       }
@@ -7605,7 +7558,7 @@ td,th{overflow-wrap:anywhere}
     stopPoll();
     const name=myName()||"you";
     const prof=lsGet("rs_profile",{});
-    const follows=[...new Set((lsGet("rs_follows",[])||[]).filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()))];
+    const follows=lsGet("rs_follows",[]);
     const liked=igSet("rs_shorts_likes"),saved=igSet("rs_shorts_saved");
     const all=svLoad();
     const mine=all.filter(it=>creator(it)===myId()||creator(it)===myName());
@@ -7657,7 +7610,7 @@ td,th{overflow-wrap:anywhere}
     if(base&&(myId()||myName())){
       try{
         const r=await fetch(base+"/followers?owner="+encodeURIComponent(myId()||myName()),{cache:"no-cache"});
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");if(el)el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");if(el)el.textContent=d.count;}
       }catch(e){}
     }
   }
@@ -7686,7 +7639,7 @@ td,th{overflow-wrap:anywhere}
     if(base){
       try{
         const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");if(el)el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");if(el)el.textContent=d.count;}
       }catch(e){}
     }
   }
@@ -8504,18 +8457,13 @@ function rsBankUser(){try{const u=JSON.parse(localStorage.getItem("rs_user")||"n
 function rsBankUploads(){try{const a=JSON.parse(localStorage.getItem("rs_shorts_local")||"[]");return Array.isArray(a)?a.length:0;}catch(e){return 0;}}
 function rsBankLevel(p){return p>=5000?"🥇 Gold":p>=2000?"🥈 Silver":"🥉 Bronze";}
 function rsBankAdd(b,pts,label){b.points+=pts;b.total+=pts;b.history.unshift({at:Date.now(),pts:pts,label:label});b.history=b.history.slice(0,30);}
-let rsBankFollowers=null,rsBankFollowersOwner="",rsBankFollowersSeq=0,rsBankFollowersErr=false; /* RS_BANK_FOLLOWERS_ACC2 followers count accuracy: owner-scoped, race-safe, unknown != 0 (restored run 4 after fleet whole-file revert) */
+let rsBankFollowers=null;
 async function rsBankFetchFollowers(){
-  const seq=++rsBankFollowersSeq;
   try{const u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};const owner=u.id||u.uid||u.username||"";const base=(typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");
-  if(owner!==rsBankFollowersOwner){rsBankFollowersOwner=owner;rsBankFollowers=null;rsBankFollowersErr=false;}
-  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;rsBankFollowersErr=false;if(document.getElementById("bankFollowers"))rsBankRender();return;}
+  if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;/*RS_BANK_FIX2*/if(document.getElementById("bankFollowers"))rsBankRender();return;}
   const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
-  if(seq!==rsBankFollowersSeq)return;
-  if(r.ok){const d=await r.json();if(seq!==rsBankFollowersSeq)return;const n=Math.floor(+d.count);rsBankFollowers=Number.isFinite(n)&&n>0?n:0;rsBankFollowersErr=false;}
-  else if(rsBankFollowers===null)rsBankFollowersErr=true;
-  if(document.getElementById("bankFollowers"))rsBankRender();
-  }catch(e){if(seq===rsBankFollowersSeq&&rsBankFollowers===null){rsBankFollowersErr=true;if(document.getElementById("bankFollowers"))rsBankRender();}}
+  if(r.ok){const d=await r.json();rsBankFollowers=+d.count||0;}else if(rsBankFollowers===null)rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();
+  }catch(e){if(rsBankFollowers===null){rsBankFollowers=0;if(document.getElementById("bankFollowers"))rsBankRender();}}
 }
 
 function rsBankBase(){return (typeof AI_WORKER_URL==="string"?AI_WORKER_URL:"").replace(/\/$/,"");}
@@ -8527,38 +8475,38 @@ function rsBankRender(){
   const pct=Math.min(100,Math.round(b.points/RS_BANK_MIN*100));
   const pending=b.payouts.filter(p=>p.status==="Pending"||p.status==="Review").reduce((s,p)=>s+(+p.points||0),0);/*rs-bank-safe3*/
   const followers=rsBankFollowers===null?0:rsBankFollowers;
-  const milestones=[1000,2000,3000,4000,5000,10000]; /* RS_BANK_FIX1 */ if(followers>=10000)milestones.push((Math.floor(followers/1000)+1)*1000);
+  const milestones=[1000,2000,3000,4000,5000,10000]; /* RS_BANK_FIX1 */
   const nextMs=(Math.floor(followers/1000)+1)*1000;
   const msPct=Math.round((followers%1000)/10);
   const claimable=[];for(let mm=1000;mm<=followers;mm+=1000){if(!b.claimedMilestones.includes(mm))claimable.push(mm);}
   const claimRs=claimable.length*1000;
   const card=b.card;
-  const claimedRs=b.claimedMilestones.filter(m=>m>0&&m%1000===0).length*1000;
+  const claimedRs=b.claimedMilestones.length*1000; /* RS_BANK_DESIGN4 */let claimNowRs=0;for(let mm=1000;mm<=followers;mm+=1000){if(!b.claimedMilestones.includes(mm))claimNowRs+=1000;}
   const uploadEarned=uploads*50,ptsLeft=Math.max(0,RS_BANK_MIN-b.points),folLeft=Math.max(0,nextMs-followers);
   const stat=(icon,label,val,sub)=>`<div style="border:1px solid var(--line,#3333);border-radius:14px;padding:12px;min-width:0"><div style="font-size:12px" class="mu">${icon} ${label}</div><div style="font-size:20px;font-weight:800;margin:3px 0;overflow-wrap:anywhere">${val}</div><div style="font-size:11px" class="mu">${sub}</div></div>`;
   const row=(icon,label,val)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line,#3333);font-size:13px"><span>${icon} ${label}</span><b style="text-align:right">${val}</b></div>`;
-  const hist=b.history.length?b.history.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#3333);font-size:14px"><span>${esc(h.label)}<br><span class="mu" style="font-size:12px">${new Date(h.at).toLocaleDateString()}</span></span><b style="color:${h.pts>=0?"#16a34a":"#dc2626"}">${h.pts>=0?"+":""}${h.pts}</b></div>`).join(""):`<p class="mu" style="font-size:13px">Thama earnings na. Daily check-in eken patan ganna.</p>`;
+  const hist=b.history.length?b.history.map(h=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line,#3333);font-size:14px"><span>${esc(h.label)}<br><span class="mu" style="font-size:12px">${new Date(h.at).toLocaleDateString()}</span></span><b style="color:${h.pts>=0?"#16a34a":"#dc2626"}">${h.pts>=0?"+":""}${(+h.pts||0).toLocaleString()}</b></div>`).join(""):`<p class="mu" style="font-size:13px">Thama earnings na. Daily check-in eken patan ganna.</p>`;
   const pays=b.payouts.length?b.payouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.method)} · ${new Date(p.at).toLocaleDateString()}</span><span><b>${(p.kind==="rs"||String(p.method||"").startsWith("Visa"))?"Rs. "+(+p.points||0).toLocaleString():(+p.points||0).toLocaleString()+" pts"}</b> · ${esc(p.status)}</span></div>`).join(""):"";
   const mbd=document.getElementById("mbd");if(!mbd)return;
   mbd.innerHTML=`
   <div style="background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;border-radius:16px;padding:18px;margin-bottom:14px">
     <div style="font-size:13px;opacity:.9">🏦 RESearch BANK Wallet ${user?"· @"+esc(user):"· Guest"}</div>
     <div style="font-size:34px;font-weight:800;margin:6px 0">${b.points.toLocaleString()} <span style="font-size:16px">points</span></div>
-    <div style="font-size:20px;font-weight:700">Rs. ${b.rupees.toLocaleString()} <span style="font-size:13px;font-weight:400">reward balance</span></div><div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending+" pts":""}</div>
-    <div style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
+    <div style="font-size:20px;font-weight:700">Rs. ${b.rupees.toLocaleString()} <span style="font-size:13px;font-weight:400">reward balance</span></div><div style="font-size:13px;opacity:.95">${rsBankLevel(b.total)} · Total earned ${b.total.toLocaleString()} pts${pending?" · Payout pending "+pending.toLocaleString()+" pts":""}</div>
+    <div role="progressbar" aria-label="Payout progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="background:#ffffff33;border-radius:99px;height:10px;margin-top:12px;overflow:hidden"><div style="background:#facc15;height:100%;width:${pct}%"></div></div>
     <div style="font-size:12px;margin-top:6px">Payout threshold: ${RS_BANK_MIN.toLocaleString()} points (${pct}%)${ptsLeft?" · thawa "+ptsLeft.toLocaleString()+" points ona":" · ✅ payout ready!"}</div>
   </div>
-  ${rsAdSlot("bankTop")}
-  <h4 style="margin:4px 0 8px">🎬 Creator Earnings</h4>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px"><h4 style="margin:0">🎬 Creator Earnings</h4><span style="font-size:12px;font-weight:700;border:1px solid var(--line,#3333);border-radius:99px;padding:4px 10px">${rsBankLevel(b.total)}</span></div>
+  <div data-bank-design4="1" style="background:${(creatorDue||claimNowRs)?"#fef9c3":"var(--card,#8881)"};color:${(creatorDue||claimNowRs)?"#713f12":"inherit"};border:1px solid var(--line,#3333);border-radius:14px;padding:12px;margin-bottom:10px;font-size:14px">${(creatorDue||claimNowRs)?"💰 <b>Claim karanna thiyenne:</b> "+(creatorDue?creatorDue.toLocaleString()+" points":"")+(creatorDue&&claimNowRs?" · ":"")+(claimNowRs?"Rs. "+claimNowRs.toLocaleString():"")+" — pahala button eken claim karanna.":"🎯 <b>Next goal:</b> "+(folLeft?folLeft.toLocaleString()+" followers wadi unama +Rs. 1,000":"followers reward ready")+(ptsLeft?" · "+ptsLeft.toLocaleString()+" points payout ekata":" · payout ready ✅")}</div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    ${stat("👥","Followers",rsBankFollowers===null?(rsBankFollowersErr?"—":"…"):followers.toLocaleString(),rsBankFollowersErr?"Count eka load une na":"Next Rs. reward: "+nextMs.toLocaleString())}
+    ${stat("👥","Followers",rsBankFollowers===null?"…":followers.toLocaleString(),user?"Next +Rs. 1,000: "+nextMs.toLocaleString()+" followers":"Login unama followers penawa")}
     ${stat("🎬","Shorts uploads",uploads.toLocaleString(),"Upload ekakata +50 points")}
-    ${stat("⭐","Points",b.points.toLocaleString(),ptsLeft?ptsLeft.toLocaleString()+"k payout ekata":"Payout ready ✅")}
+    ${stat("⭐","Points",b.points.toLocaleString(),ptsLeft?ptsLeft.toLocaleString()+" points payout ekata":"Payout ready ✅")}
     ${stat("💵","Rs. balance","Rs. "+b.rupees.toLocaleString(),card?"Visa •••• "+esc(card.last4):"Visa card add karanna")}
   </div>
   <div style="border:1px solid var(--line,#3333);border-radius:14px;padding:6px 12px;margin-top:10px">
     ${row("📅","Daily check-in",claimed?"✅ Ada kala":"+"+RS_BANK_DAILY+" points ada")}
-    ${row("🎬","Creator bonus (uploads)",uploadEarned.toLocaleString()+" pts"+(creatorDue?" · claim "+creatorDue:" · claimed"))}
+    ${row("🎬","Creator bonus (uploads)",uploadEarned.toLocaleString()+" pts"+(creatorDue?" · claim "+creatorDue.toLocaleString():" · claimed"))}
     ${row("👥","Followers reward claimed","Rs. "+claimedRs.toLocaleString())}
     ${row("🎯","Next milestone",nextMs.toLocaleString()+" followers = +Rs. 1,000" /*RS_BANK_FIX3*/+(folLeft?" (thawa "+folLeft.toLocaleString()+")":""))}
   </div>
@@ -8567,14 +8515,14 @@ function rsBankRender(){
   <h4 style="margin:12px 0 6px">💰 Earn karanna</h4>
   <div style="display:grid;gap:8px">
     <button type="button" class="btn ${claimed?"":"pri"}" data-bank-claim ${claimed?"disabled":""} style="min-height:48px">${claimed?"✅ Ada check-in kala":"📅 Daily check-in +"+RS_BANK_DAILY+" points"}</button>
-    <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue} points</button>
+    <button type="button" class="btn" data-bank-creator ${creatorDue?"":"disabled"} style="min-height:48px">🎬 Creator bonus: Shorts uploads ${uploads} · claim ${creatorDue.toLocaleString()} points</button>
     <p class="mu" style="font-size:13px;margin:0">Shorts upload ekakata +50 points. Views/likes walin earnings ena system eka ilaga step eke.</p>
   </div>
   <h4 style="margin:16px 0 6px">👥 Shorts Followers Reward</h4>
   <div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border-radius:16px;padding:16px">
-    <div style="font-size:15px;font-weight:700">Followers 1,000 = Rs. 1,000 🎉</div>
-    <div id="bankFollowers" style="font-size:28px;font-weight:800;margin:6px 0">${rsBankFollowers===null?(rsBankFollowersErr?"—":"…"):followers.toLocaleString()} <span style="font-size:14px">followers</span></div>
-    <div style="background:#ffffff33;border-radius:99px;height:10px;overflow:hidden"><div style="background:#facc15;height:100%;width:${msPct}%"></div></div>
+    <div style="font-size:15px;font-weight:700">Followers 1,000 = +Rs. 1,000 🎉</div>
+    <div id="bankFollowers" style="font-size:28px;font-weight:800;margin:6px 0">${rsBankFollowers===null?"…":followers.toLocaleString()} <span style="font-size:14px">followers</span></div>
+    <div role="progressbar" aria-label="Followers reward progress" aria-valuenow="${msPct}" aria-valuemin="0" aria-valuemax="100" style="background:#ffffff33;border-radius:99px;height:10px;overflow:hidden"><div style="background:#facc15;height:100%;width:${msPct}%"></div></div>
     <div style="font-size:12px;margin-top:6px">Next reward: ${nextMs.toLocaleString()} followers (${msPct}%) · thawa ${Math.max(0,nextMs-followers).toLocaleString()} ona</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin-top:12px">${milestones.map(m=>{const st=b.claimedMilestones.includes(m)?"claimed":followers>=m?"ready":"locked";return `<div style="background:${st==="ready"?"#facc15":st==="claimed"?"#22c55e":"#ffffff22"};color:${st==="locked"?"#fff":"#111827"};border-radius:12px;padding:9px 6px;text-align:center"><div style="font-size:16px">${st==="claimed"?"✅":st==="ready"?"🎁":"🔒"}</div><div style="font-size:12px;font-weight:700">${m.toLocaleString()}</div><div style="font-size:11px">followers</div><div style="font-size:12px;font-weight:800">+Rs. 1,000</div><div style="font-size:10px">${st}</div></div>`;}).join("")}</div>
     ${claimable.length?`<button type="button" class="btn pri" data-bank-milestone-all style="min-height:48px;width:100%;margin-top:10px">🎁 Claim Rs. ${claimRs.toLocaleString()} (${claimable.length} × 1,000 followers)</button>`:`<p style="font-size:12px;margin:10px 0 0;opacity:.9">Shorts videos dala followers wadi karaganna. 1,000 unama methanin Rs. 1,000 claim karanna puluwan.</p>`}
@@ -8605,7 +8553,7 @@ function rsBankRender(){
     <button type="button" class="btn pri" data-bank-payout ${b.points>=RS_BANK_MIN?"":"disabled"} style="min-height:48px${b.points>=RS_BANK_MIN?"":";opacity:.55"}">Request payout</button>
     <button type="button" class="btn pri" data-bank-rupee-payout ${b.rupees>=1000&&b.bankAcct?"":"disabled"} style="min-height:48px${b.rupees>=1000&&b.bankAcct?"":";opacity:.55"}">🏦 Bank account ekata Rs. ${b.rupees.toLocaleString()} payout request</button>
   </div>
-  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+"k unama payout request karanna puluwan."} Rs. 1,000 reward balance ekai bank account ekai thiyanawanam payout request karanna puluwan. Admin ta notify wela, bank app eken athin gewanawa.</p>
+  <p class="mu" style="font-size:12px">${b.points>=RS_BANK_MIN?"Payout request eka yawanna puluwan.":"Points "+RS_BANK_MIN.toLocaleString()+" unama payout request karanna puluwan."} Rs. 1,000 reward balance ekai bank account ekai thiyanawanam payout request karanna puluwan. Admin ta notify wela, bank app eken athin gewanawa.</p>
   <div id="bankMsg" role="status" style="font-size:13px;min-height:18px"></div>
   ${pays?`<h4 style="margin:12px 0 4px">Payout requests</h4>${pays}`:""}
   ${b.serverPayouts&&b.serverPayouts.length?`<h4 style="margin:12px 0 4px">🏦 Bank payout requests</h4>`+b.serverPayouts.map(p=>`<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px"><span>${esc(p.bank)} ${esc(p.accountMasked)} · ${new Date(p.at).toLocaleDateString()}</span><span><b>Rs. ${(+p.amount).toLocaleString()}</b> · ${p.status==="Paid"?"✅ Paid":"⏳ Pending"}</span></div>`).join(""):""}
@@ -8616,8 +8564,7 @@ function rsBankRender(){
       <div id="bankAdminList" style="font-size:13px"></div>
     </div>
   </details>
-  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}${rsAdSlot("bankBottom",1)}`;
-  if(window.rsAdsMount)rsAdsMount(mbd);
+  <h4 style="margin:14px 0 4px">📜 History</h4>${hist}`;
 }
 function openBank(){openM("🏦 BANK — Monetization","",()=>{rsBankRender();rsBankFetchFollowers();rsBankFetchMe();});}
 if(typeof window!=="undefined")window.openBank=openBank;
@@ -8626,8 +8573,8 @@ document.addEventListener("click",e=>{
   const b=rsBankLoad(),today=new Date().toISOString().slice(0,10);
   if(c.hasAttribute("data-bank-claim")){if(b.lastClaim!==today){b.lastClaim=today;rsBankAdd(b,RS_BANK_DAILY,"Daily check-in");rsBankSave(b);}rsBankRender();return;}
   if(c.hasAttribute("data-bank-creator")){const due=Math.max(0,rsBankUploads()*50-b.creatorClaimed);if(due>0){b.creatorClaimed+=due;rsBankAdd(b,due,"Creator bonus (Shorts uploads)");rsBankSave(b);}rsBankRender();return;}
-  if(c.hasAttribute("data-bank-milestone-all")){if(c.disabled)return;c.disabled=true;(async()=>{await rsBankFetchFollowers(); /* RS_BANK_FOLLOWERS_ACC3: claim on a fresh server count, never the stale count from when BANK was opened */ const bb=rsBankLoad();if(rsBankFollowers===null){rsBankRender();const m0=document.getElementById("bankMsg");if(m0)m0.textContent="⚠️ Followers count eka load une na. Aye try karanna.";return;}const due=[];for(let mm=1000;mm<=rsBankFollowers;mm+=1000){if(!bb.claimedMilestones.includes(mm))due.push(mm);}if(due.length){due.forEach(mm=>bb.claimedMilestones.push(mm));const amt=due.length*1000;bb.rupees+=amt;bb.history.unshift({at:Date.now(),pts:amt,label:"Followers reward Rs. "+amt.toLocaleString()+" ("+due.length+" x 1,000 followers)"});bb.history=bb.history.slice(0,30);rsBankSave(bb);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. "+amt.toLocaleString()+" reward eka BANK balance ekata add kala!";}else{rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="Followers count eka "+rsBankFollowers.toLocaleString()+" — claim karanna milestone ekak na.";}})();return;}
-  if(c.hasAttribute("data-bank-milestone")){const m=+c.getAttribute("data-bank-milestone")||0;if(c.disabled)return;c.disabled=true;(async()=>{await rsBankFetchFollowers();const bb=rsBankLoad();if(m&&m%1000===0&&!bb.claimedMilestones.includes(m)&&rsBankFollowers!==null&&rsBankFollowers>=m){bb.claimedMilestones.push(m);bb.rupees+=1000;bb.history.unshift({at:Date.now(),pts:1000,label:"Followers reward Rs. 1,000 ("+m.toLocaleString()+" followers)"});bb.history=bb.history.slice(0,30);rsBankSave(bb);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. 1,000 reward eka BANK balance ekata add kala!";}else{rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent=rsBankFollowers===null?"⚠️ Followers count eka load une na. Aye try karanna.":"Followers count eka "+rsBankFollowers.toLocaleString()+" — me milestone eka thawa na.";}})();return;}
+  if(c.hasAttribute("data-bank-milestone-all")){const due=[];for(let mm=1000;mm<=(rsBankFollowers||0);mm+=1000){if(!b.claimedMilestones.includes(mm))due.push(mm);}if(due.length){due.forEach(mm=>b.claimedMilestones.push(mm));const amt=due.length*1000;b.rupees+=amt;b.history.unshift({at:Date.now(),pts:amt,label:"Followers reward Rs. "+amt.toLocaleString()+" ("+due.length+" x 1,000 followers)"});b.history=b.history.slice(0,30);rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. "+amt.toLocaleString()+" reward eka BANK balance ekata add kala!";}return;}
+  if(c.hasAttribute("data-bank-milestone")){const m=+c.getAttribute("data-bank-milestone")||0;if(m&&m%1000===0&&!b.claimedMilestones.includes(m)&&(rsBankFollowers||0)>=m){b.claimedMilestones.push(m);b.rupees+=1000;b.history.unshift({at:Date.now(),pts:1000,label:"Followers reward Rs. 1,000 ("+m.toLocaleString()+" followers)"});b.history=b.history.slice(0,30);rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="🎉 Rs. 1,000 reward eka BANK balance ekata add kala!";}return;}
   if(c.hasAttribute("data-bank-card-add")){const name=((document.getElementById("bankCardName")||{}).value||"").trim(),bank=((document.getElementById("bankCardBank")||{}).value||"").trim(),last4=((document.getElementById("bankCardLast4")||{}).value||"").replace(/\D/g,""),exp=((document.getElementById("bankCardExp")||{}).value||"").trim();const fail=t=>{const msg=document.getElementById("bankMsg");if(msg)msg.textContent=t;};const digits=(name+" "+bank).replace(/\D/g,"");if(digits.length>=9){fail("⛔ Full card number eka danna epa! Nama, bank eka, anthima digits 4 witharai danna. CVV/PIN kawadawath danna epa.");return;}if(!name||!bank||last4.length!==4){fail("⚠️ Card eke nama, bank eke nama, anthima digits 4 danna.");return;}let expOk="";if(exp){const mm=exp.match(/^(0[1-9]|1[0-2])\/(\d{2})$/);if(!mm){fail("⚠️ Expiry eka MM/YY widihata danna (nathnam his thiyanna).");return;}const now=new Date(),ey=2000+ +mm[2],em=+mm[1];if(ey<now.getFullYear()||(ey===now.getFullYear()&&em<now.getMonth()+1)){fail("⚠️ Me card eka expire wela. Wena card ekak danna.");return;}expOk=exp;}b.card={name:name.slice(0,60),bank:bank.slice(0,60),last4:last4,exp:expOk};rsBankSave(b);rsBankRender();const msg=document.getElementById("bankMsg");if(msg)msg.textContent="✅ Visa card eka add kala (•••• "+last4+"). Full number eka save une na.";return;}
   if(c.hasAttribute("data-bank-card-remove")){if(!confirm("Visa card eka (•••• "+((b.card||{}).last4||"")+") ain karannada?"))return;b.card=null;rsBankSave(b);rsBankRender();return;}
   if(c.hasAttribute("data-bank-acct-add")){const name=(document.getElementById("bankAcctName")||{}).value||"",bank=(document.getElementById("bankAcctBank")||{}).value||"",branch=(document.getElementById("bankAcctBranch")||{}).value||"",account=((document.getElementById("bankAcctNumber")||{}).value||"").replace(/[\s-]/g,"");const msg=document.getElementById("bankMsg");if(msg)msg.textContent="⏳ Save karanawa…";rsBankApi("/bank/details",{method:"POST",body:JSON.stringify({name:name,bank:bank,branch:branch,account:account})}).then(d=>{b.bankAcct=d.details;rsBankSave(b);rsBankRender();const m=document.getElementById("bankMsg");if(m)m.textContent="✅ Bank account eka add kala ("+d.details.accountMasked+").";}).catch(e=>{const m=document.getElementById("bankMsg");if(m)m.textContent="⚠️ "+e.message;});return;}
