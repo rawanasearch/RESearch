@@ -1209,16 +1209,13 @@ export function parseNewsRss(xml, fallbackSource = "") {
     // <img> inside description/content:encoded (WordPress LK feeds).
     const thumb = ((b.match(/<News:Image>([\s\S]*?)<\/News:Image>/i) || [])[1]
       || (b.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i) || [])[1]
-      || (b.match(/<itunes:image[^>]+href=["']([^"']+)["']/i) || [])[1]
-      || (b.match(/<image>\s*<url>([\s\S]*?)<\/url>/i) || [])[1]
-      || (b.match(/<thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1]
       || (b.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpe?g|png|webp)[^"']*)["']/i) || [])[1]
       || (b.match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || "")
-      .replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").trim();
+      .replace(/&amp;/g, "&").trim();
     let snippet = pick(b, "description").replace(/Continue Reading.*$/i, "").trim().slice(0, 240);
     if (snippet.toLowerCase() === title.toLowerCase()) snippet = ""; // Ada Derana repeats the headline
     out.push({ title, url, snippet,
-      source: pick(b, "News:Source") || pick(b, "source") || fallbackSource,
+      source: pick(b, "News:Source") || fallbackSource,
       age: pick(b, "pubDate"), date: pick(b, "pubDate"),
       thumb: /^https?:/i.test(thumb) ? thumb : "" });
   }
@@ -1445,43 +1442,6 @@ export function rankVideos(items, query = "", trusted = new Set()) {
     return { x, i, score: (trusted.has(youtubeIdOf(x.url) || x.url) ? 100 : 0) + hits * 10 };
   }).sort((a, b) => b.score - a.score || a.i - b.i).map((r) => r.x);
 }
-/* Google Images grid mixes source sites: one host must not fill the first
-   screen (live: "sri lanka cricket" top 12 = srilankacricket.lk x8 +
-   cricbuzz x4; "colombo" top 12 = an Italian fabric shop x5). Max 2 per
-   host in the first 12, the rest deferred not dropped. Teacher/domain
-   entity queries keep their official site's images together, like Google
-   sitelinks; panel entities (Sri Lanka Cricket) still diversify. */
-export function diversifyImages(items, query = "") {
-  const ent = entityOfQuery(query);
-  if ((ent && !ent.panel) || items.length <= 4) return items;
-  const hostOf = (x) => { try { const h = new URL(x.url).hostname.replace(/^www\./, "").toLowerCase();
-    return /(wikipedia|wikimedia)\.org$/.test(h) ? "wikimedia.org" : h; } catch { return ""; } };
-  const counts = new Map(), head = [], deferred = [], rest = [];
-  for (const x of items) {
-    if (head.length >= 12) { rest.push(x); continue; }
-    const h = hostOf(x), n = counts.get(h) || 0;
-    if (h && n >= 2) { deferred.push(x); continue; }
-    counts.set(h, n + 1); head.push(x);
-  }
-  return [...head, ...deferred, ...rest];
-}
-/* Google Videos shows the channel name, never just "YouTube". Bing web rows
-   for watch pages carry it in the snippet ("Sri Lanka Cricket · YouTube ·
-   Streamed 4h ago"); recover it instead of labelling every row YouTube. */
-export function channelFromSnippet(snippet = "", title = "") {
-  const sn = String(snippet || "").replace(/\s+/g, " ").trim();
-  const clean = (c) => String(c || "").replace(/^[\s·•|-]+|[\s·•|-]+$/g, "").trim();
-  const ok = (c) => c.length >= 2 && c.length <= 60 && !/^(youtube|watch|video|videos)$/i.test(c)
-    && !/https?:|www\.|\d+\s*(min|hour|day|week|month|year)s?\s+ago/i.test(c)
-    && c.toLowerCase() !== String(title || "").toLowerCase();
-  let m = sn.match(/^(.{2,60}?)\s*[·•|]\s*YouTube\b/i);
-  if (m && ok(clean(m[1]))) return clean(m[1]);
-  m = sn.match(/\bYouTube\s*[·•|]\s*(.{2,60}?)(?:\s*[·•|]|$)/i);
-  if (m && ok(clean(m[1]))) return clean(m[1]);
-  m = sn.match(/\bby\s+([^·•|]{2,60}?)(?:\s*[·•|]|$)/i);
-  if (m && ok(clean(m[1]))) return clean(m[1]);
-  return "";
-}
 export async function fetchImages(query) {
   const ent = entityOfQuery(query);
   const [site, bing, web, commons, wiki] = await Promise.allSettled([
@@ -1536,7 +1496,7 @@ export async function fetchImages(query) {
   if (wiki.status === "fulfilled") relevantOnly(wiki.value, query).forEach(push);
   if (bing.status === "fulfilled") bing.value.forEach(push);
   const intent = queryIntent(query);
-  return diversifyImages(out.filter((x) => {
+  return out.filter((x) => {
     if (isJunkImageUrl(x.thumb) || isTinyOrIconImage(x, query)) return false;
     if (/wallpaper/i.test(x.title || "") && !/wallpaper/i.test(query)) return false;
     if (/(abstract|background|vector art|stock photo|clipart|free images?\s*:)/i.test(x.title || "")
@@ -1548,7 +1508,7 @@ export async function fetchImages(query) {
     if (intent === "news") return /lanka|adaderana|newsfirst|dailymirror|hirunews|lankadeepa|newswire/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     if (intent === "shopping") return /50,?000|sri lanka|daraz|ikman|singer|abans|galaxy|redmi|samsung|xiaomi|oppo|vivo|realme|iphone|honor|infinix|tecno/i.test(`${x.title} ${x.url}`) || (x.source === "page-image" && /\.lk\//.test(x.url || ""));
     return true;
-  }), query).slice(0, 36).map((x) => {
+  }).slice(0, 36).map((x) => {
     // Source caption = the site the image lives on (Google Images style),
     // not our internal pipeline label ("page-image"/"commons").
     let host = ""; try { host = new URL(x.url).hostname.replace(/^www\./, ""); } catch {}
@@ -1583,16 +1543,13 @@ export async function fetchYouTubeVideos(query) {
   for (const w of web) if (w.status === "fulfilled") for (const r of w.value.items || []) {
     const id = youtubeIdOf(r.url); if (!id) continue;
     found.push({ title: String(r.title || "").replace(/\s*-\s*YouTube\s*$/i, ""), url: `https://www.youtube.com/watch?v=${id}`,
-      snippet: r.snippet || "YouTube", channel: channelFromSnippet(r.snippet, r.title) || "YouTube", source: "youtube", date: r.date || "",
+      snippet: r.snippet || "YouTube", channel: "YouTube", source: "youtube", date: r.date || "",
       thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
   }
   relevantOnly(found, query).forEach(push);
   if (ytSearch.status === "fulfilled") ytSearch.value.forEach(push);
   if (bingVid.status === "fulfilled") relevantOnly(bingVid.value, query)
     .forEach((v) => push({ ...v, channel: v.channel || "", snippet: v.snippet || "" }));
-  for (const v of out) if (!v.channel || v.channel === "YouTube") {
-    const ch = channelFromSnippet(v.snippet, v.title); if (ch) v.channel = ch;
-  }
   return rankVideos(out, query, trusted).slice(0, 20);
 }
 /* Relevance ranking: term coverage in title/snippet, LK/official boost, multi-source consensus. */
@@ -1963,7 +1920,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v14/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v13/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -1986,7 +1943,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v24:lk:${query}`;
+  return `web_search:v23:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
@@ -2168,7 +2125,11 @@ export function extractiveOverview(sources, maxBullets = 4) {
     // chemical") is not an overview bullet. Official-page labels
     // ("NAME (domain) — Title") have no period and stay.
     const sentences = (raw.match(/[^.!?]+[.!?]+/g) || (/\([a-z0-9.\u0001-]+\)\s*—/.test(raw) ? [raw] : []))
-      .map((x) => x.replace(/\u0001/g, ".").trim());
+      .map((x) => x.replace(/\u0001/g, ".").trim())
+      // Meta/navigation sentences are not claims ("Learn about X with a
+      // definition...", "Dengue website overview including featured pages").
+      .filter((t) => !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b)/i.test(t)
+        && !/website overview including|featured pages for/i.test(t));
     let text = "";
     for (const t of sentences) {
       if (t.length < 25) continue;
@@ -2202,7 +2163,8 @@ export function overviewFollowups(query) {
   const q = normalizeQuery(query); if (!q) return [];
   const ent = entityOfQuery(q);
   if (ent) return relatedFor(q).slice(0, 4);
-  const topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
+  let topic = q.replace(/^(what is|what are|how to|how do i|why is|why do|best)\s+/, "").trim() || q;
+  topic = topic.replace(/\s+in sri lanka$/, "").replace(/(\s+(symptoms?|treatment|causes?))+$/, "").trim() || topic;
   const cap = topic.charAt(0).toUpperCase() + topic.slice(1);
   if (isSensitiveQuery(q) && /symptom|dengue|diabetes|cancer|disease/.test(q))
     return [`What causes ${topic}?`, `How is ${topic} treated?`, `When should I see a doctor for ${topic}?`, `How can ${topic} be prevented?`];
@@ -2216,7 +2178,7 @@ export function overviewFollowups(query) {
     return [`Which ${topic} is best value in Sri Lanka?`, `${cap} price in Sri Lanka`, `${cap} reviews`, `Where can I buy ${topic} in Sri Lanka?`];
   if (/^what (is|are)\b/.test(q))
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
-  return [`${cap} explained simply`, `Why is ${topic} important?`, `${cap} in Sri Lanka`, `Latest news about ${topic}`];
+  return [`What is ${topic}?`, `Why is ${topic} important?`, `How does ${topic} work?`, `${cap} in Sri Lanka`];
 }
 export function validCitations(answer, sourceCount) {
   const found = [...String(answer || "").matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
