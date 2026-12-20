@@ -1803,6 +1803,39 @@ function relevanceScore(x,q){
   return s/(terms.length*1.5);
 }
 function feedbackBoost(url){const m=RS.get("rs_fb",{});return m[url]==="up"?0.6:m[url]==="down"?-1:0;}
+/*RS_DEDUPE_START*/
+/* Google omits entries very similar to ones already displayed. RESearch
+   showed the same page twice (kiribath: Wikipedia card from web results AND
+   again from the Wikipedia fallback block, appended outside .web-results so
+   the About count and pagination disagreed with the visible cards).
+   Canonical key: scheme/www/trailing-slash/tracking params ignored;
+   Wikipedia language editions of one title are the same entry. */
+function rsCanonUrl(u){
+  try{
+    const x=new URL(u);
+    const host=x.hostname.replace(/^www\./,"").toLowerCase();
+    let path=x.pathname;try{path=decodeURIComponent(path);}catch(e){}
+    path=path.replace(/\/+$/,"")||"/";
+    if(/\.wikipedia\.org$/.test(host)&&path.startsWith("/wiki/"))
+      return "wiki:"+path.slice(6).replace(/_/g," ").toLowerCase();
+    const keep=[...x.searchParams.entries()]
+      .filter(([k])=>!/^(utm_|fbclid|gclid|ref$|source$)/i.test(k))
+      .sort((a,b)=>a[0]<b[0]?-1:1)
+      .map(([k,v])=>k+"="+v).join("&");
+    return host+path+(keep?"?"+keep:"");
+  }catch(e){return String(u||"").trim().toLowerCase().replace(/\/+$/,"");}
+}
+function rsDedupeResults(list){
+  const seen=new Set(),out=[];
+  for(const x of list||[]){
+    if(!x||!x.url)continue;
+    const key=rsCanonUrl(x.url);
+    if(seen.has(key))continue;
+    seen.add(key);out.push(x);
+  }
+  return out;
+}
+/*RS_DEDUPE_END*/
 function sortWeb(list,q){
   // Server order is authoritative for domain queries (official site/pages/social/videos first).
   const srcBoost=x=>x.source==="official-site"?10:x.source==="curated-lk"?6:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0; // curated LK official must stay above generic YouTube (server rank)
@@ -2207,7 +2240,7 @@ async function webRes(w,q){
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
     webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(async d=>{
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);await window.rsYield();if(k!==Q)return;webBox.removeAttribute("aria-busy");if(!rs.length)webBox.innerHTML="";
-      if(rs.length){WEB_RS=sortWeb(rs,q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
+      if(rs.length){WEB_RS=sortWeb(rsDedupeResults(rs),q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());}
       /* Google spelling banner: results are for the corrected query, with
          a "Search instead for" escape back to the exact typed words. */
       if(d.correction&&d.correction.corrected){const c=d.correction;
@@ -2223,8 +2256,25 @@ applySafety();
   const noHits=rs.every(r=>!r.h.length);const sg=noHits?rs.map(r=>r.sg).find(Boolean):null;
   if(sg)w.insertAdjacentHTML("beforeend",`<div class="card">Did you mean: <a href="#" data-q="${esc(sg)}"><b>${esc(sg)}</b></a>?</div>`);
   const seen=new Set(),out=[];for(let n=0;n<6;n++)rs.forEach(r=>{const h=r.h[n];if(h&&!seen.has(h.title.toLowerCase())){seen.add(h.title.toLowerCase());out.push([r.lg,h])}});
-  if(out.length)w.insertAdjacentHTML("beforeend",out.slice(0,PF().cnt).map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join(""));
-  else if(!document.querySelector(".web-results .rc")){const showNoHits=()=>{if(k===Q&&!document.querySelector(".web-results .rc")&&!document.querySelector(".rs-nohits"))w.insertAdjacentHTML("beforeend",`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`);};if(webDone)webDone.then(showNoHits,showNoHits);else showNoHits();}
+  const appendWiki=()=>{
+    if(k!==Q)return;
+    const have=new Set((typeof WEB_RS!=="undefined"?WEB_RS:[]).map(x=>rsCanonUrl(x.url)));
+    const fresh=out.filter(([lg,h])=>!have.has(rsCanonUrl(`https://${lg}.wikipedia.org/wiki/${h.title.replace(/ /g,"_")}`)));
+    const webCards=webBox.querySelectorAll(":scope > .rc").length;
+    const take=fresh.slice(0,webCards?4:PF().cnt);
+    if(take.length){
+      const html=take.map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join("");
+      if(webCards){
+        const bar=webBox.querySelector(".rs-pages,.rsr-loadmore,.rsbot-bar");
+        if(bar)bar.insertAdjacentHTML("beforebegin",html);else webBox.insertAdjacentHTML("beforeend",html);
+        const st=webBox.querySelector(".stats");
+        if(st)st.textContent=`${tx("about")} ${WEB_RS.length+take.length}${WEB_HAS_MORE?"+":""} ${tx("results")}`;
+      }else w.insertAdjacentHTML("beforeend",html);
+    }else if(!document.querySelector(".web-results .rc")&&!document.querySelector(".rs-nohits")){
+      w.insertAdjacentHTML("beforeend",`<div class="card mu rs-nohits">ප්‍රතිඵල හමු වුණේ නැහැ. වචන වෙනස් කර නැවත උත්සාහ කරන්න.</div>`);
+    }
+  };
+  if(webDone)webDone.then(appendWiki,appendWiki);else appendWiki();
   {const rb=document.createElement("div");rb.className="related";w.appendChild(rb);
    Promise.allSettled([
      gj(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=8&namespace=0&format=json&origin=*`),
@@ -7699,7 +7749,8 @@ td,th{overflow-wrap:anywhere}
   box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
-  let stack=[],current="";
+  let stack=[],current="",metaByUrl={};
+  /*RS_READER_FALLBACK*/ function rsMetaFor(url,el){try{const card=el&&el.closest?el.closest(".rc"):null;if(card){const t=card.querySelector(".rc-t"),sn=card.querySelector(".rc-s");if(t||sn)metaByUrl[url]={title:t?t.textContent.trim():"",snippet:sn?sn.textContent.trim():""};}if(!metaByUrl[url]&&typeof WEB_RS!=="undefined"&&Array.isArray(WEB_RS)){const r=WEB_RS.find(x=>x.url===url);if(r)metaByUrl[url]={title:r.title||"",snippet:String(r.snippet||"").trim()};}}catch(e){}return metaByUrl[url]||null;}
   const workerBase=()=>(typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");
   let siteTimer=null,mode="site";
   function setMode(m){mode=m;body.classList.toggle("site",m==="site");}
@@ -7731,7 +7782,10 @@ td,th{overflow-wrap:anywhere}
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una (site eken block karala wage).</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
+      const meta=rsMetaFor(url,null);
+      inner.innerHTML=`<h1>${esc((meta&&meta.title)||siteEl.textContent)}</h1><p style="opacity:.75;font-size:14px">${esc(siteEl.textContent)}</p>`
+        +((meta&&meta.snippet)?`<p style="background:rgba(128,128,128,.12);padding:12px 14px;border-radius:12px">${esc(meta.snippet)}</p><p style="opacity:.75;font-size:13px">Meeka search result eke summary eka. Full page eka site eken block karala wage.</p>`:`<p>Site eka athulen pennanna bari una (site eken block karala wage).</p>`)
+        +`<p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p><p style="text-align:center"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:#1a73e8;font-size:16px">Original site eka open karanna \u2197</a></p>`;
     }
   }
   window.addEventListener("message",e=>{
@@ -7758,7 +7812,7 @@ td,th{overflow-wrap:anywhere}
     let u;try{u=new URL(a.href)}catch(x){return}
     if(/(youtube\.com|youtu\.be|tiktok\.com|dailymotion\.com|vimeo\.com|google\.[a-z.]+\/(search|maps)|maps\.google|openstreetmap\.org)/i.test(u.hostname+u.pathname))return;
     if(/\.(pdf|zip|apk|exe|mp4|mp3)($|\?)/i.test(u.pathname))return;
-    e.preventDefault();openReader(a.href);
+    e.preventDefault();rsMetaFor(a.href,a);openReader(a.href);
   },true);
   /* Load more web results (page 2,3… from the worker) */
   let page=1,loading=false,forQ="";
@@ -7773,10 +7827,10 @@ td,th{overflow-wrap:anywhere}
       try{
         const d=await gj(`${workerBase()}?type=web&page=${page+1}&q=${encodeURIComponent(Q)}`);
         const rs=(d&&d.results)||[];
-        const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>a.href.replace(/\/$/,"")));
-        const fresh=rs.filter(x=>x.url&&!have.has(x.url.replace(/\/$/,"")));
+        const have=new Set([...wb.querySelectorAll("a.rc-t")].map(a=>rsCanonUrl(a.href)));
+        const fresh=rsDedupeResults(rs).filter(x=>!have.has(rsCanonUrl(x.url)));
         if(fresh.length){page++;WEB_RS=WEB_RS.concat(fresh);btn.insertAdjacentHTML("beforebegin",fresh.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),x.source||null,x)).join(""));highlight();
-          const st=wb.querySelector(".stats");if(st)st.textContent=`${tx("about")} ${WEB_RS.length}${d.hasMore?"+":""} ${tx("results")}`;}
+          const st=wb.querySelector(".stats");if(st)st.textContent=`${tx("about")} ${wb.querySelectorAll(":scope > .rc").length}${d.hasMore?"+":""} ${tx("results")}`;}
         WEB_HAS_MORE=!!d.hasMore&&fresh.length>0;
         btn.textContent=fresh.length?"තවත් results / Load more":"තවත් results නැහැ";
         if(!fresh.length||d.hasMore===false){btn.disabled=true;io.disconnect();}
@@ -7921,17 +7975,72 @@ td,th{overflow-wrap:anywhere}
     }else if(bar)bar.remove();
     return{pages,cur};
   }
+
+  /*RS_FEATURED_START*/
+  /* Google featured-snippet shapes (robot 4 run 10): how-to/recipe queries
+     get a numbered steps list extracted from sourced text (never invented);
+     when no real steps are in the snippets, the box lists the step-by-step
+     source pages instead of a definition. Definition queries get one short
+     paragraph (~60 words), not four bullets. */
+  function rsFeatured(q,sm,results){
+    const raw=String(q||"").trim();
+    const text=String((sm&&sm.text)||"").trim();
+    const sents=t=>String(t||"").split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>x.length>20);
+    const howto=/^(how\s+(to|do\s+i|can\s+i)|steps?\s+to|recipe\s+for)\b/i.test(raw)||/\b(recipe|step[-\s]by[-\s]step|ingredients)\b/i.test(raw);
+    const heading=howto?(raw.charAt(0).toUpperCase()+raw.slice(1)):((sm&&sm.title)||"Summary");
+    if(howto){
+      const verbs=/^(wash|rinse|soak|drain|add|pour|mix|stir|cook|boil|heat|preheat|place|put|cut|chop|combine|bring|reduce|cover|let|serve|open|click|select|choose|enter|fill|submit|visit|download|install|turn|press|set|remove|check|go\s+to|sign|create|upload|apply)\b/i;
+      const seen=new Set(),steps=[];
+      const pool=[text].concat((results||[]).filter(r=>!/youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url||"")).map(r=>r.snippet||""));
+      for(const chunk of pool){
+        const parts=String(chunk).split(/(?<=[.!?])\s+|\s*;\s*|\s+\d+[.)]\s+/);
+        for(let part of parts){
+          part=part.replace(/^step\s*\d+\s*[:.\-]\s*/i,"").trim();
+          if(part.length<15||part.length>190)continue;
+          if(!verbs.test(part))continue;
+          const key=part.toLowerCase().slice(0,60);
+          if(seen.has(key))continue;
+          seen.add(key);steps.push(part.replace(/\s+/g," "));
+          if(steps.length>=8)break;
+        }
+        if(steps.length>=8)break;
+      }
+      const intro=sents(text).slice(0,2).join(" ").slice(0,340);
+      if(steps.length>=3)return{kind:"steps",heading,intro,steps,sources:[]};
+      const sources=(results||[]).filter(r=>r.url&&!/wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com/i.test(r.url)
+        &&/recipe|how\s+to|step|ingredients|method|guide/i.test((r.title||"")+" "+(r.snippet||"")))
+        .slice(0,4).map(r=>{let host="";try{host=new URL(r.url).hostname.replace(/^www\./,"");}catch(e){}return{title:r.title||r.url,url:r.url,host};});
+      if(sources.length)return{kind:"howto-sources",heading,intro,steps:[],sources};
+      return{kind:"para",heading,intro,steps:[],sources:[]};
+    }
+    if(/^(what\s+is|what\s+are|define|definition\s+of|meaning\s+of|explain)\b/i.test(raw)||/\b(definition|meaning)\s*$/.test(raw)){
+      let para="",words=0;
+      for(const sent of sents(text)){
+        const w=sent.split(/\s+/).length;
+        if(words&&words+w>70)break;
+        para+=(para?" ":"")+sent;words+=w;
+        if(words>=45)break;
+      }
+      return{kind:"para",heading,intro:para||text.slice(0,340),steps:[],sources:[]};
+    }
+    return{kind:"bullets",heading,intro:"",steps:[],sources:[],bullets:sents(text).filter(x=>x.length>30).slice(0,3)};
+  }
+  /*RS_FEATURED_END*/
+  if(typeof window!=="undefined")window.RS_FEATURED=rsFeatured;
   const mo=new MutationObserver(()=>{
     const wb=document.querySelector(".web-results");if(!wb)return;
     if(wb.dataset.k&&wb.dataset.k!==lastK){lastK=wb.dataset.k;curPage=1;pending=0;}
     if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
     if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
       const sm=window.WEB_SUMMARY;
-      const bullets=String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4);
-      const box=document.createElement("div");box.className="rs-summary";
-      box.innerHTML=`<h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
-        +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`
-                          :`<p>${esc(sm.text||"")}</p>`)
+      const f=rsFeatured((typeof Q==="string"&&Q)||"",sm,(typeof WEB_RS!=="undefined"&&WEB_RS)||[]);
+      const box=document.createElement("div");box.className="rs-summary";box.dataset.kind=f.kind;
+      box.innerHTML=`<h3>${esc(f.heading)}</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+        +(f.intro?`<p>${esc(f.intro)}</p>`:"")
+        +(f.kind==="steps"?`<ol style="margin:10px 0 0;padding-left:22px">${f.steps.map(x=>`<li style="margin:6px 0;line-height:1.55">${esc(x)}</li>`).join("")}</ol>`:"")
+        +(f.kind==="howto-sources"?`<div style="margin-top:10px;font-weight:600">Step-by-step pages:</div><ol style="margin:6px 0 0;padding-left:22px">${f.sources.map(x=>`<li style="margin:6px 0;line-height:1.55"><a href="${esc(x.url)}">${esc(x.title)}</a>${x.host?` <span class="mu">— ${esc(x.host)}</span>`:""}</li>`).join("")}</ol>`:"")
+        +(f.kind==="bullets"&&f.bullets.length>1?`<ul style="margin:0;padding-left:20px">${f.bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:"")
+        +(f.kind==="bullets"&&f.bullets.length<=1?`<p>${esc(sm.text||"")}</p>`:"")
         +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div>`;
       const stats=wb.querySelector(".stats");
       if(stats)stats.insertAdjacentElement("afterend",box);else wb.prepend(box);
@@ -7991,7 +8100,18 @@ td,th{overflow-wrap:anywhere}
     if(!terms.length||topic.split(/\s+/).length>5)return [];
     if(/\b(best|buy|price|prices|cheap|offer|offers|sale|login|download|near me|under \d|rs\.? ?\d)\b/i.test(raw))return [];
     const T=topic.charAt(0).toUpperCase()+topic.slice(1);
-    const templates=[
+    /* How-to queries: topic still carries the verb ("make kiribath"), so the
+       definition templates produced "What is make kiribath?". Use recipe/
+       how-to questions about the thing itself instead. */
+    const howto=/^how\s+(to|do\s+i|can\s+i)\b/i.test(raw)||/\brecipe\b/i.test(raw);
+    const thing=topic.replace(/^(make|cook|prepare|bake|create|do)\s+/i,"").trim()||topic;
+    const templates=howto?[
+      {q:`What ingredients do you need for ${thing}?`,kw:["ingredients","ingredient","need","needs"]},
+      {q:`How long does ${thing} take to make?`,kw:["minutes","minute","hours","hour","mins"]},
+      {q:`What is ${thing} served with?`,kw:["served","serve with","serving"]},
+      {q:`What is ${thing}?`,kw:["means","definition","traditional","is a ","is the "]},
+      {q:`${thing.charAt(0).toUpperCase()+thing.slice(1)} recipe in Sri Lanka`,kw:["sri lanka","lankan","sinhala"]},
+    ]:[
       {q:`What is ${topic}?`,kw:["means","definition","refers to","is a ","is the "]},
       {q:`Why is ${topic} important?`,kw:["important","benefit","role","essential","helps","without"]},
       {q:`What does ${topic} need?`,kw:["need","needs","require","requires","necessary"]},
@@ -8023,7 +8143,7 @@ td,th{overflow-wrap:anywhere}
          signal, so the quoted answer actually addresses the question. */
       if(best&&bestScore>=5){
         usedUrl.add(best.url);usedAns.add(String(best.snippet).trim().slice(0,80).toLowerCase());
-        out.push({question:t.q,answer:String(best.snippet).trim().slice(0,420),title:best.title||best.url,url:best.url});
+        let ans=String(best.snippet).trim();if(ans.length>420){ans=ans.slice(0,420);const cut=Math.max(ans.lastIndexOf(". "),ans.lastIndexOf("! "),ans.lastIndexOf("? "));ans=cut>180?ans.slice(0,cut+1):ans.replace(/\s+\S*$/,"")+"\u2026";}out.push({question:t.q,answer:ans,title:best.title||best.url,url:best.url});
       }
     }
     return out.length>=2?out.slice(0,8):[];
