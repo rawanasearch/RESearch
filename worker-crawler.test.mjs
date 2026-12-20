@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -173,11 +173,18 @@ await t("D1 index + search + queue priority + stats", async () => {
   await enqueueUrls(env, ["https://high.example/b"], 0, "submit");
   const stats = await crawlStats(env);
   assert.equal(stats.backend, "d1"); assert.equal(stats.pages, 1); assert.equal(stats.queueSize, 2);
-  assert.equal(stats.pagesPerDay, 4500); assert.equal(stats.robots, 25);
+  assert.equal(stats.pagesPerDay, 6000); assert.equal(stats.robots, 25);
 });
-await t("robots cap 25: env 50 clamps to 25, pages/day 4500 (cron */8)", async () => {
+await t("robots cap 25: env 50 clamps to 25, pages/day 6000 (cron */6)", async () => {
   const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV(), CRAWL_CONCURRENCY: "50", CRAWL_PAGES_PER_RUN: "25" });
-  assert.equal(stats.robots, 25); assert.equal(stats.pagesPerDay, 4500);
+  assert.equal(stats.robots, 25); assert.equal(stats.pagesPerDay, 6000);
+});
+await t("D1 guard: busy day shrinks batch, normal day unchanged", () => {
+  assert.equal(d1GuardPerRun(25, 0), 25);
+  assert.equal(d1GuardPerRun(25, 3999), 25);
+  assert.equal(d1GuardPerRun(25, 4000), 10);
+  assert.equal(d1GuardPerRun(25, 5500), 5);
+  assert.equal(d1GuardPerRun(8, 6000), 5);
 });
 await t("parallel crawl: 8 hosts fetched concurrently", async () => {
   const db = fakeD1(), kv = fakeKV(); const env = { DB: db, POSTS_KV: kv, CRAWL_PAGES_PER_RUN: "8", CRAWL_CONCURRENCY: "8" };

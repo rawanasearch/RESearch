@@ -1618,9 +1618,10 @@ async function suggestFor(q) {
    Two backends, same code path:
    - D1 (env.DB, preferred): pages/postings/queue tables. Free tier ~100k rows
      written/day is the real ceiling (not robots per run). 25 robots/run every
-     8 min = 180 runs/day x 25 = ~4,500 pages/day, the same throughput as ~47
-     robots every 15 min, for free: terms/page 20->12 and meta docs 10->5/run
-     keep D1 rows ~70k/day. Workers free subrequests (50/invocation) still fit
+     6 min = 240 runs/day x 25 = ~6,000 pages/day, the same throughput as ~33
+     robots every 8 min, for free: terms/page 12, meta docs 4/run, authority
+     updates 20/run and a pagesToday self-throttle (d1GuardPerRun) keep D1
+     rows under the 100k/day free ceiling even at the higher cadence. Workers free subrequests (50/invocation) still fit
      (~25 page fetches + robots/sitemaps); cron invocations are negligible
      against the 100k requests/day free allowance. More parallel robots in one
      run, Queues, or a GitHub Actions crawler would all still hit the same D1
@@ -1628,7 +1629,7 @@ async function suggestFor(q) {
    - KV fallback (POSTS_KV): postings are sharded into 16 idxs:<n> keys and a
      whole run's index is flushed once per shard, so a 20-page run costs
      ~20 page writes + <=16 shard writes + queue/stats ~= 40 writes (was ~21
-     writes PER PAGE). KV runs are throttled to every ~2h (cron is 8 min)
+     writes PER PAGE). KV runs are throttled to every ~2h (cron is 6 min)
      to stay far under the ~1,000 KV writes/day shared with posts/messages:
      ~240 pages/day. Legacy idx:<term> keys are still read by search.
    There are not "a million robots": CRAWL_CONCURRENCY parallel fetchers
@@ -2719,7 +2720,7 @@ export async function crawlStats(env) {
   return { bot: "RESearchBot/1.0", backend: env.DB ? "d1" : "kv", pages, runs: stats.runs || 0,
     lastRun: stats.lastRun || null, queueSize,
     pagesToday: stats.day === today ? (stats.pagesToday || 0) : 0,
-    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 180 : 240, // cron */8 = 180 runs/day
+    pagesPerDay: env.DB ? (parseInt(env.CRAWL_PAGES_PER_RUN || "25", 10) || 25) * 240 : 240, // cron */6 = 240 runs/day
     robots: Math.min(25, parseInt(env.CRAWL_CONCURRENCY || "25", 10) || 25),
     lkPages, lkDomains, teacherPages, teacherDomains,
     teacherSeeds: LK_TEACHER_SEEDS.length, seeds: CRAWL_SEEDS.length,
@@ -2735,12 +2736,12 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-8min-4500-day"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard"],
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null };
 }
 /* ---------- JAVES Robots command center ---------- */
 export const ROBOT_LIST = [
-  { id:"crawl", name:"Crawl robots 25", desc:"Winadi 8n 8ta web pages index karanawa (4500/day)", every:"8m" },
+  { id:"crawl", name:"Crawl robots 25", desc:"Winadi 6n 6ta web pages index karanawa (6000/day)", every:"6m" },
   { id:"study", name:"Google study robots 10", desc:"Winadi 15n 15ta RESearch Google wage hadanawa", every:"15m" },
   { id:"travel", name:"Travel tab robot", desc:"Winadi 15n 15ta Travel tab eka hadanawa", every:"15m" },
   { id:"javes", name:"JAVES agents 12", desc:"JAVES + Tony agents", every:"chat" },
@@ -2761,14 +2762,26 @@ async function loadRobotCommands(env){
 async function saveRobotCommands(env,list){
   if(env.POSTS_KV) await env.POSTS_KV.put("javes:commands",JSON.stringify(list.slice(0,100)));
 }
+/* D1 write guard: at 6-min cron the ceiling is D1 rows/day (100k free),
+   not robots. If today already indexed a lot, shrink this run's batch
+   so a busy day self-throttles instead of hitting the D1 wall. */
+export function d1GuardPerRun(perRun, pagesToday) {
+  const n = Math.max(1, parseInt(perRun, 10) || 25);
+  const today = Math.max(0, parseInt(pagesToday, 10) || 0);
+  if (today >= 5500) return Math.min(n, 5);
+  if (today >= 4000) return Math.min(n, 10);
+  return n;
+}
 export async function runCrawl(env, opts = {}) {
   const kv = env.POSTS_KV;
   if (!kv && !env.DB) return { error: "POSTS_KV not bound" };
   const stats = (kv && await kv.get("crawl:stats", "json").catch(() => null)) || { pages: 0, runs: 0 };
-  // KV write budget: cron fires every 8 min, KV mode crawls every ~2h.
+  // KV write budget: cron fires every 6 min, KV mode crawls every ~2h.
   if (!env.DB && !opts.pages && !opts.force && stats.lastRun && Date.now() - Date.parse(stats.lastRun) < 110 * 60000)
     return { ...stats, skipped: "kv-throttle", queueSize: (await loadQueue(env)).length };
-  const perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
+  let perRun = opts.pages || parseInt(env.CRAWL_PAGES_PER_RUN || (env.DB ? "25" : "20"), 10) || 20;
+  if (env.DB && !opts.pages)
+    perRun = d1GuardPerRun(perRun, stats.day === new Date().toISOString().slice(0, 10) ? stats.pagesToday : 0);
   let queue = await loadQueue(env);
   // Seeds/teachers re-queued weekly (or when starved), not only when the
   // queue is empty — otherwise crawled seeds never come back.
@@ -2868,9 +2881,9 @@ export async function runCrawl(env, opts = {}) {
   const docs = results.filter((r) => r.doc);
   const indexed = docs.length ? await indexPages(env, docs.map((r) => r.doc)) : [];
   docs.forEach((r, i) => Object.assign(r, indexed[i]));
-  // File/image metadata: files first, capped 5/run (D1 write budget, cron */8).
+  // File/image metadata: files first, capped 4/run (D1 write budget, 6-min cron).
   const metaDocs = results.flatMap((r) => r.metaDocs || [])
-    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 5);
+    .sort((a, b) => (a.kind === "image") - (b.kind === "image")).slice(0, 4);
   const metaIndexed = metaDocs.length ? await indexPages(env, metaDocs).catch(() => []) : [];
   const metaNew = metaIndexed.filter((r) => r.indexed && r.isNew).length;
   // Link-graph authority (PageRank-lite): inlinks from this run's pages,
@@ -2881,7 +2894,7 @@ export async function runCrawl(env, opts = {}) {
       for (const l of new Set(r.outlinks || [])) { const c = crawlableUrl(l); if (!c || c === r.url) continue;
         let wgt = 1; try { if (new URL(c).hostname !== srcHost) wgt = 2; } catch {}
         inCount.set(c, Math.min(10, (inCount.get(c) || 0) + wgt)); } }
-    const top = [...inCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
+    const top = [...inCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
     if (top.length) await env.DB.batch(top.map(([u, n]) =>
       env.DB.prepare("UPDATE pages SET inlinks = COALESCE(inlinks,0) + ?, authority = LN(1 + COALESCE(inlinks,0) + ?) WHERE url = ?").bind(n, n, u)));
     // 304 not-modified: touch + back off like unchanged.

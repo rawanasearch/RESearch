@@ -19,13 +19,13 @@
     "GOOGLE_CLIENT_ID": "930980341937-5ec79oagqaq7a4anf1b7ujgotvu6h6aa.apps.googleusercontent.com"
   },
 
-  // RESearchBot crawl runs (every 8 min, 25 pages/run = 180 runs/day, ~4,500
+  // RESearchBot crawl runs (every 6 min, 25 pages/run = 240 runs/day, ~6,000
   // pages/day free; KV-only mode self-throttles to ~2h for the KV write budget).
   // Deploying with wrangler applies this; via the dashboard/API the trigger
   // must be set on the Worker (Settings -> Triggers).
-  "triggers": { "crons": ["*/8 * * * *"] },
+  "triggers": { "crons": ["*/6 * * * *"] },
 
-  // D1 index (RESearchBot scale-up, ~4,500 pages/day). Created 2026-12-20;
+  // D1 index (RESearchBot scale-up, ~6,000 pages/day). Created 2026-12-20;
   // schema in d1-schema.sql. Keep this binding on every deploy — dropping it
   // silently falls back to the KV shard mode (~240 pages/day).
   "d1_databases": [
