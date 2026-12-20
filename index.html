@@ -8672,4 +8672,69 @@ function showGoogleSetupGuide() {
   <button type="button" class="bn" data-bnav="saved"><span class="bi">🔖</span><span>Travel</span></button>
   <button type="button" class="bn" data-bnav="settings"><span class="bi">⚙️</span><span>Settings</span></button>
 </nav>
+<!-- JAVES side panel (Gemini-in-Chrome wage): page eka ehemama, dakunu paththe panel ekak -->
+<style>
+#javesFab{position:fixed;right:16px;bottom:84px;z-index:9990;border:0;border-radius:999px;padding:11px 18px;font:700 14px system-ui,sans-serif;color:#fff;background:linear-gradient(90deg,#4f46e5,#06b6d4);box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer}
+#javesFab:hover{filter:brightness(1.12)}
+body.javes-open #javesFab{display:none}
+#javesPanel{position:fixed;top:0;right:0;height:100dvh;width:var(--javes-w,400px);max-width:100vw;z-index:9995;background:#131314;color:#e3e3e3;display:flex;flex-direction:column;box-shadow:-8px 0 32px rgba(0,0,0,.45);transform:translateX(105%);transition:transform .28s ease}
+#javesPanel.open{transform:none}
+#javesPanel .jp-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #2c2c2e;font:600 14px system-ui,sans-serif}
+#javesPanel .jp-chip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:12.5px;color:#b8c7fa;background:#1e2a4a;border-radius:999px;padding:5px 10px}
+#javesPanel .jp-btn{border:0;background:transparent;color:#e3e3e3;font-size:17px;cursor:pointer;border-radius:8px;padding:4px 8px;text-decoration:none;line-height:1}
+#javesPanel .jp-btn:hover{background:#2c2c2e}
+#javesPanel iframe{flex:1;border:0;width:100%;background:#131314}
+#javesDrag{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:ew-resize;touch-action:none}
+@media(min-width:769px){body.javes-open{padding-right:var(--javes-w,400px)}}
+@media(max-width:768px){#javesPanel{width:100vw}#javesDrag{display:none}#javesFab{bottom:76px}}
+</style>
+<button id="javesFab" type="button" aria-label="JAVES side panel open karanna">✨ Ask JAVES</button>
+<aside id="javesPanel" aria-label="JAVES AI side panel" aria-hidden="true">
+ <div id="javesDrag" title="Resize"></div>
+ <div class="jp-head"><span>✨ JAVES</span><span class="jp-chip" id="javesCtxChip">🔍 Sharing: RESearch</span>
+ <a class="jp-btn" href="bot/" target="_blank" rel="noopener" title="Full page open karanna" aria-label="JAVES full page open karanna">⧉</a>
+ <button class="jp-btn" id="javesClose" type="button" title="Close" aria-label="JAVES panel close karanna">✕</button></div>
+ <iframe id="javesFrame" title="JAVES AI assistant" allow="microphone; camera; autoplay"></iframe>
+</aside>
+<script>
+(function(){
+ var panel=document.getElementById("javesPanel"),frame=document.getElementById("javesFrame"),
+     chip=document.getElementById("javesCtxChip"),loaded=false;
+ function query(){var q=document.getElementById("q"),q2=document.getElementById("q2");
+   return ((q2&&q2.value)||(q&&q.value)||"").trim();}
+ function context(){
+   var res=document.getElementById("res"),txt="";
+   if(res&&res.offsetParent!==null)txt=(res.innerText||"").replace(/\s+/g," ").slice(0,5000);
+   return {type:"javes-context",title:document.title,url:location.href,query:query(),text:txt};
+ }
+ function send(){try{if(frame.contentWindow)frame.contentWindow.postMessage(context(),location.origin);}catch(e){}}
+ function paintChip(){var q=query();chip.textContent="🔍 Sharing: "+(q?('“'+q.slice(0,40)+'”'):"RESearch");}
+ function open(e){if(e)e.preventDefault();
+   if(!loaded){frame.src="bot/?panel=1";loaded=true;frame.addEventListener("load",function(){setTimeout(send,300);});}
+   panel.classList.add("open");panel.setAttribute("aria-hidden","false");
+   document.body.classList.add("javes-open");paintChip();setTimeout(send,350);}
+ function close(){panel.classList.remove("open");panel.setAttribute("aria-hidden","true");
+   document.body.classList.remove("javes-open");}
+ var btn=document.getElementById("javesBtn");
+ if(btn)btn.addEventListener("click",open);
+ document.getElementById("javesFab").addEventListener("click",open);
+ document.getElementById("javesClose").addEventListener("click",close);
+ document.addEventListener("keydown",function(e){if(e.key==="Escape")close();});
+ window.addEventListener("message",function(e){
+   if(e.origin===location.origin&&e.data&&e.data.type==="javes-close")close();});
+ ["q","q2"].forEach(function(id){var el=document.getElementById(id);
+   if(el)el.addEventListener("input",function(){paintChip();
+     if(panel.classList.contains("open")){clearTimeout(el._jt);el._jt=setTimeout(send,800);}});});
+ /* Desktop resize drag */
+ var drag=document.getElementById("javesDrag"),dragging=false;
+ drag.addEventListener("pointerdown",function(e){dragging=true;drag.setPointerCapture(e.pointerId);
+   frame.style.pointerEvents="none";});
+ drag.addEventListener("pointermove",function(e){if(!dragging)return;
+   var w=Math.max(320,Math.min(720,window.innerWidth-e.clientX));
+   document.documentElement.style.setProperty("--javes-w",w+"px");});
+ ["pointerup","pointercancel"].forEach(function(t){drag.addEventListener(t,function(){
+   dragging=false;frame.style.pointerEvents="";});});
+ window.openJavesPanel=open;window.closeJavesPanel=close;
+})();
+</script>
 </body></html>
