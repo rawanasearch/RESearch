@@ -607,3 +607,5 @@ td,th{overflow-wrap:anywhere}
 .img-row img{aspect-ratio:4/3;object-fit:cover}
 /* Speed/mobile UX (Google): 16px inputs stop iPhone zoom-on-focus; touch-action kills double-tap delay */
 @media(pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not(#cd):not(#pw-o),textarea,select{font-size:max(16px,1rem)!important}button,a,input,textarea,select,label{touch-action:manipulation}}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.4)} /* RS_BANK_SAFE5 disabled payout buttons must look disabled */
+.btn:disabled:active{transform:none}
