@@ -790,3 +790,31 @@ t("echem login intent",()=>{
   assert.equal(pages[0].url,"https://student.echem.lk/student/login");
 });
 console.log("echem-login "+n+" passed");
+
+// LK robot run 8: official site first over YouTube; lotteries/Tamil results
+const { lkOfficialResults: lk8, curatedIntentResults: cir8, queryIntent: qi8 } = await import("./searchEntireWeb.js");
+t("lk8 official curated beats generic youtube",()=>{
+  const yt={title:"How to make railway timetables",url:"https://youtube.com/watch?v=x",snippet:"railway timetable",source:"youtube"};
+  const off=lk8("railway timetable")[0];
+  assert.ok(off.url.includes("railway.gov.lk"));
+  assert.equal(rankResults([yt,off],"railway timetable")[0].url,off.url);
+  const meteo=lk8("colombo weather forecast")[0];
+  assert.ok(meteo.url.includes("meteo.gov.lk"));
+  assert.equal(rankResults([{title:"Weather Forecast",url:"https://youtube.com/watch?v=y",snippet:"colombo weather forecast",source:"youtube"},meteo],"colombo weather forecast")[0].url,meteo.url);
+  assert.ok(lk8("විදුලි බිල")[0].url.includes("ceb.lk"));
+  assert.ok(lk8("දුම්රිය කාලසටහන")[0].url.includes("railway.gov.lk"));
+});
+t("lk8 lotteries plural + generic utility + foreign guard",()=>{
+  assert.equal(qi8("sri lanka lotteries results"),"");
+  assert.ok(cir8("sri lanka lotteries results")[0].url.includes("nlb.lk"));
+  assert.ok(lk8("electricity bill check")[0].url.includes("ceb.lk"));
+  assert.ok(lk8("water bill check")[0].url.includes("waterboard.lk"));
+  assert.equal(lk8("electricity bill check india").length,0);
+  assert.equal(lk8("train timetable london").length,0);
+  assert.equal(lk8("gold price in india").length,0);
+});
+t("lk8 tamil a/l results pins doenets first",()=>{
+  assert.ok(cir8("க.பொ.த உயர்தர பெறுபேறுகள்")[0].url.includes("doenets.lk"));
+  assert.ok(cir8("අපොස උසස් පෙළ ප්‍රතිඵල")[0].url.includes("doenets.lk"));
+});
+console.log("lk-run8 "+n+" passed");
