@@ -3062,10 +3062,11 @@ export const ROBOT_LIST = [
   { id:"bank3", name:"BANK Shorts robot 3", desc:"Winadi 15n 15ta Visa payout safety balanawa", every:"15m" },
   { id:"bank4", name:"BANK Shorts robot 4", desc:"Winadi 15n 15ta creator earnings hadanawa", every:"15m" },
   { id:"bank5", name:"BANK Shorts robot 5", desc:"Winadi 15n 15ta BANK+Shorts wada check karala danwanawa", every:"15m" },
+  { id:"javesdev", name:"JAVES development robot", desc:"Winadi 15n 15ta JAVES hakiyawan hadanawa", every:"15m" },
   { id:"stark", name:"STARK development robot", desc:"Winadi 15n 15ta STARK AI assistant hadanawa", every:"15m" },
 ];
 export function cleanRobotCommand(robot, command){
-  const alias={bank:"bank1",shorts:"bank2"};
+  const alias={bank:"bank1",shorts:"bank2",javes:"javesdev"};
   let r=String(robot||"crawl").toLowerCase().trim(); r=alias[r]||r;
   const c=String(command||"").replace(/\s+/g," ").trim().slice(0,500);
   if(!ROBOT_LIST.some(x=>x.id===r)) return null;
