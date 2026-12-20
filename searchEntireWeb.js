@@ -526,6 +526,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
       source: item.source || "web",
       date: item.date || "",
       ...(item.thumb ? { thumb: item.thumb } : {}),
+      ...(item.kind && item.kind !== "page" ? { kind: item.kind } : {}),
     });
   }
   const relevant = clean.filter((it) => isRelevant(it, query, brandTerms));
@@ -675,7 +676,7 @@ async function fetchOwnIndex(query, env) {
     if (!terms.length) return { items: [] };
     if (env.DB) { // D1 index (RESearchBot scale-up); tables may not exist before first crawl
       const { results } = await env.DB.prepare(
-        `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, SUM(po.score) AS s
+        `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, p.kind, p.image, SUM(po.score) AS s
          FROM postings po JOIN pages p ON p.id = po.page_id
          WHERE po.term IN (${terms.map(() => "?").join(",")})
          GROUP BY p.id ORDER BY s DESC LIMIT 30`).bind(...terms).all();
@@ -683,7 +684,9 @@ async function fetchOwnIndex(query, env) {
         .sort((a, b) => ((b.s || 0) + (/\.lk$/i.test(b.host || "") ? 15 : 0)) - ((a.s || 0) + (/\.lk$/i.test(a.host || "") ? 15 : 0)))
         .slice(0, 20)
         .filter((pg) => !siteM || pg.host.endsWith(siteM[1].toLowerCase()))
-        .map((pg) => ({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "",
+        .map((pg) => ({ title: pg.title, url: pg.url,
+          snippet: (pg.kind && pg.kind !== "page" ? "[" + pg.kind.toUpperCase() + "] " : "") + (pg.desc || pg.snippet || ""),
+          kind: pg.kind || "page", ...(pg.image ? { thumb: pg.image } : {}),
           source: "research-index", date: pg.at ? new Date(pg.at).toISOString() : "" })) };
     }
     const kv = env.POSTS_KV || null;
@@ -705,7 +708,9 @@ async function fetchOwnIndex(query, env) {
       if (!raw) continue;
       const pg = JSON.parse(raw);
       if (siteM && !pg.host.endsWith(siteM[1].toLowerCase())) continue;
-      items.push({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "", source: "research-index", date: pg.at || "" });
+      items.push({ title: pg.title, url: pg.url, snippet: pg.desc || pg.snippet || "",
+        kind: pg.kind || "page", ...(pg.image ? { thumb: pg.image } : {}),
+        source: "research-index", date: pg.at || "" });
     }
     return { items };
   } catch { return { items: [] }; }
@@ -739,7 +744,7 @@ async function runUpstream(query, env, page = 1) {
   // Local index, Brave (if key), Bing variants and (for domain queries) the
   // site's own pages/social/videos run in parallel.
   const [own, local, brave, bing, site, wiki] = await Promise.all([
-    page > 1 && !dom ? { items: [] } : fetchOwnIndex(query, env), fetchLocalIndex(query, env),
+    fetchOwnIndex(query, env), fetchLocalIndex(query, env), // own index on every page
     fetchBrave(query, env), fetchBingWebBatch(query, page),
     dom ? fetchDomainSite(query, page).catch(() => null) : Promise.resolve(null),
     page > 1 || dom ? Promise.resolve([]) : fetchWikipedia(query),

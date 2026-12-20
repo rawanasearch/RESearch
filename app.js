@@ -7590,7 +7590,7 @@ td,th{overflow-wrap:anywhere}
     try{
       if(!statsCache)statsCache=await gj(`${workerBase()}/crawl/stats`);
       const n=bar.querySelector("[data-rsbot-n]");
-      if(n&&statsCache)n.textContent=`${statsCache.pages||0} pages${statsCache.lkDomains!=null?` • 🇱🇰 ${statsCache.lkDomains} LK sites`:""}${statsCache.teacherDomains!=null?` • 🎓 ${statsCache.teacherDomains} teacher sites`:""} • queue ${statsCache.queueSize||0} • ~${statsCache.pagesPerDay||0} pages/day • ${statsCache.robots||1} robots`;
+      if(n&&statsCache)n.textContent=`${statsCache.pages||0} pages${statsCache.filePages?` • 📄 ${statsCache.filePages} files`:""}${statsCache.imagePages?` • 🖼️ ${statsCache.imagePages} images`:""}${statsCache.lkDomains!=null?` • 🇱🇰 ${statsCache.lkDomains} LK sites`:""}${statsCache.teacherDomains!=null?` • 🎓 ${statsCache.teacherDomains} teacher sites`:""} • queue ${statsCache.queueSize||0} • ~${statsCache.pagesPerDay||0} pages/day • ${statsCache.robots||1} robots`;
     }catch(e){}
     bar.querySelector("button").onclick=async()=>{
       const url=prompt("Index karanna ona website link eka danna (https://...)");
