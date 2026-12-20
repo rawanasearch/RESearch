@@ -7552,7 +7552,7 @@ td,th{overflow-wrap:anywhere}
   .rc-s mark{background:rgba(255,213,79,.55);color:inherit;border-radius:2px;padding:0 1px}`;
   document.head.appendChild(css);
   const box=document.createElement("div");box.id="rsReader";box.setAttribute("role","dialog");box.setAttribute("aria-label","Reader");
-  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="site" class="on">Site eka</button><button type="button" data-rsr="reader">Reader</button><button type="button" data-rsr="orig">Original ↗</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
+  box.innerHTML=`<div class="rsr-bar"><button type="button" data-rsr="back">‹ Back</button><span class="rsr-site"></span><button type="button" data-rsr="site" class="on">Site eka</button><button type="button" data-rsr="reader">Reader</button><button type="button" data-rsr="orig">Original</button></div><div class="rsr-body"><div class="rsr-in"></div></div>`;
   document.body.appendChild(box);
   const body=box.querySelector(".rsr-body"),inner=box.querySelector(".rsr-in"),siteEl=box.querySelector(".rsr-site");
   let stack=[],current="";
@@ -7586,7 +7586,7 @@ td,th{overflow-wrap:anywhere}
         +((d.links||[]).length?`<h2>Links</h2><div class="rsr-links">${d.links.map(l=>`<a href="${esc(l.url)}" data-rsr-link>${esc(l.text)}</a>`).join("")}</div>`:"");
     }catch(e){
       if(current!==url)return;
-      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una.</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button> <a class="btn pri" target="_blank" rel="noopener" href="${esc(url)}">Original site එක open කරන්න ↗</a></p>`;
+      inner.innerHTML=`<h1>${esc(siteEl.textContent)}</h1><p>Site eka athulen pennanna bari una.</p><p><button type="button" class="rsr-loadmore" data-rsr-retry="1">Aye try karanna</button></p>`;
     }
   }
   window.addEventListener("message",e=>{
@@ -7597,7 +7597,7 @@ td,th{overflow-wrap:anywhere}
   function closeReader(){box.classList.remove("on");document.body.style.overflow="";current="";stack=[];}
   box.addEventListener("click",e=>{
     const b=e.target.closest("[data-rsr]");
-    if(b){if(b.dataset.rsr==="site"&&current){openSite(current);return;}if(b.dataset.rsr==="reader"&&current){openReaderText(current);return;}if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}else if(current)window.open(current,"_blank","noopener");return;}
+    if(b){if(b.dataset.rsr==="site"&&current){openSite(current);return;}if(b.dataset.rsr==="reader"&&current){openReaderText(current);return;}if(b.dataset.rsr==="back"){const prev=stack.pop();if(prev)openReader(prev,false);else closeReader();}else if(b.dataset.rsr==="orig"&&current){openSite(current);return;}return;}
     if(e.target.closest("[data-rsr-retry]")){openReader(current,false);return;}
     const a=e.target.closest("a[data-rsr-link]");
     if(a){e.preventDefault();openReader(a.href);}
