@@ -23,7 +23,7 @@ export function normalizeQuery(raw) {
     .toLowerCase()
     .replace(/\u0002/g, "OR")
     .replace(/zxaround(\d{1,2})zx/g, "AROUND($1)")
-    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".()]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators
+    .replace(/[^\p{L}\p{N}\p{M}\u200C\u200D\s\-:".()*]/gu, " ")  // keeps Sinhala/Tamil (ZWJ conjuncts ශ්‍රී/ප්‍ර) + operators + * wildcard
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
@@ -1205,7 +1205,20 @@ export function parseOperators(query) {
   const after = operatorDate((q.match(/\bafter:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const before = operatorDate((q.match(/\bbefore:(\d{4}(?:[-\/]\d{1,2}(?:[-\/]\d{1,2})?)?)/i) || [])[1]);
   const exclude = [...q.matchAll(/(?:^|\s)-([a-z0-9]+)(?![a-z0-9]*:)/gi)].map((m) => m[1].toLowerCase());
-  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase());
+  const allPhrases = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase().replace(/\s+/g, " ").trim());
+  // Wildcard * (Google: substitutes for a whole word, best inside quotes —
+  // "best * in sri lanka", "sri lanka * team"). A quoted phrase holding a
+  // standalone * is a word-pattern, not an exact phrase: the exact-phrase
+  // hard filter dropped everything live (n=0). Unquoted standalone * works
+  // the same over the whole query. Partial-word stars (sculpt*) are not
+  // Google wildcards and stay literal topic text.
+  const isWild = (p) => p.split(" ").includes("*") && p.split(" ").some((w) => w !== "*");
+  const wildcardPhrases = allPhrases.filter(isWild);
+  const phrases = allPhrases.filter((p) => !isWild(p));
+  if (!wildcardPhrases.length) {
+    const bare = q.replace(/"[^"]+"/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
+    if (isWild(bare) && bare.split(" ").filter((w) => w !== "*").length >= 2) wildcardPhrases.push(bare);
+  }
   // Number range lo..hi (Google: "phone 40000..60000", "cricket 2011..2014",
   // "$50..$100" — no spaces around the dots) and proximity AROUND(n)
   // (uppercase only, terms within n words, either order).
@@ -1223,7 +1236,8 @@ export function parseOperators(query) {
   // matching ANY alternative counts. Operator tokens are stripped per side.
   const stripOps = (t) => t.replace(/(?:^|\s)-?\b(site|filetype|intitle|inurl|after|before):\S+/gi, " ")
     .replace(/\ballin(?:title|url|text):/gi, " ").replace(/(?:^|\s)-[a-z0-9]+/gi, " ")
-    .replace(/\d[\d,]*\.\.\d[\d,]*/g, " ").replace(/\bAROUND\(\d{1,2}\)/g, " ");
+    .replace(/\d[\d,]*\.\.\d[\d,]*/g, " ").replace(/\bAROUND\(\d{1,2}\)/g, " ")
+    .replace(/(?:^|\s)\*(?=\s|$)/g, " "); // wildcard token is not a topic word
   const sides = q.split(/\s+(?:OR|\|)\s+/);
   let orGroups = [];
   if (sides.length > 1) {
@@ -1236,9 +1250,9 @@ export function parseOperators(query) {
   }
   const rest = stripOps(q).replace(/\s+(?:OR|\|)\s+/g, " ")
     .replace(/"/g, " ").replace(/\s+/g, " ").trim();
-  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, allin, orGroups, range, around, rest,
+  return { site, excludeSites, filetype, intitle, inurl, after, before, exclude, phrases, wildcardPhrases, allin, orGroups, range, around, rest,
     has: !!(site || excludeSites.length || filetype || intitle || inurl.length ||
-      after !== null || before !== null || exclude.length || phrases.length || range || around ||
+      after !== null || before !== null || exclude.length || phrases.length || wildcardPhrases.length || range || around ||
       allin.title.length || allin.url.length || allin.text.length || orGroups.length) };
 }
 export function applyOperators(items, query) {
@@ -1285,6 +1299,12 @@ export function applyOperators(items, query) {
     if (op.allin.text.some((w) => !hay.includes(w))) return false;
     if (op.orGroups.length && !op.orGroups.some((g) => g.every((w) => hay.includes(w)))) return false;
     if (op.exclude.some((w) => hay.includes(w))) return false;
+    // Wildcard phrase: * = exactly one whole word between the fixed words
+    // ("best * in sri lanka" matches "best phone in sri lanka", not
+    // "best in sri lanka" and not "best phones deals in sri lanka").
+    const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (op.wildcardPhrases?.some((ph) => !new RegExp(
+      ph.split(" ").map((w) => (w === "*" ? "\\S+" : esc(w))).join("\\s+")).test(hay))) return false;
     if (!op.orGroups.length && op.phrases.some((ph) => !hay.includes(ph))) return false; // OR phrases are alternatives
     return true;
   });
@@ -2354,7 +2374,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v28/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v29/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2377,7 +2397,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v37:lk:${query}`;
+  return `web_search:v38:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

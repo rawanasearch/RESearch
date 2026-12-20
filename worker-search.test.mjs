@@ -741,6 +741,27 @@ t("operators range + around + date-year",()=>{
   assert.ok(cur.length && cur[0].title.includes("40,000 - 60,000") && !/under Rs 40/.test(cur[0].title));
 });
 console.log("operators-range-around "+n+" passed");
+// Overall robot run 10: wildcard * = one whole word (Google exact-phrase wildcard)
+t("operators wildcard",()=>{
+  const items=[
+    {title:"Best phone in Sri Lanka 2026",url:"https://daraz.lk/best-phone",snippet:"top picks"},
+    {title:"Best in Sri Lanka awards",url:"https://news.lk/best",snippet:"winners"},
+    {title:"Best phones deals in Sri Lanka",url:"https://ikman.lk/deals",snippet:"offers"},
+    {title:"Sri Lanka cricket team news",url:"https://srilankacricket.lk/",snippet:"fixtures"},
+    {title:"Sri Lanka team wins",url:"https://news.lk/team",snippet:"match"}];
+  assert.equal(nq2('"Best * in Sri Lanka"'),'"best * in sri lanka"'); // * survives normalize
+  assert.deepEqual(parseOperators('"best * in sri lanka"').wildcardPhrases,["best * in sri lanka"]);
+  assert.deepEqual(parseOperators('"best * in sri lanka"').phrases,[]); // not exact-phrase filter
+  assert.equal(parseOperators('"best * in sri lanka"').rest,"best in sri lanka"); // fan-out topic, no *
+  assert.deepEqual(applyOperators(items,'"best * in sri lanka"').map(x=>x.url),
+    ["https://daraz.lk/best-phone"]); // one word only: not zero, not two
+  assert.deepEqual(applyOperators(items,"sri lanka * team").map(x=>x.url),
+    ["https://srilankacricket.lk/"]); // unquoted wildcard too
+  assert.equal(parseOperators("*").has,false); // bare * = no operator, no crash
+  assert.deepEqual(parseOperators("sculpt*").wildcardPhrases,[]); // partial-word star not wildcard
+  assert.ok(qvOps('"best * in sri lanka"').every(x=>!x.includes("*"))); // Bing fan-out clean
+});
+console.log("operators-wildcard "+n+" passed");
 
 // ai-overview6: meta bullets + question follow-ups without duplication
 t("extractive drops meta sentences",()=>{
