@@ -2584,7 +2584,7 @@ export function extractiveOverview(sources, maxBullets = 4, query = "") {
   // thing (Cleveland/Mayo repeating Wikipedia) is never a bullet.
   const bulletSrc = new Set();
   while (chosen.length - (leadExtra && chosen.includes(leadExtra) ? 2 : 1) < maxBullets) {
-    const pool = cands.filter((c) => !chosen.includes(c) && c.facet !== "definition"
+    const pool = cands.filter((c) => !chosen.includes(c) && c.facet !== "definition" && !isStatOnly(c)
       && !bulletSrc.has(c.si) && !(c.si === lead.si && chosen.some((p) => p.si === c.si && p !== lead))
       && !overlaps(c));
     if (!pool.length) break;
@@ -2639,6 +2639,36 @@ export function overviewFollowups(query) {
   if (/^what (is|are)\b/.test(q))
     return [`Why is ${topic} important?`, `What are examples of ${topic}?`, `How does ${topic} work?`, `${cap} explained simply`];
   return [`Why is ${topic} important?`, `How does ${topic} work?`, `What are examples of ${topic}?`, `${cap} in Sri Lanka`];
+}
+export function overviewPassage(text, query = "") {
+  const q = String(query || "").toLowerCase();
+  const intent = /warning sign|severe/.test(q)
+    ? /warning signs?|severe|medical emergency|abdominal pain|persistent vomiting|bleeding|restlessness|difficulty breathing|seek (medical )?care|go to (the )?hospital/
+    : /symptom/.test(q)
+    ? /symptoms?|high fever|headache|vomiting|skin rash|joint pains?|may include/
+    : /^how\b.*\b(make|cook|prepare|bake)\b|\b(recipe|ingredients?)\b/.test(q)
+    ? /ingredients?|\bcook|boil|stir|simmer|add the|mix|serve/
+    : null;
+  const terms = relevanceTerms(query);
+  const sentences = (String(text || "").replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [])
+    .map((x) => x.trim())
+    .filter((t) => t.length >= 30 && t.length <= 320
+      && !/^(learn about|read more|click|sign up|subscribe|welcome to|login\b|in this\b|this (article|page|guide)\b)/i.test(t)
+      && !/\b(read|learn) more\b|cookie|privacy policy|all rights reserved/i.test(t));
+  const scored = sentences.map((t, i) => {
+    const x = t.toLowerCase();
+    const score = (intent && intent.test(x) ? 6 : 0)
+      + terms.filter((w) => x.includes(w)).length * 2
+      + ((t.match(/,/g) || []).length >= 2 ? 1 : 0) - i * 0.01;
+    return { t, score };
+  }).filter((c) => c.score >= (intent ? 6 : 4)).sort((a, b) => b.score - a.score);
+  const picked = [];
+  for (const c of scored) {
+    if (picked.some((p) => p.t === c.t)) continue;
+    picked.push(c);
+    if (picked.length >= 2) break;
+  }
+  return picked.map((c) => c.t).join(" ").slice(0, 560);
 }
 export function reconcileCitedSources(answer, sources) {
   // Google shows the pages that support the answer. Cards never cited
