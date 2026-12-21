@@ -3068,13 +3068,15 @@ export async function enqueueUrls(env, urls, depth = 0, src = "link") {
 export function parseSitemap(xml, cap = 60) {
   const entries = [];
   for (const m of String(xml || "").matchAll(/<(?:url|sitemap)>([\s\S]*?)<\/(?:url|sitemap)>/gi)) {
-    const loc = (m[1].match(/<loc>\s*([^<\s]+)\s*<\/loc>/i) || [])[1];
+    /* sitemap-feed-cdata-fresh (crawl4): CDATA-wrapped loc/lastmod
+       must parse, or the freshest sitemap URLs never reach the queue. */
+    const loc = (m[1].match(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?\s*<\/loc>/i) || [])[1];
     if (!loc) continue;
-    const lastmod = (m[1].match(/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i) || [])[1] || "";
+    const lastmod = (m[1].match(/<lastmod>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?\s*<\/lastmod>/i) || [])[1] || "";
     entries.push({ url: decodeEnt(loc), lastmod });
   }
   if (!entries.length) // sitemap index or bare loc list
-    for (const m of String(xml || "").matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi))
+    for (const m of String(xml || "").matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?\s*<\/loc>/gi))
       entries.push({ url: decodeEnt(m[1]), lastmod: "" });
   const seen = new Set();
   return entries.filter((e) => !seen.has(e.url) && seen.add(e.url))
@@ -3446,7 +3448,7 @@ export function parseFeed(xml, cap = 30) {
       || (b.match(/<link>(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?<\/link>/i) || [])[1]
       || (b.match(/<guid[^>]*isPermaLink=["']true["'][^>]*>(?:<!\[CDATA\[)?\s*(https?:[^<\s\]]+)/i) || [])[1];
     if (!link) continue;
-    const date = (b.match(/<(?:pubDate|published|updated|dc:date|date)>([^<]+)</i) || [])[1] || "";
+    const date = (b.match(/<(pubDate|published|updated|dc:date|date)>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/\1>/i) || [])[2] || "";
     out.push({ url: decodeEnt(link.trim()), at: Date.parse(date) || 0 });
   }
   const seen = new Set();
@@ -3887,7 +3889,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort", "sitemap-feed-cdata-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
