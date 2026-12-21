@@ -131,3 +131,17 @@ test("ACC11 dotted handle/uid owner and follower forms are one person", async ()
   await follow("rs1.bobtok", "alice.", false); // unfollow via dotted handle
   assert.equal(await count("alice"), 1);
 });
+
+test("ACC12 punctuated handle/uid owner and follower forms are one person", async () => {
+  await seed();
+  store.set("followers:u_alice", JSON.stringify(["(bob)", "\"eve,\"", "u_bob", "(alice)"]));
+  assert.equal(await count("alice"), 2);
+  assert.equal(await count("@alice,"), 2); // was HTTP 400 live
+  assert.equal(await count("(@alice)"), 2);
+  assert.equal(await count("\"alice\""), 2);
+  assert.equal(await count("alice!"), 2);
+  assert.equal(await count("[u_alice]"), 2);
+  assert.equal((await follow("rs1.alicetok", "(@alice)", true)).status, 400); // self via punctuated handle
+  await follow("rs1.bobtok", "@alice,", false); // unfollow via punctuated handle
+  assert.equal(await count("alice"), 1);
+});

@@ -840,7 +840,14 @@ const followCleanOwner = (raw) => {
      leading/trailing dots only when the bare form is a username/uid;
      display names with real dots stay untouched. */
   const bare = s.replace(/^\.+|\.+$/g, "");
-  return /^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bare) ? bare : s;
+  if (/^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bare)) return bare;
+  /* RS_BANK_FOLLOWERS_ACC12: handle/uid copied with surrounding sentence
+     punctuation ("(@name)", "\"name\"", "name,", "name!") returned HTTP 400
+     live while the bare form read count 2. Usernames/uids contain none of
+     these characters, so strip leading/trailing punctuation only when the
+     bare form is a username/uid; display names stay untouched. */
+  const bare2 = s.replace(/^[\s@.,;:!?()\[\]{}<>"'`]+|[\s@.,;:!?()\[\]{}<>"'`]+$/g, "");
+  return /^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bare2) ? bare2 : s;
 };
 const followOwnerValid = (owner) => /^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner);
 async function followResolveOwner(kv, raw) {
@@ -905,6 +912,8 @@ async function followReadFollowers(kv, resolved) {
     let id = raw.trim().replace(/^[@\s]+/, "").trim(); // ACC10: "@@bob" = bob
     const bareId = id.replace(/^\.+|\.+$/g, ""); // ACC11: "bob."/"u_<hex>." = same follower, not a second person
     if (/^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bareId)) id = bareId;
+    const bareId2 = id.replace(/^[\s@.,;:!?()\[\]{}<>"'`]+|[\s@.,;:!?()\[\]{}<>"'`]+$/g, ""); // ACC12: "(bob)"/"bob," = same follower
+    if (/^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bareId2)) id = bareId2;
     if (!id) return "";
     if (/^u_[0-9a-f]+$/i.test(id)) return id.toLowerCase();
     const lower = id.toLowerCase();
