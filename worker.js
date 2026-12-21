@@ -2272,7 +2272,6 @@ const CRAWL_SEEDS = [
   // lk-institution-seeds-v3 (crawl robot 2, verified 2026-12-21): Tamil news
   // (ta pages were 12/980), missing banks/universities/official services
   "https://www.thinakaran.lk/", "https://www.tamilwin.com/",
-  "https://www.tamilmirror.lk/", "https://www.virakesari.lk/",
   "https://www.combank.lk/", "https://www.dfcc.lk/", "https://www.seylan.lk/",
   "https://www.uwu.ac.lk/", "https://www.ocu.ac.lk/",
   "https://www.drp.gov.lk/", "https://www.labourdept.gov.lk/",
@@ -2281,7 +2280,7 @@ const CRAWL_SEEDS = [
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 6; /* lk-institution-seeds-v3: Tamil/banks/universities/official (crawl2) */
+export const CRAWL_SEED_VERSION = 7; /* lk-discovery-cc-fresh: seed dedupe + teacher-seeds-v6 requeue (crawl2) */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -3127,17 +3126,50 @@ export function parseCommonCrawl(text, cap = 300) {
   }
   return [...best.values()].map((x) => x.url).slice(0, cap);
 }
+/* lk-discovery-cc-fresh (crawl robot 2, 2026-12-21): discovery was pinned
+   to CC-MAIN-2025-30 (July 2025) while Common Crawl publishes a new index
+   monthly (Dec 2026 = CC-MAIN-2026-51), so every Sri Lankan site created
+   since mid-2025 was invisible to *.lk discovery. Read collinfo.json
+   (1 subrequest per 3h discovery run) and walk the newest index page by
+   page; an empty page moves to the next-newest index. Fallback list is
+   the newest verified indexes if collinfo is unreachable. */
+export const CC_FALLBACK_INDEXES = ["CC-MAIN-2026-51", "CC-MAIN-2026-47", "CC-MAIN-2026-43"];
+export function parseCcCollections(data, cap = 3) {
+  let list = data;
+  if (typeof data === "string") { try { list = JSON.parse(data); } catch { list = null; } }
+  const ids = (Array.isArray(list) ? list : [])
+    .map((c) => String((c && c.id) || ""))
+    .filter((id) => /^CC-MAIN-\d{4}-\d{2}$/.test(id))
+    .slice(0, cap);
+  return ids.length ? ids : [...CC_FALLBACK_INDEXES];
+}
+export function ccIndexUrl(id, page) {
+  return "https://index.commoncrawl.org/" + id + "-index?url=*.lk&output=json"
+    + "&filter=status:200&filter=mime:text/html&page=" + (page || 0);
+}
+export function nextCcCursor(stats, indexes, hadUrls) {
+  const idx = ((stats && stats.ccIdx) || 0) % indexes.length;
+  const page = (stats && stats.ccPage) || 0;
+  return hadUrls ? { ccIdx: idx, ccPage: page + 1, ccIndex: indexes[idx] }
+    : { ccIdx: (idx + 1) % indexes.length, ccPage: 0, ccIndex: indexes[idx] };
+}
 async function discoverLkSites(env, stats) {
   let queued = 0;
-  try { // Common Crawl *.lk, rotating page so coverage keeps widening
+  try { // Common Crawl *.lk from the newest index, rotating page
+    let indexes = [...CC_FALLBACK_INDEXES];
+    try {
+      const ci = await fetchT("https://index.commoncrawl.org/collinfo.json",
+        { headers: { "User-Agent": BOT_UA } }, 8000);
+      if (ci.ok) indexes = parseCcCollections(await ci.text());
+    } catch {}
+    const idx = (stats.ccIdx || 0) % indexes.length;
     const page = stats.ccPage || 0;
-    const u = "https://index.commoncrawl.org/CC-MAIN-2025-30-index?url=*.lk&output=json"
-      + "&filter=status:200&filter=mime:text/html&page=" + page;
-    const r = await fetchT(u, { headers: { "User-Agent": BOT_UA } }, 8000);
+    const r = await fetchT(ccIndexUrl(indexes[idx], page),
+      { headers: { "User-Agent": BOT_UA } }, 8000);
     if (r.ok) {
       const urls = parseCommonCrawl((await r.text()).slice(0, 2000000));
-      if (urls.length) { queued += await enqueueUrls(env, urls, 1, "commoncrawl"); stats.ccPage = page + 1; }
-      else stats.ccPage = 0; // wrapped around: start again (new captures)
+      if (urls.length) queued += await enqueueUrls(env, urls, 1, "commoncrawl");
+      Object.assign(stats, nextCcCursor(stats, indexes, urls.length > 0));
     }
   } catch {}
   try { // Teacher/tutor discovery: one rotating search query per run
@@ -3774,10 +3806,11 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
+    ccIndex: stats.ccIndex || null, ccPage: stats.ccPage || 0,
     seedVersion: stats.seedVersion || null };
   if (env.DB && !statsErrors.length) crawlStatsCache = { db: env.DB, at: Date.now(), value: out };
   if (kv && env.DB) await kv.put("crawl:statsCache", JSON.stringify(

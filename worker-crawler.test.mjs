@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS, parseCcCollections, ccIndexUrl, nextCcCursor, CC_FALLBACK_INDEXES } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1146,7 +1146,7 @@ console.log(n + " passed");
 await t("lk-institution-seeds-v3 seeds + tamilwin LK-relevant", async () => {
   assert.ok(CRAWL_SEED_VERSION >= 5);
   const st = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
-  assert.ok(st.seeds >= 116, "seed count grew v3: " + st.seeds);
+  assert.ok(st.seeds >= 114, "seed count grew v3 unique: " + st.seeds);
   assert.ok(st.abilities.includes("lk-institution-seeds-v3"));
   assert.equal(isLkRelevantUrl("https://www.tamilwin.com/news"), true);
   assert.equal(isLkRelevantUrl("https://www.thinakaran.lk/"), true);
@@ -1188,3 +1188,22 @@ await t("network-error-host-pause: 2nd connect error pauses host", async () => {
   assert.ok(st.abilities.includes("network-error-host-pause"));
 });
 console.log("network-error-host-pause " + n + " passed");
+
+await t("lk-discovery-cc-fresh: newest Common Crawl index, not July 2025", () => {
+  const coll = JSON.stringify([{ id: "CC-MAIN-2026-51" }, { id: "CC-MAIN-2026-47" },
+    { id: "CC-MAIN-2026-43" }, { id: "CC-MAIN-2026-39" }, { id: "junk" }]);
+  assert.deepEqual(parseCcCollections(coll), ["CC-MAIN-2026-51", "CC-MAIN-2026-47", "CC-MAIN-2026-43"]);
+  assert.deepEqual(parseCcCollections("not json"), CC_FALLBACK_INDEXES);
+  assert.deepEqual(parseCcCollections([]), CC_FALLBACK_INDEXES);
+  assert.ok(!CC_FALLBACK_INDEXES.includes("CC-MAIN-2025-30"), "stale 2025 index gone");
+  assert.equal(ccIndexUrl("CC-MAIN-2026-51", 2),
+    "https://index.commoncrawl.org/CC-MAIN-2026-51-index?url=*.lk&output=json&filter=status:200&filter=mime:text/html&page=2");
+  const ix = ["CC-MAIN-2026-51", "CC-MAIN-2026-47"];
+  assert.deepEqual(nextCcCursor({ ccIdx: 0, ccPage: 5 }, ix, true),
+    { ccIdx: 0, ccPage: 6, ccIndex: "CC-MAIN-2026-51" });
+  assert.deepEqual(nextCcCursor({ ccIdx: 0, ccPage: 9 }, ix, false),
+    { ccIdx: 1, ccPage: 0, ccIndex: "CC-MAIN-2026-51" });
+  assert.deepEqual(nextCcCursor({ ccIdx: 1, ccPage: 9 }, ix, false),
+    { ccIdx: 0, ccPage: 0, ccIndex: "CC-MAIN-2026-47" });
+  assert.ok(CRAWL_SEED_VERSION >= 7, "seed version bumped for requeue: " + CRAWL_SEED_VERSION);
+});
