@@ -6786,11 +6786,39 @@
 
     /* 🤖 Robots / 🏦 BANK / 🎬 Shorts commands — Madusara JAVES ta awasara dunna */
     var RS_WORKER = "https://research.amindamadusara93.workers.dev";
+    /* javesdev7: "RESearch wadada / site eka live da / version eka mokakda" —
+       Muse nathuwa JAVES thaniwa live site + backend + Shorts check karala report karanawa */
+    if (!IS_STARK && !/\s+ha\s+/i.test(text) &&
+        /((research|site|app)(\s+eka)?\s*(wadada|wada\s*da|live\s*da|status|kohomada)|^\s*live\s*da\s*[?.!]*\s*$|version\s+eka\s+(mokakda|kiyada|balanna|pennanna))/i.test(t) &&
+        !/\b(search|accounts?|repos|connect|robots?|bank|shorts|cricket|travel)\b/i.test(t)) {
+      claim();
+      var siteTs7 = Date.now();
+      Promise.all([
+        fetch("https://rawanasearch.github.io/RESearch/sw.js?v=" + siteTs7).then(function(r){ return r.ok ? r.text() : ""; }).catch(function(){ return ""; }),
+        fetch(RS_WORKER + "/crawl/stats").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+        fetch(RS_WORKER + "/shorts").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
+      ]).then(function(res7){
+        var vm7 = (res7[0] || "").match(/res-v\d+/);
+        var ver7 = vm7 ? vm7[0] : "hoyaganna bari una";
+        var st7 = res7[1], sh7 = res7[2];
+        var lines7 = ["✅ **RESearch live, Madusara** (" + ver7 + ")"];
+        lines7.push(st7
+          ? "- Backend: **" + (st7.backend || "?") + "** · index pages **" + (st7.pages != null ? st7.pages : "?") + "** · crawl robots **" + (st7.robots != null ? st7.robots : "?") + "**"
+          : "- Backend check karanna bari una ⚠️");
+        lines7.push(sh7 && sh7.items
+          ? "- Shorts: **" + sh7.items.length + "** videos wada karanawa 🎬"
+          : "- Shorts check karanna bari una ⚠️");
+        lines7.push("- Fresh link: https://rawanasearch.github.io/RESearch/?v=" + siteTs7);
+        lines7.push("Serama ekawara balanna: **serama check karanna** kiyanna.");
+        localReply(text, lines7.join("\n"), opts);
+      }).catch(function(){ localReply(text, "Site check karanna bari una, Madusara — aye try karanna.", opts); });
+      return true;
+    }
     /* ✨ Siyalu wada hakiyawan — Muse nathuwa JAVES thaniwa karana wada */
     if (!IS_STARK && /(siyalu wada|hakiyawan|monawada puluwan|oba nathuwa|muse nathuwa|serama wada karanna puluwanda)/i.test(t) &&
         !/(check|balanna|report|wadada|status)/i.test(t)) {
       claim();
-      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🔗 Ekawara commands: **bank balanna, shorts balanna, robotsla wadada** — serama karala ekama report ekak\n- 🔐 Accounts serama test: **accounts serama test karanna** (GitHub + Cloudflare + RESearch + Gemini + Google)\n- 🔗 Check + accounts ekawara: **bank balanna ha accounts serama test karanna**\n- 📩 Robot commands 2k ekawara: **robot command: bank balanna; robot command: crawl balanna** · pending eke **command 1 status** / **command 1 cancel**\n- 🔗 Check + robot command + accounts ekawara: **bank balanna ha robot command: crawl balanna ha accounts serama test karanna** — ekama report ekak\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
+      localReply(text, "🤖 **Madusara, Muse nathuwa mama thaniwa me wada karanawa:**\n- 🤖 Robots balanna + command yawanna: **robotsla wadada**, **robot command: bank eka balanna**, **pending commands balanna**\n- ✅ Serama ekawara check: **serama check karanna** (robots + BANK + Shorts + index)\n- 🌐 Site live da balanna: **RESearch wadada** / **version eka mokakda** — live version + backend + Shorts report ekak\n- 🔗 Ekawara commands: **bank balanna, shorts balanna, robotsla wadada** — serama karala ekama report ekak\n- 🔐 Accounts serama test: **accounts serama test karanna** (GitHub + Cloudflare + RESearch + Gemini + Google)\n- 🔗 Check + accounts ekawara: **bank balanna ha accounts serama test karanna**\n- 📩 Robot commands 2k ekawara: **robot command: bank balanna; robot command: crawl balanna** · pending eke **command 1 status** / **command 1 cancel**\n- 🔗 Check + robot command + accounts ekawara: **bank balanna ha robot command: crawl balanna ha accounts serama test karanna** — ekama report ekak\n- 🐙 GitHub: **mage repos pennanna**, repo/files/commits/issues balanna, confirm karala issue/file danna\n- ☁️ Cloudflare/RESearch status balanna\n- 🌐 Internet search + sources, 🔗 page kiyawanna, 🔬 Deep Research\n- 📄 File/🌐 website hadala download, 📝 Canvas, 💻 code liyala run karanna\n- 🎯 Goals, ⏰ reminders, 📋 wada plan, 🧠 mathaka, 📚 knowledge documents\n- 🎨 Image hadanna/edit, 🖼️ photo balanna, 🎙️ voice, 🌤️ weather\n\n🚫 **Mata ba:** Allow obanna, phone/computer control karanna, wena apps walata log wenna, salli gewanna. Ewa oyata witharai. Token/key chat eke danna epa — phone eke witharai.", opts);
       return true;
     }
     /* javesdev3: pending command ekaka status number/id eken balanna */
