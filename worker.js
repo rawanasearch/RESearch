@@ -2779,12 +2779,32 @@ export async function indexPages(env, docs) {
   return finish(out);
 }
 export async function indexPage(env, doc) { return (await indexPages(env, [doc]))[0]; }
+export const FRONTIER_WINDOW = 300;
+export const FRONTIER_MIN_HOSTS = 30;
+export const FRONTIER_MAX_WINDOW = 1200;
+export function frontierHostCount(queue) {
+  return new Set((queue || []).map((it) => hostKey(it.url))).size;
+}
 async function loadQueue(env) {
   if (env.DB) {
     await ensureD1(env);
-    const { results } = await env.DB.prepare(
-      "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT 300").bind(Date.now()).all();
-    return (results || []).map((r) => ({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0, lastmodAt: r.lastmod_at || 0 }));
+    const now = Date.now(), out = [], seen = new Set();
+    for (let offset = 0; offset < FRONTIER_MAX_WINDOW; offset += FRONTIER_WINDOW) {
+      const { results } = await env.DB.prepare(
+        "SELECT url, depth, src, priority, at, tries, lastmod_at FROM crawl_queue WHERE COALESCE(next_at,0) <= ? ORDER BY priority DESC, at ASC LIMIT ? OFFSET ?")
+        .bind(now, FRONTIER_WINDOW, offset).all();
+      let added = 0;
+      for (const r of results || []) {
+        if (seen.has(r.url)) continue;
+        seen.add(r.url); added++;
+        out.push({ url: r.url, depth: r.depth, src: r.src, pri: r.priority, at: r.at, tries: r.tries || 0, lastmodAt: r.lastmod_at || 0 });
+      }
+      // Stop when the window is host-diverse enough for a full batch,
+      // the queue is drained, or a page added nothing new.
+      if (frontierHostCount(out) >= FRONTIER_MIN_HOSTS) break;
+      if (!results || results.length < FRONTIER_WINDOW || !added) break;
+    }
+    return out;
   }
   const q = (env.POSTS_KV && await env.POSTS_KV.get("crawl:queue", "json").catch(() => null)) || [];
   return q.filter((x) => !x.nextAt || x.nextAt <= Date.now())
@@ -3615,7 +3635,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,

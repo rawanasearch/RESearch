@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1099,5 +1099,18 @@ await t("crawl5 run8: queueTopHosts sampled from frontier, www collapsed", async
   assert.equal(st.queueTopHosts[0].queued, 4);
   assert.equal(st.queueTopHostsSampled, 5, "sample size named, not whole-queue claim");
   assert.ok(st.abilities.includes("queue-top-hosts-sample"));
+});
+
+await t("crawl1 run20: frontier window host diversity", async () => {
+  const one = Array.from({length: 300}, (_, i) => ({ url: "https://big.lk/p" + i }));
+  assert.equal(frontierHostCount(one), 1, "300 rows one host = starved window");
+  const many = Array.from({length: 40}, (_, i) => ({ url: "https://site" + i + ".lk/" }));
+  assert.ok(frontierHostCount(many) >= FRONTIER_MIN_HOSTS, "40 hosts fills a batch");
+  assert.equal(frontierHostCount([{url:"https://www.a.lk/x"},{url:"https://a.lk/y"}]), 1, "www/apex one host");
+  const widened = [...one.slice(0, 150), ...many];
+  assert.equal(selectBatch(widened, 21).length, 21, "widened window fills perRun batch");
+  assert.ok(selectBatch(one, 21).length <= 3, "unwidened one-host window underfills (the bug)");
+  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stt.abilities.includes("frontier-window-host-diversity"));
 });
 console.log(n + " passed");
