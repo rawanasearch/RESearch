@@ -1524,27 +1524,7 @@ async function openWeather(){
    Web = AdSense (ca-pub-...). AdMob (ca-app-pub-...) works only in a native
    Android/iOS app, so its IDs are validated/stored in config, never loaded here. */
 function rsAdsCfg(){const c=(typeof window!=="undefined"&&window.RS_CONFIG)||{};return c.ads||{};}
-/* RS_AD_PLAN1 ad plan (Madusara 2026-12-21): wadi purama ads Watch & Earn
-   ekata — dawasata ads 10k (Rs.100 gane, Android app AdMob rewarded witharai,
-   web Google AdSense salli reward ekata kawadawath bandinne na).
-   Anith than 4 (Cricket uda/yata, BANK uda/yata): keti ads dawasata 2k gane
-   witharai per slot per user. Cap eka ape slot render cap eka; AdSense
-   serving eka Google control karanawa. */
-function rsAdCapOk(name){
-  try{
-    const plan=(rsAdsCfg().plan)||{},cap=Math.max(0,parseInt(plan.slotPerDay,10)||2);
-    if(cap===0)return false;
-    const day=new Date().toISOString().slice(0,10),key="rs_ad_cap_"+name;
-    let s={};try{s=JSON.parse(localStorage.getItem(key)||"{}")||{};}catch(e){s={};}
-    if(s.d!==day)s={d:day,n:0,last:0};
-    if(s.n>=cap)return false;
-    const now=Date.now();
-    if(now-(s.last||0)>10*60*1000){s.n=(s.n||0)+1;s.last=now;try{localStorage.setItem(key,JSON.stringify(s));}catch(e){}}
-    return true;
-  }catch(e){return true;}
-}
 function rsAdSlot(name){
-  if(!rsAdCapOk(name))return "";
   const cfg=rsAdsCfg(),client=String(cfg.adsenseClient||"").trim();
   const slot=String(((cfg.adsenseSlots||{})[name])||"").trim();
   const admob=(cfg.admob||{});
@@ -1552,7 +1532,7 @@ function rsAdSlot(name){
   if(/^ca-pub-\d+$/.test(client)&&/^\d+$/.test(slot)){
     return `<div data-rs-ad-slot="${name}" style="margin:10px 0;text-align:center"><ins class="adsbygoogle" style="display:block" data-ad-client="${client}" data-ad-slot="${slot}" data-ad-format="auto" data-full-width-responsive="true"></ins></div>`;
   }
-  return `<div data-rs-ad-slot="${name}" role="complementary" aria-label="Advertisement" style="margin:10px 0;border:1px dashed var(--line,#8886);border-radius:12px;padding:14px;text-align:center" class="mu"><div style="font-size:13px;font-weight:700">📣 Google AdSense / AdMob ad space</div><div style="font-size:11px">Keti ad ekak · dawasata 2k witharai · Ad ID eka dammama methana penawa${admobOk?" · AdMob app ID ready":""}</div></div>`;
+  return `<div data-rs-ad-slot="${name}" role="complementary" aria-label="Advertisement" style="margin:10px 0;border:1px dashed var(--line,#8886);border-radius:12px;padding:14px;text-align:center" class="mu"><div style="font-size:13px;font-weight:700">📣 Google AdSense / AdMob ad space</div><div style="font-size:11px">Ad ID eka dammama methana ad eka penawa${admobOk?" · AdMob app ID ready":""}</div></div>`;
 }
 function rsAdsMount(){
   try{
@@ -4171,8 +4151,8 @@ async function rsCricketLoadVideos(m){
   try{
     const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
     if(wb){
-      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
-      const d=await r.json();
+      const ds=await Promise.all(qs.map(x=>fetch(wb+"?type=video&q="+encodeURIComponent(x),{headers:{Accept:"application/json"}}).then(r=>r.json()).catch(()=>({}))));
+      const d={videos:ds.flatMap(x=>x.videos||[])};
       const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
       vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
         .filter(v=>v.id&&!RS_CK_JUNK.test(v.title+" "+v.channel))
@@ -4191,18 +4171,19 @@ async function rsCricketLoadVideos(m){
    (official channel + live in title), else official highlights + honest note.
    Highlights are NEVER labelled live. No pirated streams. */
 const rsCkLiveCache={};
-function rsCkIsLive(v){return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/\blive\b/i.test(v.title||"")&&/watching|streaming now/i.test((v.ageText||"")+" "+(v.snippet||""))&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));}
+function rsCkIsLive(v){const t=(v.ageText||"")+" "+(v.snippet||"");return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/watching|streaming now|live now/i.test(t)&&!/streamed\s+\S+\s+ago/i.test(t)&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));} /* RS_CRICKET_LIVE3 */
 async function rsCricketLoadLive(m){
   const key=m.id||m.name;
   if(rsCkLiveCache[key]!==undefined)return;
   rsCkLiveCache[key]=null;
   const q=m.teams.map(t=>t.name).join(" vs ")+" live cricket";
+  const qs=[q,m.teams.map(t=>t.name).join(" ")+" live stream",((m.series||"")+" "+m.teams.map(t=>t.name).join(" vs ")+" live").trim()];
   let vids=[];
   try{
     const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
     if(wb){
-      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
-      const d=await r.json();
+      const ds=await Promise.all(qs.map(x=>fetch(wb+"?type=video&q="+encodeURIComponent(x),{headers:{Accept:"application/json"}}).then(r=>r.json()).catch(()=>({}))));
+      const d={videos:ds.flatMap(x=>x.videos||[])};
       const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
       vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
         .filter(v=>v.id&&rsCkIsLive(v))
