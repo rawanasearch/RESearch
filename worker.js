@@ -475,7 +475,21 @@ export function bankEntitlement(followers, payouts, uid) {
 }
 async function bankEntitlementFor(kv, su, payouts) {
   try {
-    const resolved = await followResolveOwner(kv, su.username || su.uid);
+    /* RS_BANK_FOLLOWERS_ACC10: BANK must count the SAME followers the
+       profile shows. Resolving by username alone missed the uid list
+       whenever the auth:user lookup missed/staled (KV eventual
+       consistency), so entitlement read fewer followers than the
+       profile and Rs.1,000 milestones/payouts were blocked. The
+       session itself proves uid+username are one person: union both
+       alias sets and de-dupe in followReadFollowers. */
+    const byName = await followResolveOwner(kv, su.username || su.uid);
+    const byUid = su.uid ? await followResolveOwner(kv, su.uid) : byName;
+    const resolved = {
+      canonical: su.uid || byName.canonical,
+      username: (su.username || byName.username || "").toLowerCase(),
+      aliases: [...new Set([...byName.aliases, ...byUid.aliases,
+        su.uid, su.username && String(su.username).toLowerCase()].filter(Boolean))],
+    };
     const list = await followReadFollowers(kv, resolved);
     return bankEntitlement(list.length, payouts, su.uid);
   } catch (e) { return bankEntitlement(0, payouts, su.uid); }
@@ -817,7 +831,7 @@ async function handleMy(request, env, url) {
    earlier write), and the old 5,000 cap no longer truncates the count. */
 const FOLLOWS_MAX = 500;
 const FOLLOWERS_MAX = 100000;
-const followCleanOwner = (raw) => String(raw || "").trim().replace(/^@/, "").replace(/\s+/g, " ");
+const followCleanOwner = (raw) => String(raw || "").trim().replace(/^[@\s]+/, "").replace(/\s+/g, " ").trim(); // ACC10: "@@name"/"@ name" = same creator, not Invalid owner
 const followOwnerValid = (owner) => /^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner);
 async function followResolveOwner(kv, raw) {
   const owner = followCleanOwner(raw);
@@ -878,7 +892,7 @@ async function followReadFollowers(kv, resolved) {
   const out = [];
   const cache = new Map();
   const canon = async (raw) => {
-    const id = raw.trim().replace(/^@/, "");
+    const id = raw.trim().replace(/^[@\s]+/, "").trim(); // ACC10: "@@bob" = bob
     if (!id) return "";
     if (/^u_[0-9a-f]+$/i.test(id)) return id.toLowerCase();
     const lower = id.toLowerCase();
