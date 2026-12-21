@@ -1707,3 +1707,35 @@ t("entity12 hp_categories junk at any length",()=>{
   assert.ok(!out.slice(0,10).some(x=>/classical/.test(x.url)));
 });
 console.log("entity12 "+n+" passed");
+
+// ranking16: subject-teacher index junk (live english teacher/classes 2026-12-21).
+{
+  const { isRankingJunk, teacherIndexJunk, rankResults } = await import("./searchEntireWeb.js");
+  const q = "english teacher sri lanka";
+  const junk = [
+    {title:"HND English Diploma Teaching Appointment List 2025 (Stage 2) | Notes.lk",url:"https://notes.lk/hnd-english-diploma-teaching-appointment-list-2025-stage-2",snippet:"appointment list",source:"research-index"},
+    {title:"English",url:"https://tamilguru.lk/wp-content/uploads/2025/06/hnd-gazette-notice-english-2025.pdf",snippet:"English",source:"research-index"},
+    {title:"The Island - Daily English Language Newspaper in Sri Lanka",url:"https://island.lk/",snippet:"newspaper",source:"research-index"},
+    {title:"Hiru News Official Web Site",url:"https://hirunews.lk/",snippet:"news",source:"research-index"},
+    {title:"RCHEM.LK | English Medium Chemistry",url:"https://rchem.lk/",snippet:"chemistry",source:"research-index"},
+    {title:"A/L ICT Classes & 2027 Exam Prep — Sinhala & English | ICT Campus",url:"https://ictcampus.lk/",snippet:"ict",source:"research-index"},
+    {title:"Accounting Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/15-38/a-l-commerce-local-accounting",snippet:"accounting",source:"research-index"},
+    {title:"French Classes in Gampaha",url:"https://panthi.lk/tuition-classes/Gampaha/26-28/languages-french",snippet:"french",source:"research-index"},
+  ];
+  for (const j of junk) { assert.equal(teacherIndexJunk(j, q), true, j.url); assert.equal(isRankingJunk(j, q), true, j.url); }
+  const keep = [
+    {title:"Online English & Literature Classes | Mackenzie English",url:"https://mackenzieenglish.lk/",snippet:"english",source:"curated-lk"},
+    {title:"English Classes in Colombo [O/L (Grade 6-11)]",url:"https://panthi.lk/tuition-classes/Colombo/19-84/o-l-grade-6-11-english",snippet:"english",source:"research-index"},
+    {title:"English Literature Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/19-95/o-l-grade-6-11-english-literature",snippet:"english literature",source:"research-index"},
+  ];
+  for (const k of keep) assert.equal(teacherIndexJunk(k, q), false, k.url);
+  // Intent guards: appointment/news queries keep those rows.
+  assert.equal(teacherIndexJunk(junk[0], "english teacher appointment list sri lanka"), false);
+  assert.equal(teacherIndexJunk(junk[2], "english news sri lanka"), false);
+  // Right-subject specialist kept; wrong-subject dropped.
+  assert.equal(teacherIndexJunk(junk[4], "chemistry teacher sri lanka"), false);
+  assert.equal(teacherIndexJunk(junk[5], "ict teacher sri lanka"), false);
+  const ranked = rankResults([...keep, ...junk], q).map((r) => r.url);
+  assert.ok(ranked.includes("https://mackenzieenglish.lk/"), "mackenzie kept");
+  assert.ok(!ranked.some((u) => /island\.lk|hirunews|tamilguru|rchem|ictcampus|accounting|french/.test(u)), "junk dropped in rankResults: " + ranked.join(","));
+}
