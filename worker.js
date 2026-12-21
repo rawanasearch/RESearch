@@ -531,79 +531,6 @@ async function bankNotify(env, payout) {
   } catch (e) {}
   return "queued";
 }
-/* RS_TRAVEL_BIZ1 (Madusara 2026-12-21 19:34): Travel hotels/restaurants
-   profile-pic listings. Owner-only edit (x-id-token session), pic cloud copy
-   in KV (compressed, size-capped, free guard), report guard hides abuse. */
-const TB_MAX_PER_OWNER = 5, TB_PIC_MAX = 180000, TB_REPORT_HIDE = 5;
-function tbCleanListing(b, su, old) {
-  const type = b.type === "restaurant" ? "restaurant" : b.type === "hotel" ? "hotel" : "";
-  const name = String(b.name || "").trim().slice(0, 80);
-  if (!type || name.length < 2) return null;
-  let pic = old ? old.pic || "" : "";
-  if (typeof b.pic === "string" && b.pic) {
-    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.pic) || b.pic.length > TB_PIC_MAX) return { error: "Pic eka loku wadi / hari na. Podi pic ekak danna." };
-    pic = b.pic;
-  }
-  if (b.removePic) pic = "";
-  return {
-    id: old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-    type, name,
-    town: String(b.town || "").trim().slice(0, 60),
-    phone: String(b.phone || "").replace(/[^0-9+ ]/g, "").trim().slice(0, 20),
-    pic, owner: su.uid, ownerName: su.username || "",
-    reports: old ? old.reports || 0 : 0,
-    at: old ? old.at : Date.now(), updatedAt: Date.now(),
-  };
-}
-async function handleTravelBiz(request, env, url) {
-  const kv = env.POSTS_KV;
-  if (!kv) return pj(503, { error: "Storage is not connected" });
-  const path = url.pathname;
-  const load = async () => (await kv.get("travel:business", "json")) || [];
-  const save = async (list) => kv.put("travel:business", JSON.stringify(list.slice(0, 500)));
-  if (request.method === "GET" && path === "/travel/business") {
-    const type = url.searchParams.get("type") === "restaurant" ? "restaurant" : "hotel";
-    const su = await sessionUser(request, env).catch(() => null);
-    const list = (await load()).filter((x) => x.type === type && (x.reports || 0) < TB_REPORT_HIDE)
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 100)
-      .map((x) => ({ id: x.id, type: x.type, name: x.name, town: x.town, phone: x.phone, pic: x.pic, ownerName: x.ownerName, mine: !!(su && su.uid === x.owner) }));
-    return pj(200, { listings: list });
-  }
-  if (request.method !== "POST") return pj(405, { error: "Method not allowed" });
-  const su = await sessionUser(request, env);
-  if (!su) return pj(401, { error: "Mulimma login wenna." });
-  const body = await request.json().catch(() => ({}));
-  const list = await load();
-  if (path === "/travel/business") {
-    const old = body.id ? list.find((x) => x.id === body.id) : null;
-    if (body.id && !old) return pj(404, { error: "Listing eka na." });
-    if (old && old.owner !== su.uid) return pj(403, { error: "Oyage listing eka witharai edit karanna puluwan." });
-    if (!old && list.filter((x) => x.owner === su.uid).length >= TB_MAX_PER_OWNER)
-      return pj(429, { error: "Ekkenekta listings " + TB_MAX_PER_OWNER + "k witharai." });
-    const clean = tbCleanListing(body, su, old);
-    if (!clean) return pj(400, { error: "Nama ha type eka hariyata danna." });
-    if (clean.error) return pj(400, { error: clean.error });
-    const out = old ? list.map((x) => (x.id === old.id ? clean : x)) : [clean, ...list];
-    await save(out);
-    return pj(200, { ok: true, listing: { id: clean.id, pic: clean.pic } });
-  }
-  if (path === "/travel/business/delete") {
-    const old = list.find((x) => x.id === body.id);
-    if (!old) return pj(404, { error: "Listing eka na." });
-    if (old.owner !== su.uid) return pj(403, { error: "Oyage listing eka witharai remove karanna puluwan." });
-    await save(list.filter((x) => x.id !== body.id));
-    return pj(200, { ok: true });
-  }
-  if (path === "/travel/business/report") {
-    const old = list.find((x) => x.id === body.id);
-    if (!old) return pj(404, { error: "Listing eka na." });
-    old.reports = (old.reports || 0) + 1;
-    await save(list);
-    return pj(200, { ok: true, hidden: old.reports >= TB_REPORT_HIDE });
-  }
-  return pj(404, { error: "Not found" });
-}
-
 async function handleBank(request, env, url) {
   const kv = env.POSTS_KV;
   if (!kv) return pj(503, { error: "BANK storage is not connected" });
@@ -2921,8 +2848,8 @@ export async function indexPages(env, docs) {
         // Unchanged: back off x2 within the tier cap (news home 48h,
         // static inner 30d) so budget goes to pages that change.
         if (r.kind === "page") { const h = recrawlHours(r.url, ex.recrawl_h, false);
-          stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod), lang = COALESCE(NULLIF(lang, ''), ?) WHERE id = ?")
-            .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.lang, r.id)); }
+          stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
+            .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
       }
       const copy = r.kind === "page" ? hashCopies.get(r.host + "|" + r.hash) : null;
@@ -2943,7 +2870,7 @@ export async function indexPages(env, docs) {
       }
       // Changed: halve interval to the tier floor; new: tier fresh.
       const h = recrawlHours(r.url, ex?.recrawl_h, true, !ex);
-      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=excluded.etag,lastmod=excluded.lastmod")
+      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=CASE WHEN excluded.kind='page' THEN excluded.etag ELSE COALESCE(excluded.etag,pages.etag) END,lastmod=CASE WHEN excluded.kind='page' THEN excluded.lastmod ELSE COALESCE(excluded.lastmod,pages.lastmod) END")
         .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType, r.lang, r.published, r.structured, ex ? 1 : 0, h, nowMs + h * 3600000, r.etag, r.lastmod));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
       for (const [term, score] of r.terms)
@@ -2957,10 +2884,7 @@ export async function indexPages(env, docs) {
   const existing = await Promise.all(live.map((r) => kv.get("page:" + r.id, "json").catch(() => null)));
   const out = [], shardTerms = new Map(); // shard -> Map(term -> [{id,s}])
   await Promise.all(live.map(async (r, i) => {
-    if (existing[i] && existing[i].hash === r.hash) {
-      if (!existing[i].lang && r.lang)
-        await kv.put("page:" + r.id, JSON.stringify({ ...existing[i], lang: r.lang }));
-      out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
+    if (existing[i] && existing[i].hash === r.hash) { out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
     await kv.put("page:" + r.id, JSON.stringify({ ...r, terms: r.terms.map(([t]) => t) }));
     for (const [term, score] of r.terms) {
       const sh = idxShard(term);
@@ -3159,6 +3083,23 @@ export function sitemapFallbackUrls(origin, robots) {
 export function feedCandidateUrls(origin, declared) {
   const list = [...new Set((declared || []).filter(Boolean))];
   return list.length ? list.slice(0, 2) : [origin + "/feed/"];
+}
+/* Conditional GET across redirects (freshness + free-tier budget): LK
+   sites chain http->https, www->apex and trailing-slash 301s, so sending
+   validators only on hop 0 meant the final page was always downloaded in
+   full and re-index attempted, even when unchanged (last live run:
+   1 notModified of 22). Validators now travel across SAME-SITE hops
+   (www/apex twins count as one site) so the final URL can answer 304.
+   Cross-host redirects get NO validators: an ETag/Last-Modified minted by
+   one server must never 304 another server's different page. */
+export function conditionalHeaders(validators, url, origHost) {
+  const cond = {};
+  if (!validators?.etag && !validators?.lastmod) return cond;
+  let host = ""; try { host = new URL(url).hostname; } catch { return cond; }
+  if (hostKey(host) !== hostKey(origHost)) return cond;
+  if (validators.etag) cond["If-None-Match"] = validators.etag;
+  if (validators.lastmod) cond["If-Modified-Since"] = validators.lastmod;
+  return cond;
 }
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
@@ -3367,10 +3308,7 @@ export function extractStructured(html, baseUrl) {
     href: abs((m[0].match(/href=["']([^"']+)["']/i) || [])[1]) })).filter((a) => a.href);
   const feeds = alternates.filter((a) => /rss|atom/.test(a.type)).map((a) => a.href);
   const hreflangs = alternates.filter((a) => a.hreflang && a.hreflang !== "x-default").map((a) => a.href);
-  // Index quality (crawl robot 5, lang-backfill-locale): html lang in
-  // spaced/xml:lang forms, else og:locale (si_LK/ta_LK) or the
-  // content-language meta many LK themes emit instead of <html lang>.
-  let htmlLang = ((doc.match(/<html[^>]+(?:xml:)?lang\s*=\s*["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
+  const htmlLang = ((doc.match(/<html[^>]+lang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
   const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))
     || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
   // Index quality (crawl robot 5): read EVERY JSON-LD entity (arrays and
@@ -3394,10 +3332,6 @@ export function extractStructured(html, baseUrl) {
     || entities.find((e) => e.headline || e.name) || entities[0] || {};
   const nameOf = (v) => typeof v === "string" ? v : (v?.name || (Array.isArray(v) ? nameOf(v[0]) : "") || "");
   const clean = (v) => decodeEnt(String(v || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-  if (!htmlLang) htmlLang = (meta("og:locale")
-    || ((doc.match(/<meta[^>]+http-equiv=["']content-language["'][^>]+content=["']([^"']*)["']/i)
-      || doc.match(/<meta[^>]+content=["']([^"']*)["'][^>]+http-equiv=["']content-language["']/i) || [])[1] || ""))
-    .toLowerCase().replace("_", "-");
   const author = nameOf(ld.author) || nameOf(entities.find((e) => e.author)?.author);
   const published = ld.datePublished || entities.find((e) => e.datePublished)?.datePublished
     || meta("article:published_time") || meta("date") || "";
@@ -3530,9 +3464,11 @@ export async function crawlOne(env, item, opts = {}) {
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
   const kind = fileKind(u.toString());
   if (kind) { // document: HEAD metadata only, never download the body
-    let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA } }, 8000);
+    const cond = conditionalHeaders(opts.validators, u.toString(), origHost);
+    let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA, ...cond } }, 8000);
     if (r.status === 405 || r.status === 501)
-      r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0" } }, 8000);
+      r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0", ...cond } }, 8000);
+    if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true, status: r.status,
       retryAfterMs: (r.status === 429 || r.status === 503) ? parseRetryAfter(r.headers.get("retry-after")) : 0 };
     if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
@@ -3542,6 +3478,7 @@ export async function crawlOne(env, item, opts = {}) {
     const size = parseInt(r.headers.get("content-length") || "0", 10) || 0;
     const title = fileTitle(u.toString()) || u.toString();
     const doc = { url: u.toString(), title, kind,
+      etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "",
       contentType: r.headers.get("content-type") || "",
       description: `${kind.toUpperCase()} file${size ? " • " + Math.round(size / 1024) + " KB" : ""} • ${u.hostname}`,
       text: `${title} ${u.hostname}` };
@@ -3556,9 +3493,7 @@ export async function crawlOne(env, item, opts = {}) {
   // 5 hops balances that against the free subrequest budget.
   let permanentRedirect = false;
   for (let hop = 0; hop <= 5; hop++) {
-    const cond = {};
-    if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
-    if (hop === 0 && opts.validators?.lastmod) cond["If-Modified-Since"] = opts.validators.lastmod;
+    const cond = conditionalHeaders(opts.validators, u.toString(), origHost);
     const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml", ...cond } }, 8000);
     if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if ([301, 302, 303, 307, 308].includes(r.status)) {
@@ -3594,6 +3529,7 @@ export async function crawlOne(env, item, opts = {}) {
         return { url: item.url, skipped: "noindex", remove: true, delay: robots.delay, depth: item.depth || 0 };
       const title = fileTitle(u.toString()) || u.hostname;
       const doc = { url: u.toString(), title, kind: "pdf", contentType: ct,
+        etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "",
         description: `Document • ${u.hostname}`, text: `${title} ${u.hostname}` };
       if (opts.deferIndex) return { url: doc.url, doc, links: [], sitemapUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
       const res = await indexPage(env, doc);
@@ -3918,7 +3854,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "lang-backfill-locale"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
@@ -4468,11 +4404,6 @@ export default {
     }
     if (reqUrl.pathname.startsWith("/my/")) {
       return handleMy(request, env, reqUrl);
-    }
-
-    /* RS_TRAVEL_BIZ1 hotels/restaurants profile-pic listings */
-    if (reqUrl.pathname.startsWith("/travel/business")) {
-      return handleTravelBiz(request, env, reqUrl);
     }
 
     /* BANK manual payout (login required, admin list athin gewanna) */
