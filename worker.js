@@ -2451,6 +2451,20 @@ export function crawlableUrl(raw) {
   // The posts themselves arrive via sitemap/feed/links. A dated ARTICLE
   // (/2026/12/20/slug) is not an archive and stays crawlable.
   if (/\/(tag|tags|author)\//i.test(u.pathname)) return null;
+  // WordPress duplicate shells (crawl robot 5, wp-shell-skip): /feed/,
+  // /comments/feed/, /trackback/, /embed/ and comment-page-N re-serve
+  // the same post as XML or a stripped copy, and /wp-json/ + ?rest_route=
+  // are API JSON, not pages. Google does not index them; each one queued
+  // eats frontier budget (LK teacher/news sites are mostly WordPress)
+  // and can take an index slot as a garbled duplicate. pruneQueueItems
+  // re-checks crawlableUrl, so shells already queued drop on next run.
+  // A real article slug merely containing these words (/feed-the-needy,
+  // /embedded-systems) does not match: whole final segment only.
+  if (/\/(feed|trackback|embed)\/?$/i.test(u.pathname)) return null;
+  if (/\/comment-page-\d+\/?$/i.test(u.pathname)) return null;
+  if (/\/wp-json(\/|$)/i.test(u.pathname)) return null;
+  for (const k of u.searchParams.keys())
+    if (/^(feed|rest_route|cpage)$/i.test(k)) return null;
   if (/^\/(19|20)\d\d(\/(0?[1-9]|1[0-2])(\/(0?[1-9]|[12]\d|3[01]))?)?\/?$/.test(u.pathname)) return null;
   const pageNo = (u.pathname.match(/\/page\/(\d+)\/?$/i) || [])[1];
   if (pageNo && parseInt(pageNo, 10) >= 3) return null;
@@ -3737,7 +3751,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
