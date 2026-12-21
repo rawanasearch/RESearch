@@ -2958,8 +2958,18 @@ async function loadQueue(env) {
    only while it is consistently accurate: a sitemap stamping every URL
    with the build date teaches Google to ignore it. Same here: fresh
    lastmod earns a decaying queue boost, a uniform build-stamp earns 0. */
+/* sitemap-lastmod-tz-sort (crawl4): <lastmod> ordering must compare
+   instants, not strings. LK sites stamp +05:30 while others stamp Z, so
+   "2026-12-21T20:00+05:30" (14:30Z) string-sorts AFTER the fresher
+   "2026-12-21T15:00Z" and the truly newest URLs fell off the cap.
+   Every lastmod sort/dedupe/trust bucket now goes through epoch ms. */
+export function lastmodMs(v) {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : 0;
+  const t = Date.parse(String(v || "").trim());
+  return Number.isFinite(t) && t > 0 ? t : 0;
+}
 export function sitemapLastmodBoost(lastmod, nowMs = Date.now()) {
-  const t = typeof lastmod === "number" ? lastmod : Date.parse(String(lastmod || ""));
+  const t = lastmodMs(lastmod);
   if (!Number.isFinite(t) || t <= 0) return 0;
   const age = nowMs - t;
   if (age < -36 * 3600000) return 0; // future-dated: not verifiable, ignore
@@ -2974,7 +2984,8 @@ export function sitemapLastmodTrust(entries) {
   if (dated.length < 10) return entries;
   const byDay = new Map();
   for (const e of dated) {
-    const day = String(e.lastmod).slice(0, 10);
+    const ms = lastmodMs(e.lastmod);
+    const day = ms ? new Date(ms).toISOString().slice(0, 10) : String(e.lastmod).slice(0, 10);
     byDay.set(day, (byDay.get(day) || 0) + 1);
   }
   const top = Math.max(...byDay.values());
@@ -3067,7 +3078,7 @@ export function parseSitemap(xml, cap = 60) {
       entries.push({ url: decodeEnt(m[1]), lastmod: "" });
   const seen = new Set();
   return entries.filter((e) => !seen.has(e.url) && seen.add(e.url))
-    .sort((a, b) => String(b.lastmod).localeCompare(String(a.lastmod))).slice(0, cap);
+    .sort((a, b) => lastmodMs(b.lastmod) - lastmodMs(a.lastmod)).slice(0, cap);
 }
 async function fetchSitemapText(sm) {
   const r = await fetchT(sm, { headers: { "User-Agent": BOT_UA } }, 5000);
@@ -3081,7 +3092,7 @@ async function fetchSitemapText(sm) {
 export function pickSitemapUrls(entries, cap = 2) {
   const newsy = (e) => /news|latest|breaking|recent/i.test(typeof e === "string" ? e : e?.url || "");
   return [...(entries || [])]
-    .sort((a, b) => (newsy(b) - newsy(a)) || String(b?.lastmod || "").localeCompare(String(a?.lastmod || "")))
+    .sort((a, b) => (newsy(b) - newsy(a)) || (lastmodMs(b?.lastmod) - lastmodMs(a?.lastmod)))
     .slice(0, cap);
 }
 /* Well-known freshness endpoints (crawl4): many LK WordPress news/teacher
@@ -3162,10 +3173,10 @@ async function discoverSitemap(env, origin, robots) {
   const byUrl = new Map();
   for (const e of sitemapLastmodTrust(urls)) {
     const prev = byUrl.get(e.url);
-    if (!prev || String(e.lastmod) > String(prev.lastmod)) byUrl.set(e.url, e);
+    if (!prev || lastmodMs(e.lastmod) > lastmodMs(prev.lastmod)) byUrl.set(e.url, e);
   }
   return [...byUrl.values()]
-    .sort((a, b) => String(b.lastmod).localeCompare(String(a.lastmod))).slice(0, 60);
+    .sort((a, b) => lastmodMs(b.lastmod) - lastmodMs(a.lastmod)).slice(0, 60);
 }
 /* Common Crawl index: discover *.lk URLs at scale (one rotating page per
    discovery run; host-diverse, max 2 URLs/host, robots still checked at
@@ -3876,7 +3887,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
