@@ -4774,7 +4774,7 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== RS_CRICKET_LIVE1: cricket tab — real live world matches inside RESearch =====
+/* ===== RS_CRICKET_LIVE3: cricket tab — real live world matches inside RESearch =====
    Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
    no key). Sri Lanka matches first in every section; auto-refresh 60s while
    the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
@@ -4814,7 +4814,11 @@ function rsCricketMatches(data){
         name:String(e.name||teams.map(t=>t.name).join(" v ")),
         desc:String(e.description||""),status:st,
         summary:String(e.summary||""),
-        note:String((e.fullStatus&&e.fullStatus.summary)||""),
+        venue:String(e.location||""),
+        title:String(e.title||e.eventType||""),
+        toss:String(((e.notes||[]).find(n=>n&&n.type==="toss")||{}).text||""),
+        seriesNote:String(((e.notes||[]).find(n=>n&&n.type==="seriesnote")||{}).text||""),
+        note:String((e.fullStatus&&e.fullStatus.longSummary)||(e.fullStatus&&e.fullStatus.summary)||""),
         date:String(e.date||""),
         link:/^https:\/\/(www\.)?(espn|cricinfo)/.test(e.link||"")?e.link:"https://www.espncricinfo.com/live-cricket-score",
         teams,sl:teams.some(t=>t.sl)
@@ -4833,13 +4837,22 @@ function rsCricketWhen(iso){
   try{return d.toLocaleString("en-GB",{timeZone:"Asia/Colombo",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hour12:true});}
   catch(e){return d.toLocaleString();}
 }
-let rsCricketData=null,rsCricketFilter="all",rsCricketTimer=null;
+function rsCricketIn(iso){
+  const ms=new Date(iso)-Date.now();if(isNaN(ms))return "";
+  if(ms<=0)return " · dan patan gannawa";
+  const m=Math.round(ms/60000);
+  if(m<60)return " · thawa "+m+" min";
+  const h=Math.floor(m/60);
+  if(h<24)return " · thawa "+h+"h "+(m%60)+"m";
+  return " · thawa "+Math.floor(h/24)+"d "+(h%24)+"h";
+}
+let rsCricketData=null,rsCricketFilter="all",rsCricketTimer=null;const rsCricketExpanded={};
 function rsCricketCard(m){
   const pill=m.status==="in"?'<span style="color:#e11;font-weight:800">🔴 LIVE</span>'
-    :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date))+"</span>"
+    :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date)+rsCricketIn(m.date))+"</span>"
     :'<span class="mu" style="font-weight:700">✅ Result</span>';
   const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
-      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="18" height="18" loading="lazy" style="vertical-align:-3px;border-radius:50%"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
+      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" onerror="this.remove()" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
   const note=m.note&&m.note!==m.summary?m.note:"";
   return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
@@ -4847,7 +4860,19 @@ function rsCricketCard(m){
     <div style="font-size:14px;margin-top:4px">${rows}</div>
     ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
     ${m.desc?`<div class="mu" style="font-size:12px">${esc(m.desc)}</div>`:""}
+    ${(m.venue||m.title)?`<div class="mu" style="font-size:12px">📍 ${esc([m.title,m.venue].filter(Boolean).join(" · "))}</div>`:""}
+    ${m.toss?`<div class="mu" style="font-size:12px">🪙 ${esc(m.toss)}</div>`:""}
+    ${m.seriesNote?`<div class="mu" style="font-size:12px">🏆 ${esc(m.seriesNote)}</div>`:""}
+    <div style="font-size:13px;font-weight:800;margin-top:6px;color:var(--ac,#2563eb)">${m.status==="in"?"🔴 Live balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</div>
   </a>`;
+}
+function rsCricketSlBanner(){
+  const all=rsCricketData||[];
+  const live=all.find(m=>m.sl&&m.status==="in");
+  if(live)return `<div style="border:1px solid #f5a623;background:rgba(245,166,35,.12);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px">🇱🇰 <b>Sri Lanka live yanawa!</b> ${esc(live.name)} — ${esc(live.note||live.summary||"")}${live.venue?`<br><span class="mu" style="font-size:12px">📍 ${esc(live.venue)}</span>`:""}</div>`;
+  const next=all.filter(m=>m.sl&&m.status==="pre").sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0];
+  if(next)return `<div style="border:1px solid #f5a623;background:rgba(245,166,35,.08);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px">🇱🇰 <b>Sri Lanka next match:</b> ${esc(next.name)}<br><span class="mu" style="font-size:12px">${esc(rsCricketWhen(next.date)+rsCricketIn(next.date))} (Sri Lanka welawa) · ${esc(next.series)}${next.venue?" · 📍 "+esc(next.venue):""}</span></div>`;
+  return `<div class="mu" style="border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin:10px 0;font-size:13px">🇱🇰 Me feed eke Sri Lanka live / upcoming match ekak na. <a href="https://www.srilankacricket.lk" target="_blank" rel="noopener">srilankacricket.lk ↗</a></div>`;
 }
 function rsCricketRender(){
   const box=document.getElementById("ck-matches");if(!box)return;
@@ -4855,12 +4880,21 @@ function rsCricketRender(){
   let ms=rsCricketData;
   if(rsCricketFilter==="sl")ms=ms.filter(m=>m.sl);
   if(rsCricketFilter==="live")ms=ms.filter(m=>m.status==="in");
-  const sec=(title,list,cap)=>list.length?`<h4 style="margin:14px 0 2px;font-size:15px">${title} (${list.length})</h4>`+list.slice(0,cap).map(rsCricketCard).join(""):"";
-  const html=
-    sec("🔴 Live now",ms.filter(m=>m.status==="in"),20)+
-    sec("🕒 Upcoming",ms.filter(m=>m.status==="pre"),12)+
-    sec("✅ Results",ms.filter(m=>m.status==="post"),20);
+  const sec=(key,title,list,cap)=>{
+    if(!list.length)return "";
+    const open=!!rsCricketExpanded[key];
+    const shown=open?list:list.slice(0,cap);
+    const more=list.length>cap?`<button type="button" class="btn" data-ck-more="${key}" style="display:block;width:100%;margin:4px 0 10px">${open?"▲ Aduwen pennanna":"▼ Thawa pennanna ("+(list.length-cap)+" ithurui)"}</button>`:"";
+    return `<h4 style="margin:14px 0 2px;font-size:15px">${title} (${list.length})</h4>`+
+      (list.length>cap?`<p class="mu" style="font-size:12px;margin:0">Pennanne ${shown.length} / ${list.length}</p>`:"")+
+      shown.map(rsCricketCard).join("")+more;
+  };
+  const html=rsCricketSlBanner()+
+    sec("in","🔴 Live now",ms.filter(m=>m.status==="in"),20)+
+    sec("pre","🕒 Upcoming",ms.filter(m=>m.status==="pre"),12)+
+    sec("post","✅ Results",ms.filter(m=>m.status==="post"),20);
   box.innerHTML=html||'<p class="mu" style="font-size:13px">මේ වෙලාවේ matches නැහැ. පහළ links වලින් බලන්න.</p>';
+  box.querySelectorAll("[data-ck-more]").forEach(b=>b.onclick=()=>{rsCricketExpanded[b.dataset.ckMore]=!rsCricketExpanded[b.dataset.ckMore];rsCricketRender();});
   document.querySelectorAll("[data-ck-filter]").forEach(b=>{
     b.classList.toggle("pri",b.dataset.ckFilter===rsCricketFilter);
   });
