@@ -68,7 +68,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, service: "madusara-ai-bot", version: 11, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent", "stark"] }, 200, origin);
+      return json({ ok: true, service: "madusara-ai-bot", version: 9, model: MODEL, features: ["chat", "image", "vision", "search", "weather", "cloudflare", "read", "agent"] }, 200, origin);
     }
     if (request.method !== "POST") return json({ error: "Use POST /chat, /image or /vision" }, 404, origin);
     if (!env.AI) return json({ error: "Workers AI binding 'AI' is missing." }, 500, origin);
@@ -85,7 +85,7 @@ export default {
         if (!messages.length || messages[messages.length - 1].role !== "user") {
           return json({ error: "Send messages ending with a user message." }, 400, origin);
         }
-        let system = (body.ai === "stark" ? "You are STARK, a public command-driven AI assistant in RESearch for everyone. Introduce yourself as STARK (not JAVES). Never assume the user is Madusara and never call everyone Madusara; use their own name only if provided. Direct, confident, practical engineer style: short clear answers, steps and results, do work when commanded. For factual questions ground answers in provided web sources and cite them like [1], [2]; say honestly when sources do not answer. You have NO access to anyone's GitHub or personal accounts - those belong to JAVES only; if asked, say so plainly. Always reply in the same language/script the user uses; Singlish in, clear Singlish out. Never ask for passwords, tokens or API keys. " /* RS_STARK_PERSONA10 */ : SYSTEM_PROMPT) + " Today is " + new Date().toISOString().slice(0, 10) + ".";
+        let system = SYSTEM_PROMPT + " Today is " + new Date().toISOString().slice(0, 10) + ".";
         const memory = typeof body.memory === "string" ? body.memory.trim().slice(0, 1000) : "";
         if (memory) system += " Things to remember about the user: " + memory;
         const context = typeof body.context === "string" ? body.context.trim().slice(0, 8000) : "";
@@ -147,10 +147,23 @@ export default {
         const q = String(body.query || "").trim().slice(0, 300);
         if (!q) return json({ error: "Search karanna ona de danna." }, 400, origin);
         const decode = t => String(t || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
-        const stop = new Set(["how","what","when","where","who","why","the","and","for","eka","mokakda","kiyada","kawda","koheda","karanna","gana","karanne","kohomada","puluwanda","ona","mata","kiyanna","denna","thiyenne","wage","ahanna","balanna","hadanna","kiyala","nisa","ekak","ekata","awurudu"]);
+        const stop = new Set(["how","what","when","where","who","why","the","and","for","eka","mokakda","kiyada","kawda","koheda","karanna","gana","karanne","kohomada","puluwanda","ona","mata","kiyanna","denna","thiyenne","wage","ahanna","balanna","hadanna","kiyala","nisa","ekak","ekata","awurudu","ada","monawada","sources","ekka","news","puwath","aluthma","dan","heta","iye"]);
         const words = q.toLowerCase().split(/\W+/).filter(w => w.length > 2 && !stop.has(w));
         const score = r => { const t = (r.title + " " + r.snippet).toLowerCase(); return words.filter(w => t.includes(w)).length + (r.source === "Wikipedia" ? 0.5 : 0); };
-        const jobs = [
+        const isNews = /\b(news|puwath|ada|headlines?)\b/i.test(q);
+        const newsJobs = isNews ? [
+          fetch("https://news.google.com/rss/search?q=" + encodeURIComponent((words.join(" ") || "Sri Lanka") + " when:1d") + "&hl=en-LK&gl=LK&ceid=LK:en", { headers: { "User-Agent": "Mozilla/5.0" } }).then(r => r.text()).then(rss =>
+            [...rss.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map(m => {
+              const pick = tag => { const x = m[1].match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")); return x ? decode(x[1]) : ""; };
+              return { title: pick("title"), url: pick("link"), snippet: pick("pubDate"), source: "News" };
+            })).catch(() => []),
+          fetch("https://www.adaderana.lk/rss.php", { headers: { "User-Agent": "Mozilla/5.0" } }).then(r => r.text()).then(rss =>
+            [...rss.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => {
+              const pick = tag => { const x = m[1].match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")); return x ? decode(x[1]) : ""; };
+              return { title: pick("title"), url: pick("link"), snippet: pick("description").slice(0, 300), source: "Ada Derana" };
+            })).catch(() => [])
+        ] : [];
+        const jobs = [...newsJobs,
           fetch("https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q), { headers: { "User-Agent": "Mozilla/5.0" } }).then(r => r.text()).then(rss =>
             [...rss.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map(m => {
               const pick = tag => { const x = m[1].match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">")); return x ? decode(x[1]) : ""; };
@@ -162,10 +175,12 @@ export default {
               snippet: decode(pg.extract).slice(0, 400), source: "Wikipedia"
             }))).catch(() => [])
         ];
-        const [web, wiki] = await Promise.all(jobs);
+        const all = await Promise.all(jobs);
+        const web = all.flat(); const wiki = [];
         const seen = new Set(); const results = [];
-        for (const r of [...web, ...wiki].sort((a, b) => score(b) - score(a))) {
-          if (words.length > 1 && score(r) < 1.5) continue;
+        for (const r of web.sort((a, b) => ((b.source==="News"||b.source==="Ada Derana")-(a.source==="News"||a.source==="Ada Derana")) || score(b) - score(a))) {
+          if (!isNews && words.length > 1 && score(r) < 1.5) continue;
+          if (isNews && r.source === "Wikipedia") continue;
           if (!r.title || !r.url || seen.has(r.url)) continue;
           seen.add(r.url); results.push(r);
           if (results.length >= 6) break;
@@ -223,9 +238,7 @@ export default {
         const command = String(body.command || "").trim().slice(0, 1000);
         if (!command) return json({ error: "Command ekak danna." }, 400, origin);
         const connected = body.connected && typeof body.connected === "object" ? body.connected : {};
-        const sys = body.ai === "stark" /* RS_STARK_PERSONA10 */
-          ? "You plan tool steps for STARK, a public AI assistant. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"web_search\",\"params\":{\"query\":\"x\"}}],\"say\":\"short Singlish\"} Actions: research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. STARK has NO GitHub or personal account access (JAVES only) - never plan github or cloudflare actions; account requests = chat. Max 4 steps. Plain question = chat."
-          : "You plan tool steps for JAVES agent. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"github_repos\",\"params\":{}}],\"say\":\"short Singlish\"} Actions: github_repos, github_repo{repo}, github_commits{repo}, github_issues{repo}, github_search{query}, github_issue_create{repo,title,body}, github_file_create{repo,path,content_hint}, cloudflare_workers, research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. Max 4 steps. Plain question = chat. Default repo RESearch.";
+        const sys = "You plan tool steps for JAVES agent. User writes Singlish. Reply ONLY JSON like {\"steps\":[{\"action\":\"github_repos\",\"params\":{}}],\"say\":\"short Singlish\"} Actions: github_repos, github_repo{repo}, github_commits{repo}, github_issues{repo}, github_search{query}, github_issue_create{repo,title,body}, github_file_create{repo,path,content_hint}, cloudflare_workers, research_status, open_site{site}, web_search{query}, deep_research{query}, read_page{url}, weather{place}, image{prompt}, reminder{text,minutes}, todo_add{text}, todo_list, memory_save{text}, memory_search{query}, briefing, canvas_write{topic}, code_write{task}, chat. Max 4 steps. Plain question = chat. Default repo RESearch.";
         const out = await env.AI.run(MODEL, { messages: [{ role: "system", content: sys }, { role: "user", content: command }], max_tokens: 500 });
         const resp = out && (out.response ?? out.result?.response);
         const raw = (typeof resp === "string" ? resp : JSON.stringify(resp || "")).trim();
@@ -236,10 +249,6 @@ export default {
           return json({ steps: [{ action: "chat", params: {} }], say: "" }, 200, origin);
         }
         plan.steps = plan.steps.slice(0, 4).filter(st => st && typeof st.action === "string");
-        if (body.ai === "stark") { /* RS_STARK_PERSONA10: server-side account guard */
-          plan.steps = plan.steps.filter(st => !/^(github_|cloudflare_)/.test(st.action));
-          if (!plan.steps.length) plan.steps = [{ action: "chat", params: {} }];
-        }
         return json(plan, 200, origin);
       }
 
