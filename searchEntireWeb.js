@@ -662,6 +662,7 @@ export function queryVariants(query, page = 1) {
         extra.push(op.rest);
       } else extra.push(`${parts.join(" ")} site:.lk`);
     }
+    if (op.filetype) extra.push(`${op.rest} filetype:${op.filetype}`, `${op.rest} ${op.filetype} download`, `site:.lk ${op.rest} ${op.filetype}`); /* lk16 */
     if (op.before !== null) extra.push(`${op.rest} ${new Date(op.before).getUTCFullYear() - 1}`, `${op.rest} history`);
     if (op.after !== null) extra.push(`${op.rest} ${new Date(op.after).getUTCFullYear()}`, `${op.rest} latest`);
     return [...new Set(wildFill ? extra : [...extra, ...queryVariants(op.rest, page)])].slice(0, 8);
@@ -851,7 +852,8 @@ export function lkOfficialResults(query) {
     return toks.length >= 2 && toks.every((t) => qTokens.has(t));
   };
   for (const e of LK_OFFICIAL)
-    if (e.aliases.some(aliasHit)
+    if ((q === "meteo" && e.url.includes("meteo.gov.lk")) /* lk16 bare meteo */
+        || e.aliases.some(aliasHit)
         || (mode === "train" && e.url.includes("railway.gov.lk"))
         || (mode === "bus" && e.url.includes("sltb.gov.lk")))
       out.push({ title: e.title, url: e.url, snippet: e.snippet, source: "curated-lk", date: "" });
@@ -1424,7 +1426,7 @@ export function applyOperators(items, query) {
     try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = (u.pathname + u.search).toLowerCase(); } catch {}
     if (op.site && !(hostMatch(host, op.site) || host.endsWith(op.site))) return false;
     if (op.excludeSites.some((dom) => hostMatch(host, dom))) return false;
-    if (op.filetype && !path.endsWith("." + op.filetype)) return false;
+    if (op.filetype && !new RegExp("\\." + op.filetype + "($|[?#&])").test(path) && it.kind !== op.filetype) return false; /* lk16 */
     if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
     const titleLc = String(it.title || "").toLowerCase();
     if (op.allin.title.some((w) => !titleLc.includes(w))) return false;
@@ -2136,7 +2138,10 @@ export function isRankingJunk(it, query) {
     || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
         && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host))
     || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
-    || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host));
+    || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host))
+    || (lkOfficialResults(query).length > 0 && /wikipedia\.org$/i.test(host)) /* lk16 */
+    || (lkOfficialResults(query).length > 0 && /(^|\.)youtube\.com$/i.test(host)
+        && !/\b(teachers?|classes|tuition|video|song|music)\b/.test(nq)); /* lk16 */
 }
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
@@ -2450,7 +2455,8 @@ export function termWeights(title, description, text, limit = 20) {
 async function fetchOwnIndex(query, env) {
   try {
     const siteM = query.match(/site:([a-z0-9.-]+)/i);
-    const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
+    const ftM = query.match(/\bfiletype:([a-z0-9]+)/i); /* lk16 */
+    const terms = [...new Set(tokenize(query.replace(/site:[a-z0-9.-]+/gi, " ").replace(/\bfiletype:[a-z0-9]+/gi, " ").replace(/"/g, " ")))].slice(0, 5);
     if (!terms.length) return { items: [] };
     if (env.DB) { // D1 index (RESearchBot scale-up); tables may not exist before first crawl
       const { results } = await env.DB.prepare(
@@ -2459,7 +2465,8 @@ async function fetchOwnIndex(query, env) {
          WHERE po.term IN (${terms.map(() => "?").join(",")})
          GROUP BY p.id ORDER BY s DESC LIMIT 30`).bind(...terms).all();
       const qLang = /[\u0D80-\u0DFF]/.test(query) ? "si" : /[\u0B80-\u0BFF]/.test(query) ? "ta" : "en";
-      const ownScore = (pg) => (pg.s || 0) + (/\.lk$/i.test(pg.host || "") ? 15 : 0)
+      const ownScore = (pg) => (pg.s || 0) + (ftM && pg.kind === ftM[1].toLowerCase() ? 60 : 0) /* lk16 file kind first */
+        + (/\.lk$/i.test(pg.host || "") ? 15 : 0)
         + Math.min(20, (pg.authority || 0) * 6) // link-graph authority
         + (pg.lang === qLang ? 6 : 0) // language match
         + (pg.at && Date.now() - pg.at < 7 * 86400000 ? 5 : pg.at && Date.now() - pg.at < 30 * 86400000 ? 2 : 0); // freshness
@@ -2608,7 +2615,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v38/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v39/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2631,7 +2638,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v47:lk:${query}`;
+  return `web_search:v48:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

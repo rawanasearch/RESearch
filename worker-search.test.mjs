@@ -1650,3 +1650,17 @@ console.log("lk15 "+n+" passed");
   assert.equal(isRankingJunk({title:"Immigration",url:"https://immigration.gov.lk/",snippet:"passport",source:"bing"},"passport sri lanka"), false);
   assert.equal(isRankingJunk({title:"Passport Seva",url:"https://passportindia.gov.in/",snippet:"passport",source:"bing"},"india passport"), false);
 }
+
+const { isRankingJunk: irj16 } = await import("./searchEntireWeb.js");
+// lk16: bare meteo official, filetype:pdf variants+apply, official wiki/yt junk
+t("lk16 meteo bare + filetype + official junk gate",()=>{
+  assert.ok(lkOfficialResults("meteo")[0].url.includes("meteo.gov.lk"));
+  assert.equal(lkOfficialResults("meteo italia").length,0);
+  assert.ok(queryVariants("filetype:pdf a level physics").some(v=>v.includes("filetype:pdf")));
+  assert.ok(queryVariants("filetype:pdf a level physics").some(v=>v.includes("site:.lk")));
+  assert.deepEqual(applyOperators([{title:"P",url:"https://notes.lk/a.pdf?dl=1"},{title:"Q",url:"https://notes.lk/b"},{title:"R",url:"https://x.lk/c",kind:"pdf"}],"filetype:pdf physics").map(x=>x.url),["https://notes.lk/a.pdf?dl=1","https://x.lk/c"]);
+  assert.equal(irj16({title:"Immigration",url:"https://en.wikipedia.org/wiki/Immigration",snippet:"immigration"},"immigration sri lanka"),true);
+  assert.equal(irj16({title:"Train",url:"https://youtube.com/watch?v=x",snippet:"railway timetable"},"railway timetable"),true);
+  assert.equal(irj16({title:"Sri Lanka Railways",url:"https://railway.gov.lk/",snippet:"timetable"},"railway timetable"),false);
+});
+console.log("lk16 "+n+" passed");
