@@ -1211,7 +1211,7 @@ async function renderBraveNews(q){
 /* Mobile bottom navigation */
 (function(){
   const go=(k)=>{
-    if(k==="home"){window.scrollTo({top:0,behavior:"smooth"});closeM&&closeM();return;}
+    if(k==="home"){/*RS_SERP17 home-from-serp: bottom Home must return to main screen, not only scroll*/try{closeM&&closeM()}catch(e){} if(typeof goHome==="function")goHome(); else{const r=document.getElementById("res"),h=document.getElementById("home");if(r)r.style.display="none";if(h)h.style.display="flex";} window.scrollTo({top:0,behavior:"smooth"});return;}
     if(k==="search"){window.scrollTo({top:0,behavior:"smooth"});const q=document.getElementById("q");q&&q.focus();return;}
     if(k==="bank"||k==="discover"){if(typeof openBank==="function")openBank();return;}
     if(k==="saved"){openTravel();return;}
