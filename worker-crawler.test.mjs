@@ -1207,3 +1207,37 @@ await t("lk-discovery-cc-fresh: newest Common Crawl index, not July 2025", () =>
     { ccIdx: 0, ccPage: 0, ccIndex: "CC-MAIN-2026-47" });
   assert.ok(CRAWL_SEED_VERSION >= 7, "seed version bumped for requeue: " + CRAWL_SEED_VERSION);
 });
+
+// lang-backfill-locale (crawl5 2012): og:locale/content-language lang
+// fallback + unchanged recrawl backfills legacy null-lang rows ("?"=61)
+await t("crawl5 2012: locale lang fallback + unchanged lang backfill", async () => {
+  const og = extractStructured(
+    `<html><head><meta property="og:locale" content="si_LK"><title>x</title></head><body>hi</body></html>`,
+    "https://x.lk/a");
+  assert.equal(og.htmlLang, "si-lk");
+  assert.equal(detectLang("short page text", og.htmlLang), "si");
+  const cl = extractStructured(
+    `<html><head><meta http-equiv="content-language" content="ta"><title>x</title></head><body>hi</body></html>`,
+    "https://x.lk/b");
+  assert.equal(cl.htmlLang, "ta");
+  const spaced = extractStructured(
+    `<html xml:lang = "ta-LK"><head><title>x</title></head><body>hi</body></html>`,
+    "https://x.lk/c");
+  assert.equal(spaced.htmlLang, "ta-lk");
+  const declared = extractStructured(
+    `<html lang="en"><head><meta property="og:locale" content="si_LK"><title>x</title></head><body>hi</body></html>`,
+    "https://x.lk/d");
+  assert.equal(declared.htmlLang, "en", "html lang wins over og:locale");
+  // KV unchanged path: legacy record without lang gets it backfilled.
+  const kv = fakeKV(); const env = { POSTS_KV: kv };
+  const doc = { url: "https://legacy.lk/story", title: "Legacy Story",
+    description: "", text: "sri lanka cricket legacy story report ".repeat(4) };
+  const r1 = await indexPage(env, doc); assert.equal(r1.indexed, true);
+  const key = [...kv.m.keys()].find((k) => k.startsWith("page:"));
+  const rec = JSON.parse(kv.m.get(key)); delete rec.lang; kv.m.set(key, JSON.stringify(rec));
+  const r2 = await indexPage(env, doc); assert.equal(r2.reason, "unchanged");
+  assert.equal(JSON.parse(kv.m.get(key)).lang, "en", "lang backfilled on unchanged");
+  const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stats.abilities.includes("lang-backfill-locale"));
+});
+console.log("lang-backfill-locale " + n + " passed");
