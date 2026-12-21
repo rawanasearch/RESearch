@@ -911,9 +911,15 @@ export function lkTeacherResults(query) {
     : /tamil|දෙමළ|தமிழ்/.test(q) ? "tamil"
     : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : ""; /* lk15 restore */
   if (!subject) return [];
-  const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
-    || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
-  if (!lkSignal) return [];
+  /* lk24: live "best physics teacher" (no "in sri lanka") returned panthi
+     1st, grad.jfn.ac.lk Teacher's Day junk 2/4, ap.lk dup 5/6 and no
+     rwphysics, because curated teacher set required an explicit LK signal.
+     Google LK localises subject+teacher/classes to Sri Lanka; RESearch is
+     LK-first and foreign places are already excluded above, so the subject
+     + teacher/classes intent itself is the LK signal. Job-hunt queries keep
+     the web pool (classes are not vacancies). Cascades: lkUtility turns on,
+     so ac.lk university junk is dropped by rankResults/isRankingJunk. */
+  if (/\b(jobs?|vacanc\w*|salary|hiring|recruitment)\b/.test(q)) return []; /* lk24 */
   const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
     snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
   const bySubject = {

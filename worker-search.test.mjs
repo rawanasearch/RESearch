@@ -1858,3 +1858,23 @@ t("lk23 filetype subject curated hubs not empty",()=>{
   assert.equal(curatedIntentResults("filetype:pdf railway timetable").some(x=>x.url==="https://pastpaper.lk/"),false);
 });
 console.log("lk23 "+n+" passed");
+
+t("lk24 best subject teacher without LK suffix still LK curated",()=>{
+  const r=lkTeacherResults("best physics teacher");
+  assert.equal(r[0].url,"https://rwphysics.com/");
+  assert.equal(r[1].url,"https://ap.lk/");
+  assert.equal(r[2].url,"https://vertexaca.lk/");
+  assert.equal(lkTeacherResults("physics teacher")[0].url,"https://rwphysics.com/");
+  assert.equal(lkTeacherResults("best chemistry teacher")[0].url,"https://echem.lk/");
+  assert.equal(lkTeacherResults("english teacher")[0].url,"https://mackenzieenglish.lk/");
+  assert.equal(curatedIntentResults("best physics teacher")[0].url,"https://rwphysics.com/");
+  assert.equal(lkTeacherResults("best physics teacher india").length,0);
+  assert.equal(lkTeacherResults("physics teacher jobs").length,0);
+  assert.equal(lkTeacherResults("physics teacher vacancy").length,0);
+  const ranked=rankResults([...r,
+    {title:"Teacher's Day Celebration",url:"https://grad.jfn.ac.lk/?p=9",snippet:"best physics teacher",source:"research-index"}],
+    "best physics teacher");
+  assert.equal(ranked[0].url,"https://rwphysics.com/");
+  assert.ok(!ranked.some((x)=>x.url.includes("jfn.ac.lk")),"ac.lk junk dropped lk24");
+});
+console.log("lk24 "+n+" passed");
