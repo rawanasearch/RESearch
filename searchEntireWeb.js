@@ -2140,7 +2140,14 @@ const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa
    (gazette/appointment/news) or wrong subject. Guards: appointment/gazette/
    jobs/news intent in the query keeps those rows; curated-lk rows (already
    subject-matched) are never dropped. */
-const RANKING16_SUBJECTS = ["english","physics","chemistry","maths","biology","ict","accounting","economics","business","french","science","sinhala","tamil","history","geography","agriculture","commerce","literature"];
+/* ranking24: widen subjects (panthi western-music/civics/dancing/drama/art/
+   religion/health/technology/media pages escaped ranking16 on english
+   teacher queries) + generic montessori/diploma intent junk (vau.ac.lk
+   Montessori workshop ranked for english/maths/sinhala teacher; notes.lk
+   diploma/MA admission pages for sinhala teacher). Intent guards keep
+   montessori/diploma/degree queries. Cache keys bumped so exact queries
+   refresh immediately instead of serving 1h stale junk. */
+const RANKING16_SUBJECTS = ["english","physics","chemistry","maths","biology","ict","accounting","economics","business","french","science","sinhala","tamil","history","geography","agriculture","commerce","literature","music","civics","dancing","drama","art","buddhism","islam","christianity","hinduism","health","technology","media","statistics","logic","political","german","japanese","chinese","korean","hindi","arabic","engineering","medicine","law"];
 const RANKING16_SPECIALIST = { "rchem.lk":"chemistry", "echem.lk":"chemistry", "ictcampus.lk":"ict", "ictworld.lk":"ict", "hitict.com":"ict", "rwphysics.com":"physics", "ap.lk":"physics", "aimaths.lk":"maths", "mackenzieenglish.lk":"english", "rainbowenglish.lk":"english", "tharindukrishantha.lk":"accounting", "mrbs.lk":"business" };
 export function teacherIndexJunk(it, query) {
   if (!it || it.source === "curated-lk") return false;
@@ -2158,7 +2165,25 @@ export function teacherIndexJunk(it, query) {
   if (/gazette|appointment[- ]list|teaching[- ]appointment/.test(path + " " + title)) return true;
   if (/wp-content\/uploads\//.test(path) && /\.pdf$/.test(path)
       && title.trim().split(/\s+/).filter(Boolean).length <= 2) return true;
+  // ranking24: preschool/montessori training is not a subject-teacher result.
+  if (/montessori|preschool|pre-school/.test(path + " " + title)
+      && !/montessori|preschool|pre-school|nursery/.test(nq)) return true;
+  // ranking24: university diploma/degree admission pages (notes.lk) are not tuition.
+  if (host === "notes.lk" && /\b(diploma|master|degree|bachelor|phd|programme|program)\b/.test(title)
+      && !/\b(diploma|degree|master|university|admission)\b/.test(nq)) return true;
+  // ranking24: Teacher's Day celebration pages are not teacher/class listings.
+  if (/teacher'?s[- ]day|teachers[- ]day/.test(path + " " + title)
+      && !/\b(day|celebration|wish\w*)\b/.test(nq)) return true;
+  // ranking24: book/film titles are not teacher/class listings (live
+  // 2026-12-21: en.wikipedia "The English Teacher (1945 novel)" #10).
+  if (/\((\d{4} )?(novel|film|book|movie)\)/.test(title)
+      && !/\b(novel|book|film|movie|story|author)\b/.test(nq)) return true;
   if (!qSubj.length) return false;
+  // ranking24: generic panthi categories (primary grades, London A/L) with
+  // no query subject in the slug are not subject-teacher results.
+  if (host === "panthi.lk" && /tuition-classes/.test(path)
+      && /(primary|grade-[1-5]|london-a-l)/.test(path)
+      && !qSubj.some((x) => path.includes(x))) return true;
   // Wrong-subject panthi tuition page (slug names another subject only).
   if (host === "panthi.lk" && /tuition-classes/.test(path)) {
     const slugSubj = RANKING16_SUBJECTS.filter((x) => path.includes(x) || (x === "maths" && path.includes("math")));
@@ -2692,7 +2717,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v47/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v48/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2715,7 +2740,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v56:lk:${query}`;
+  return `web_search:v57:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

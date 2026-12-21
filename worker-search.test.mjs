@@ -1791,3 +1791,28 @@ t("lk20 ac.lk dropped on teacher query, kept for lecturer",()=>{
   assert.ok(r2.some((x)=>x.url.includes("jfn.ac.lk")));
 });
 console.log("lk20 "+n+" passed");
+
+// ranking24: wrong-subject panthi tail + montessori/diploma junk (live 2026-12-21).
+{
+  const { teacherIndexJunk, rankResults } = await import("./searchEntireWeb.js");
+  const q = "best english teacher classes sri lanka online";
+  const junk = [
+    {title:"Western Music Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/20-10/a-l-arts-local-western-music",snippet:"music",source:"research-index"},
+    {title:"Civics Classes in Kandy",url:"https://panthi.lk/tuition-classes/Kandy/21-11/o-l-grade-6-11-civics",snippet:"civics",source:"research-index"},
+    {title:"Dancing Classes in Galle",url:"https://panthi.lk/tuition-classes/Galle/22-12/o-l-grade-6-11-dancing",snippet:"dancing",source:"research-index"},
+    {title:"Montessori Teacher Training Workshop | VAU",url:"https://vau.ac.lk/montessori-teacher-training-workshop",snippet:"preschool teachers",source:"research-index"},
+    {title:"Grade 3/4/5 Classes in Colombo [Primary (Grade 1-5)]",url:"https://panthi.lk/tuition-classes/Colombo/1-2/primary-grade-1-5",snippet:"primary",source:"research-index"},
+    {title:"London A/L Classes in Colombo [London A/L]",url:"https://panthi.lk/tuition-classes/Colombo/3-4/london-a-l",snippet:"london",source:"research-index"},
+  ];
+  for (const j of junk) assert.equal(teacherIndexJunk(j, q), true, j.url);
+  assert.equal(teacherIndexJunk({title:"Teacher's Day Celebration – Master of Education Batch XV",url:"https://grad.jfn.ac.lk/teachers-day-celebration-master-of-education",snippet:"celebration",source:"research-index"}, "english teacher sri lanka"), true);
+  assert.equal(teacherIndexJunk({title:"University of Kelaniya Diploma Program: Sinhala for Tamil Speakers",url:"https://notes.lk/diploma-sinhala",snippet:"diploma",source:"research-index"}, "sinhala teacher sri lanka"), true);
+  assert.equal(teacherIndexJunk({title:"The English Teacher (1945 novel)",url:"https://en.wikipedia.org/wiki/The_English_Teacher_(1945_novel)",snippet:"novel",source:"wikipedia"}, "english teacher sri lanka"), true);
+  assert.equal(teacherIndexJunk({title:"The English Teacher (1945 novel)",url:"https://en.wikipedia.org/wiki/The_English_Teacher_(1945_novel)",snippet:"novel",source:"wikipedia"}, "english teacher novel book"), false);
+  // Guards: right subject / explicit intent kept.
+  assert.equal(teacherIndexJunk(junk[0], "western music teacher sri lanka"), false);
+  assert.equal(teacherIndexJunk(junk[3], "montessori teacher training sri lanka"), false);
+  assert.equal(teacherIndexJunk({title:"English Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/19-84/o-l-grade-6-11-english",snippet:"english",source:"research-index"}, q), false);
+  const ranked = rankResults(junk, q).map((r)=>r.url);
+  assert.equal(ranked.length, 0, "all ranking24 junk dropped: "+ranked.join(","));
+}
