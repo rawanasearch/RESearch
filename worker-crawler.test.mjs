@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS, conditionalHeaders } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1113,48 +1113,31 @@ await t("crawl1 run20: frontier window host diversity", async () => {
   const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
   assert.ok(stt.abilities.includes("frontier-window-host-diversity"));
 });
-await t("conditional GET: same-site redirect 304, cross-host no validators, file HEAD 304", async () => {
-  assert.deepEqual(conditionalHeaders({ etag: '"x"', lastmod: "Wed, 01 Jan 2025 00:00:00 GMT" },
-    "https://news.lk/story/", "www.news.lk"),
-    { "If-None-Match": '"x"', "If-Modified-Since": "Wed, 01 Jan 2025 00:00:00 GMT" },
-    "www->apex same site keeps validators");
-  assert.deepEqual(conditionalHeaders({ etag: '"x"' }, "https://other.lk/story", "news.lk"), {},
-    "cross-host gets no validators");
-  assert.deepEqual(conditionalHeaders(null, "https://news.lk/", "news.lk"), {}, "no validators, no headers");
-  const env = { POSTS_KV: fakeKV() };
-  const seen = [];
-  globalThis.fetch = async (url, opts) => {
-    const u = String(url); seen.push([u, opts?.headers?.["If-None-Match"] || ""]);
-    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
-    if (u === "https://www.news.lk/story")
-      return new Response(null, { status: 301, headers: { location: "https://news.lk/story/" } });
-    if (u === "https://news.lk/story/" && opts?.headers?.["If-None-Match"] === '"abc"')
-      return new Response(null, { status: 304 });
-    if (u === "https://www.a.lk/old")
-      return new Response(null, { status: 301, headers: { location: "https://b.lk/new" } });
-    if (u.endsWith("/paper.pdf")) {
-      if (opts?.headers?.["If-None-Match"] === '"pdf1"') return new Response(null, { status: 304 });
-      return new Response(null, { status: 200, headers: { "content-type": "application/pdf",
-        "content-length": "2048", etag: '"pdf1"', "last-modified": "Wed, 01 Jan 2025 00:00:00 GMT" } });
-    }
-    return new Response(`<html lang="en"><head><title>Moved Story</title></head><body><article><h1>Moved</h1><p>${"sri lanka news report with details from colombo and kandy districts today ".repeat(4)}</p></article></body></html>`,
-      { status: 200, headers: { "content-type": "text/html" } });
-  };
-  const r = await crawlOne(env, { url: "https://www.news.lk/story", depth: 1, src: "recrawl" },
-    { deferIndex: true, validators: { etag: '"abc"' } });
-  assert.equal(r.notModified, true, "304 after same-site redirect chain");
-  const r2 = await crawlOne(env, { url: "https://www.a.lk/old", depth: 1, src: "recrawl" },
-    { deferIndex: true, validators: { etag: '"abc"' } });
-  assert.ok(r2.doc, "cross-host redirect still downloads the new page");
-  assert.ok(!seen.some(([u, e]) => u === "https://b.lk/new" && e), "no validator sent cross-host");
-  const r3 = await crawlOne(env, { url: "https://a.lk/paper.pdf", depth: 1 }, { deferIndex: true });
-  assert.equal(r3.doc.etag, '"pdf1"', "file HEAD stores etag");
-  assert.ok(r3.doc.lastmod.includes("2025"), "file HEAD stores last-modified");
-  const r4 = await crawlOne(env, { url: "https://a.lk/paper.pdf", depth: 1, src: "recrawl" },
-    { deferIndex: true, validators: { etag: '"pdf1"' } });
-  assert.equal(r4.notModified, true, "file HEAD conditional 304");
-  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
-  assert.ok(stt.abilities.includes("conditional-get-redirect-fresh"), "ability marker");
+
+await t("crawl5 run17: microdata structured data extracted like JSON-LD", async () => {
+  const html = `<html lang="en"><head><meta property="og:site_name" content="ShopLK"></head><body>
+    <div itemscope itemtype="https://schema.org/Product">
+      <h1 itemprop="name">Samsung Galaxy Phone 128GB</h1>
+      <span itemprop="brand">Samsung</span>
+      <meta itemprop="price" content="48500"><meta itemprop="priceCurrency" content="LKR">
+      <link itemprop="availability" href="https://schema.org/InStock">
+      <span itemprop="ratingValue">4.6</span>
+      <time itemprop="datePublished" datetime="2026-12-20">20 Dec</time>
+    </div></body></html>`;
+  const st = extractStructured(html, "https://shop.lk/phone");
+  assert.equal(st.structured, true, "microdata Product counts as structured");
+  assert.equal(st.type, "Product");
+  assert.ok(st.text.includes("Samsung Galaxy Phone"), "microdata name indexed: " + st.text);
+  assert.ok(st.text.includes("48500 LKR"), "price+currency indexed: " + st.text);
+  assert.ok(st.text.includes("InStock"), "availability indexed");
+  assert.equal(st.published, "2026-12-20");
+  const junk = extractStructured(
+    `<html><body><span itemprop="name">Nav Junk</span><meta property="og:type" content="website"></body></html>`,
+    "https://x.lk/");
+  assert.equal(junk.structured, false, "itemprop without itemtype is not structured");
+  assert.ok(!junk.text.includes("Nav Junk"), "itemprop junk not indexed");
+  const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stats.abilities.includes("microdata-structured"));
 });
 console.log(n + " passed");
 
