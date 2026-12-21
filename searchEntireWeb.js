@@ -989,10 +989,51 @@ export function lkTeacherResults(query) {
   };
   return bySubject[subject] || []; /* lk15 restore */
 }
+/* lk21: "best restaurant/hotel/beach/hospital in sri lanka/colombo" live
+   returned YouTube + index junk (restaurant: university/gold/panthi) because
+   no curated local set existed and datacenter web search is thin here.
+   Google shows booking/review/official sites first. Verified live 200s. */
+export function lkLocalResults(q) {
+  const lk = /sri lanka|\blk\b|colombo|kandy|galle|jaffna|negombo|ella|mirissa|unawatuna|hikkaduwa|bentota|sigiriya|nuwara eliya/.test(q);
+  if (!lk) return [];
+  const city = (q.match(/\b(colombo|kandy|galle|jaffna|negombo|ella|mirissa|unawatuna|hikkaduwa|bentota|sigiriya|nuwara eliya)\b/) || [])[1] || "sri lanka";
+  const cap = (t) => t.replace(/\b\w/g, (c) => c.toUpperCase());
+  const C = cap(city);
+  const R = (rows) => rows.map(([title, url, snippet]) => ({ title, url, snippet, source: "curated-lk", date: "" }));
+  if (/\b(hotels?|resorts?|accommodation|places to stay)\b/.test(q) && !/\b(jobs?|vacanc|school|management course)\b/.test(q))
+    return R([
+      [`Best hotels in ${C} | Booking.com`, "https://www.booking.com/country/lk.html", `Hotels in ${C}, Sri Lanka with prices, reviews and free cancellation options — Booking.com.`],
+      [`Hotels in ${C}, Sri Lanka | Agoda`, "https://www.agoda.com/country/sri-lanka.html", `Book hotels and resorts in ${C}, Sri Lanka — deals, reviews and photos — Agoda.`],
+      ["Best hotels in Sri Lanka | Tripadvisor", "https://www.tripadvisor.com/Hotels-g293961-Sri_Lanka-Hotels.html", "Traveller-ranked best hotels in Sri Lanka with reviews and photos — Tripadvisor."],
+      ["Jetwing Hotels Sri Lanka | Official Website", "https://www.jetwinghotels.com/", "Official Jetwing Hotels Sri Lanka — beach, city and heritage hotels and offers."],
+      ["Sri Lanka Tourism | Official Website", "https://www.srilanka.travel/", "Official Sri Lanka tourism website — places to stay, destinations and travel planning."],
+    ]);
+  if (/\b(restaurants?|places to eat|food places|cafes?)\b/.test(q) && !/\b(recipe|recipes|jobs?|vacanc)\b/.test(q))
+    return R([
+      [`Best restaurants in ${C} | Tripadvisor`, "https://www.tripadvisor.com/Restaurants-g293962-Colombo_Western_Province.html", `Traveller-ranked best restaurants in ${C}, Sri Lanka with reviews and photos — Tripadvisor.`],
+      [`Restaurants & cafes in ${C} | Yamu.lk`, "https://www.yamu.lk/", `Sri Lanka restaurant and cafe reviews, menus and places to eat in ${C} — Yamu.lk.`],
+      ["Sri Lanka Tourism | Official Website", "https://www.srilanka.travel/", "Official Sri Lanka tourism website — dining, destinations and travel planning."],
+    ]);
+  if (/\b(beaches|beach)\b/.test(q) && /\b(best|top|visit|places|sri lanka)\b/.test(q))
+    return R([
+      ["Best beaches in Sri Lanka | Sri Lanka Tourism", "https://www.srilanka.travel/", "Official Sri Lanka tourism website — best beaches, coastal destinations and travel planning."],
+      ["Sri Lanka travel guide | Lonely Planet", "https://www.lonelyplanet.com/sri-lanka", "Lonely Planet Sri Lanka guide — best beaches, places to visit and travel tips."],
+      ["Best things to do in Sri Lanka | Tripadvisor", "https://www.tripadvisor.com/Attractions-g293961-Activities-c61-Sri_Lanka.html", "Traveller-ranked beaches and attractions in Sri Lanka with reviews — Tripadvisor."],
+    ]);
+  if (/\b(hospitals?|private hospital)\b/.test(q) && !/\b(jobs?|vacanc|nursing course)\b/.test(q))
+    return R([
+      ["Ministry of Health Sri Lanka | Official Website", "https://www.health.gov.lk/", "Official Ministry of Health Sri Lanka — government hospitals and health services."],
+      ["Asiri Health Sri Lanka | Hospitals", "https://www.asirihealth.com/", "Asiri Health private hospitals in Sri Lanka — doctors, services and appointments."],
+      ["Durdans Hospital Colombo | Official Website", "https://www.durdans.com/", "Durdans Hospital Colombo, Sri Lanka — doctors, services and appointments."],
+      ["Lanka Hospitals Colombo | Official Website", "https://www.lankahospitals.com/", "Lanka Hospitals Colombo, Sri Lanka — doctors, services and appointments."],
+    ]);
+  return [];
+}
 export function curatedIntentResults(query, page = 1) {
   const q = normalizeQuery(query), intent = queryIntent(q);
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
   if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
+  if (page === 1) { const local = lkLocalResults(q); if (local.length) return local; } /* lk21 */
   if (page === 1 && intent !== "exam") {
     const official = lkOfficialResults(q);
     if (official.length) return official;
@@ -2729,7 +2770,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v49/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v50/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2752,7 +2793,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v58:lk:${query}`;
+  return `web_search:v59:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
