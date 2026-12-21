@@ -4913,6 +4913,7 @@ async function rsCricketLoadVideos(m){
   const key=m.id||m.name;
   if(rsCkVidCache[key]!==undefined)return;
   const q=m.teams.map(t=>t.name).join(" vs ")+" cricket highlights";
+  const qs=[q,m.teams.map(t=>t.name).join(" ")+" highlights",m.teams.map(t=>t.name).join(" vs ")+" cricket"]; /* RS_CRICKET_LIVE4 */
   let vids=[];
   try{
     const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
@@ -4937,7 +4938,7 @@ async function rsCricketLoadVideos(m){
    (official channel + live in title), else official highlights + honest note.
    Highlights are NEVER labelled live. No pirated streams. */
 const rsCkLiveCache={};
-function rsCkIsLive(v){const t=(v.ageText||"")+" "+(v.snippet||"");return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/watching|streaming now|live now/i.test(t)&&!/streamed\s+\S+\s+ago/i.test(t)&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));} /* RS_CRICKET_LIVE3 */
+function rsCkIsLive(v){const t=(v.ageText||"")+" "+(v.snippet||"");const noAge=!String(v.ageText||"").trim()&&!String(v.duration||"").trim();return RS_CK_OFFICIAL_CH.test(v.channel||"")&&(/watching|streaming now|live now/i.test(t)||noAge)&&!/streamed\s+\S+\s+ago|scheduled/i.test(t)&&!/highlights/i.test(v.title||"")&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));} /* RS_CRICKET_LIVE4 */
 async function rsCricketLoadLive(m){
   const key=m.id||m.name;
   if(rsCkLiveCache[key]!==undefined)return;
