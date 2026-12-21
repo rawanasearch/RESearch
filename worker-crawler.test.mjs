@@ -222,7 +222,8 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
     assert.ok(isTeacherHost("www." + h), h + " teacher host");
     assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
   }
-  assert.ok(LK_TEACHER_SEEDS.length >= 29, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
+  assert.ok(LK_TEACHER_SEEDS.length >= 30, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
+  assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("pixeliskole.lk")), "pixeliskole.lk seeded v6");
   assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("faizanjiffry.lk")), "faizanjiffry.lk seeded v5");
   assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("econlanka.com")), "econlanka.com seeded v5");
   for (const h of ["mrbs.lk", "epasala.org", "sisunet.lk"]) {
