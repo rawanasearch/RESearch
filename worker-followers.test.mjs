@@ -86,3 +86,18 @@ test("ACC8 legacy follower forms are one person; unfollow removes all forms", as
   assert.equal(await count("alice"), 1);
   assert.equal(await count("u_alice"), 1);
 });
+
+test("ACC9 uppercase/@ uid owner is the same creator with the same count", async () => {
+  await seed();
+  store.set("auth:user:carol", JSON.stringify({ uid: "u_abc123def456", username: "carol" }));
+  store.set("auth:sess:" + await sha("rs1.caroltok"), JSON.stringify({ uid: "u_abc123def456", username: "carol", exp: Date.now() + 1e9 }));
+  await follow("rs1.bobtok", "carol", true);
+  await follow("rs1.evetok", "U_ABC123DEF456", true); // follow by uppercase uid
+  assert.equal(await count("carol"), 2);
+  assert.equal(await count("u_abc123def456"), 2);
+  assert.equal(await count("U_ABC123DEF456"), 2); // was 0 before ACC9
+  assert.equal(await count("@U_Abc123Def456"), 2);
+  assert.equal((await follow("rs1.caroltok", "U_ABC123DEF456", true)).status, 400); // self by uppercase uid
+  await follow("rs1.bobtok", "U_ABC123DEF456", false); // unfollow by uppercase uid
+  assert.equal(await count("carol"), 1);
+});

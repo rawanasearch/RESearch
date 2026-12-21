@@ -824,7 +824,22 @@ async function followResolveOwner(kv, raw) {
   const aliases = new Set([owner]);
   let canonical = owner;
   let username = "";
-  if (/^[a-z0-9_]{3,20}$/i.test(owner)) {
+  if (/^u_[0-9a-f]+$/i.test(owner)) {
+    /* RS_BANK_FOLLOWERS_ACC9: a uid owner is case-insensitive too.
+       Live 2026-12-21: /followers?owner=U_<hex> returned count 0 while
+       the same uid lower-case returned 2, because the uppercase form
+       missed auth:uid:<uid> and followers:<uid> entirely — BANK/profile
+       asking with a differently-cased uid would read 0 followers and
+       Rs.0 milestones. Canonicalise to the lower-case uid and merge
+       both alias lists (a legacy uppercase list must not split). */
+    canonical = owner.toLowerCase();
+    aliases.add(canonical);
+    const mapped = await kv.get("auth:uid:" + canonical, "json").catch(() => null);
+    if (mapped && mapped.username) {
+      username = String(mapped.username).toLowerCase();
+      aliases.add(username);
+    }
+  } else if (/^[a-z0-9_]{3,20}$/i.test(owner)) {
     const lower = owner.toLowerCase();
     aliases.add(lower);
     const rec = await kv.get("auth:user:" + lower, "json").catch(() => null);
