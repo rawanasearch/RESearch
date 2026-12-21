@@ -2920,6 +2920,21 @@ export function pickSitemapUrls(entries, cap = 2) {
     .sort((a, b) => (newsy(b) - newsy(a)) || String(b?.lastmod || "").localeCompare(String(a?.lastmod || "")))
     .slice(0, cap);
 }
+/* Well-known freshness endpoints (crawl4): many LK WordPress news/teacher
+   sites declare no sitemap in robots.txt and serve no /sitemap.xml, but do
+   serve /sitemap_index.xml (Yoast/RankMath) or /wp-sitemap.xml (WP core);
+   likewise an undeclared /feed/ is the WP RSS route. Guesses are tried
+   ONLY when the declared/primary route yielded nothing, capped, and
+   robots.txt disallow for the guessed path is honoured. */
+export function sitemapFallbackUrls(origin, robots) {
+  return ["/sitemap_index.xml", "/wp-sitemap.xml"]
+    .filter((path) => robotsAllowed(robots?.rules || [], path))
+    .map((path) => origin + path);
+}
+export function feedCandidateUrls(origin, declared) {
+  const list = [...new Set((declared || []).filter(Boolean))];
+  return list.length ? list.slice(0, 2) : [origin + "/feed/"];
+}
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
   // runCrawl only allows a few hosts per run to spend it. A news
@@ -2938,6 +2953,20 @@ async function discoverSitemap(env, origin, robots) {
       urls.push(...pageUrls.slice(0, /news|latest|breaking|recent/i.test(sm) ? 30 : 60));
       if (urls.length >= 60) break;
     } catch {}
+  }
+  if (!urls.length && !subSitemaps.length) {
+    // Primary route empty: at most 2 well-known guesses, stop at the
+    // first that yields entries (subrequest budget stays bounded).
+    for (const sm of sitemapFallbackUrls(origin, robots)) {
+      try {
+        const xml = await fetchSitemapText(sm); if (!xml) continue;
+        const entries = parseSitemap(xml, 200);
+        if (!entries.length) continue;
+        subSitemaps.push(...entries.filter((e) => /sitemap[^/]*\.xml(\.gz)?($|\?)/i.test(e.url)));
+        urls.push(...entries.filter((e) => !/sitemap.*\.xml(\.gz)?($|\?)/i.test(e.url)).slice(0, 60));
+        break;
+      } catch {}
+    }
   }
   const seenSub = new Set();
   const kids = pickSitemapUrls(subSitemaps.filter((e) => !seenSub.has(e.url) && seenSub.add(e.url)));
@@ -3319,9 +3348,11 @@ export async function crawlOne(env, item, opts = {}) {
     if (wantSitemap && opts.sitemapBudget) opts.sitemapBudget.left--;
     const sitemapUrls = wantSitemap ? await discoverSitemap(env, u.origin, robots) : [];
     let feedUrls = [];
-    if (isHome && !directives.nofollow && st.feeds.length && (!opts.feedBudget || opts.feedBudget.left > 0)) {
+    const feedCands = feedCandidateUrls(u.origin, st.feeds)
+      .filter((f) => { try { const fu = new URL(f); return fu.origin !== u.origin || robotsAllowed(robots.rules, fu.pathname); } catch { return false; } });
+    if (isHome && !directives.nofollow && feedCands.length && (!opts.feedBudget || opts.feedBudget.left > 0)) {
       if (opts.feedBudget) opts.feedBudget.left--;
-      feedUrls = await discoverFeed(st.feeds); // RSS/Atom: freshest posts first
+      feedUrls = await discoverFeed(feedCands); // RSS/Atom: freshest posts first
     }
     const { docs: metaDocs, fileUrls: allFileUrls } = metaDocsFor(data, u.toString(), data.title);
     const fileUrls = directives.nofollow ? [] : allFileUrls;
@@ -3549,7 +3580,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,

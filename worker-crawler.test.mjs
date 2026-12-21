@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1030,5 +1030,35 @@ await t("crawl1 run19: canonical hint guard (root stamp + cross-host)", async ()
   assert.equal(r3.doc.url, "https://www.theme.lk/new-slug", "same-site slug-change canonical still honoured");
   const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
   assert.ok(stt.abilities.includes("canonical-hint-guard"));
+});
+
+await t("crawl4 freshness3: well-known sitemap/feed fallback, robots honoured", async () => {
+  assert.deepEqual(sitemapFallbackUrls("https://a.lk", { rules: [] }),
+    ["https://a.lk/sitemap_index.xml", "https://a.lk/wp-sitemap.xml"], "WP/Yoast sitemap guesses");
+  const dis = parseRobots("User-agent: *\nDisallow: /wp-sitemap.xml\nDisallow: /feed/");
+  assert.deepEqual(sitemapFallbackUrls("https://a.lk", dis),
+    ["https://a.lk/sitemap_index.xml"], "robots-disallowed guess dropped");
+  assert.deepEqual(feedCandidateUrls("https://a.lk", []), ["https://a.lk/feed/"], "undeclared feed guess");
+  assert.deepEqual(feedCandidateUrls("https://a.lk", ["https://a.lk/rss.xml", "https://a.lk/atom.xml", "https://a.lk/x.xml"]),
+    ["https://a.lk/rss.xml", "https://a.lk/atom.xml"], "declared feeds win, cap 2");
+  const env = { POSTS_KV: fakeKV() };
+  const today = new Date().toISOString();
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (u.endsWith("/sitemap_index.xml")) return new Response(
+      `<urlset><url><loc>https://wp.lk/fresh-lesson</loc><lastmod>${today}</lastmod></url></urlset>`, { status: 200 });
+    if (u.endsWith("/feed/")) return new Response(
+      `<rss><channel><item><link>https://wp.lk/fresh-post</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`, { status: 200 });
+    return new Response(`<html lang="en"><head><title>WP Teacher</title></head><body><article><h1>Classes</h1><p>${"physics classes revision paper discussion for advanced level students in sri lanka ".repeat(4)}</p></article></body></html>`, { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const r = await crawlOne(env, { url: "https://wp.lk/", depth: 0 }, { deferIndex: true });
+  assert.ok((r.sitemapUrls || []).some((e) => e.url === "https://wp.lk/fresh-lesson" && e.lastmod),
+    "sitemap_index fallback yields lastmod URL");
+  assert.ok((r.feedUrls || []).some((e) => e.url === "https://wp.lk/fresh-post" && e.lastmod),
+    "undeclared /feed/ yields dated post");
+  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stt.abilities.includes("sitemap-feed-wellknown-fresh"), "ability marker");
 });
 console.log(n + " passed");
