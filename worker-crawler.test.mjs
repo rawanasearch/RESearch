@@ -1007,4 +1007,26 @@ await t("crawl1 run17: trailing-slash/index redirect is not a loop", async () =>
   const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
   assert.ok(stt.abilities.includes("redirect-trailing-slash-follow"));
 });
+
+await t("crawl1 run19: canonical hint guard (root stamp + cross-host)", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  const pageWith = (canon) => `<html><head><title>Classes</title><link rel="canonical" href="${canon}"></head><body><p>${"physics classes tuition colombo past papers revision notes ".repeat(6)}</p></body></html>`;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (u === "https://theme.lk/classes") return new Response(pageWith("https://theme.lk/"), { status: 200, headers: { "content-type": "text/html" } });
+    if (u === "https://evil.lk/page") return new Response(pageWith("https://rwphysics.com/classes-list"), { status: 200, headers: { "content-type": "text/html" } });
+    if (u === "https://theme.lk/old-slug") return new Response(pageWith("https://www.theme.lk/new-slug"), { status: 200, headers: { "content-type": "text/html" } });
+    return new Response(page("Home", "physics classes tuition colombo past papers revision notes "), { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const r1 = await crawlOne(env, { url: "https://theme.lk/classes", depth: 1 }, { deferIndex: true });
+  assert.equal(r1.doc.url, "https://theme.lk/classes", "homepage canonical stamp on inner page ignored, own slot kept");
+  const r2 = await crawlOne(env, { url: "https://evil.lk/page", depth: 1 }, { deferIndex: true });
+  assert.equal(r2.doc.url, "https://evil.lk/page", "cross-host LK canonical cannot overwrite another site's doc");
+  const r3 = await crawlOne(env, { url: "https://theme.lk/old-slug", depth: 1 }, { deferIndex: true });
+  assert.equal(r3.doc.url, "https://www.theme.lk/new-slug", "same-site slug-change canonical still honoured");
+  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stt.abilities.includes("canonical-hint-guard"));
+});
 console.log(n + " passed");
