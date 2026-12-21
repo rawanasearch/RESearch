@@ -2082,6 +2082,25 @@ export async function fetchYouTubeVideos(query) {
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
 const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+/* ranking9b restore (SERP21): worker.js imports isRankingJunk for thin-pool
+   extras, but a fleet merge dropped the export — main failed to load.
+   Mirrors the rankResults drop gate below. */
+export function isRankingJunk(it, query) {
+  if (!it || it.source === "curated-lk") return false;
+  const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0;
+  if (!lkUtility) return false;
+  const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
+  let host = ""; try { host = new URL(it.url).hostname; } catch {}
+  const nq = normalizeQuery(query);
+  const explicitForeign = /\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq);
+  const lkHay = /sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
+  if (explicitForeign || lkHay || /\.lk$/i.test(host)) return false;
+  return FOREIGN_UTILITY_JUNK.test(hay)
+    || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
+        && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host))
+    || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
+    || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host));
+}
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0; /* ranking9 */
