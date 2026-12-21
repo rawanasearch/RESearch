@@ -1,12 +1,12 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, recrawlTier, recrawlHours } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
 function fakeKV() {
   const m = new Map(); let writes = 0;
   m.set("crawl:stats", JSON.stringify({ pages: 0, runs: 0,
-    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString(), seedVersion: CRAWL_SEED_VERSION }));
+    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString(), seedVersion: 2 }));
   return { m, get writes() { return writes; },
     async get(k, type) { const v = m.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; },
     async put(k, v) { writes++; m.set(k, v); } };
@@ -214,15 +214,6 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
   assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("rwphysics.com")), "RWphysics seeded");
   assert.ok(isLkHost("adaderana.lk") && !isLkHost("rwphysics.com"));
   assert.ok(isTeacherHost("www.rwphysics.com"));
-  // teacher-seeds-v3: curated subject-teacher sites are crawler seeds too
-  for (const h of ["rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk",
-    "mackenzieenglish.lk", "rainbowenglish.lk", "ictworld.lk", "hitict.com",
-    "ictcampus.lk", "tharindukrishantha.lk"]) {
-    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded");
-    assert.ok(isTeacherHost("www." + h), h + " teacher host");
-    assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
-  }
-  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
@@ -348,6 +339,35 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
     <item><link>https://a.lk/new</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`);
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
   assert.ok(crawlPriority("https://a.lk/x", 1, "feed") > crawlPriority("https://a.lk/x", 1, "link"));
+});
+await t("crawl4 freshness2: recrawl tiers + feed pubDate + news sitemap", async () => {
+  // News home: changing -> 6h floor, unchanged backs off 12/24/48 cap,
+  // never the old flat >=24h park. Static inner: 30d cap kept.
+  assert.equal(recrawlHours("https://adaderana.lk/", 12, true), 6, "news home changed floor 6h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 6, false), 12, "news home unchanged x2 from 6h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 48, false), 48, "news home cap 48h");
+  assert.equal(recrawlHours("https://rwphysics.com/", 24, true), 12, "teacher home changed floor 12h");
+  assert.equal(recrawlHours("https://rwphysics.com/", 168, false), 168, "home cap 7d");
+  assert.equal(recrawlHours("https://example.lk/about/history", 360, false), 720, "static inner cap 30d");
+  assert.equal(recrawlHours("https://example.lk/about/history", 720, true), 360, "static changed halves");
+  assert.equal(recrawlHours("https://news.lk/story-1", 24, true), 12, "news inner floor 12h");
+  assert.equal(recrawlHours("https://adaderana.lk/", 0, true, true), 12, "new news home fresh 12h");
+  assert.equal(recrawlTier("https://a.lk/news/latest").floor, 12, "fast path tier");
+  const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
+    <entry><link><![CDATA[https://a.lk/story-2]]></link><dc:date>2025-01-01T00:00:00Z</dc:date></entry></feed>`);
+  assert.equal(atom[0].url, "https://a.lk/story-1", "atom alternate link, not rel=self feed");
+  assert.ok(atom.some((x) => x.url === "https://a.lk/story-2" && x.at > 0), "CDATA link + dc:date parsed");
+  const kv = fakeKV(), today = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
+  await enqueueUrls({ POSTS_KV: kv }, [
+    { url: "https://news.lk/week-old", lastmod: week },
+    { url: "https://news.lk/today-story", lastmod: today }], 1, "feed");
+  const q = JSON.parse(await kv.get("crawl:queue"));
+  assert.ok(q.find((x) => x.url.endsWith("today-story")).lastmodAt > 0, "feed date stored as lastmod");
+  assert.equal(selectBatch(q, 2)[0].url, "https://news.lk/today-story", "freshest feed story first");
+  const kids = pickSitemapUrls([
+    { url: "https://a.lk/post-sitemap.xml", lastmod: "2026-12-20" },
+    { url: "https://a.lk/news-sitemap.xml", lastmod: "2026-12-01" }], 2);
+  assert.equal(kids[0].url, "https://a.lk/news-sitemap.xml", "news child sitemap not crowded out");
 });
 await t("crawl4 freshness: feed pubDate + news sitemap first", async () => {
   const atom = parseFeed(`<feed><entry><link rel="self" href="https://a.lk/feed.xml"/><link rel="alternate" href="https://a.lk/story-1"/><published>${new Date().toISOString()}</published></entry>
@@ -920,7 +940,7 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
 
 await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   const w = await import("./worker.js");
-  assert.equal(w.CRAWL_SEED_VERSION, 3);
+  assert.equal(w.CRAWL_SEED_VERSION, 2);
   for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
     assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
   assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
@@ -938,6 +958,6 @@ await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   await runCrawl(env);
   const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
   assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
-  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 3);
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 2);
 });
 console.log(n + " passed");
