@@ -340,7 +340,8 @@ export function entityOfQuery(query) {
     const base = e.dom.split(".")[0];
     const spaced = brandSpaced(e.dom);
     const surname = e.person[e.person.length - 1];
-    if (words.includes(base) || e.person.every((t) => words.includes(t))
+    if (words.includes(base) || words.includes(e.dom) || words.includes("www." + e.dom) || e.person.every((t) => words.includes(t))
+      || (core.length === 1 && core[0] === e.person[0] && words.some((w) => ["login","classes","class","tuition","youtube","facebook","official","site","website","channel","online"].includes(w))) /* lk15: anuradha login / ap.lk login were n=0 */
       || core.join("") === base || words.join("") === base
       || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
       || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
@@ -352,6 +353,8 @@ export function entityOfQuery(query) {
   // "sri lanka cricket live score"). Longer topical queries stay topical.
   const PANEL_CTX = new Set("official website site youtube facebook instagram tiktok login contact news lk sri lanka online admission courses course fees results live score fixtures team tickets".split(" "));
   for (const e of NAME_ENTITIES) {
+    if (words.includes(e.dom) || words.includes("www." + e.dom)) /* lk15: ugc.ac.lk login */
+      return { dom: e.dom, person: [], subject: e.type, name: e.name, type: e.type, panel: true, candidate: false };
     for (const a of e.aliases) {
       if (q === a || (q.startsWith(a + " ") && q.slice(a.length + 1).split(" ").every((w) => PANEL_CTX.has(w))))
         return { dom: e.dom, person: [], subject: e.type, name: e.name, type: e.type, panel: true, candidate: false };
@@ -874,7 +877,14 @@ export function lkTeacherResults(query) {
     : /english|ඉංග්‍රීසි|ஆங்கிலம்/.test(q) ? "english"
     : /\bict\b|information (and )?communication technology|තොරතුරු තාක්ෂණ|தகவல் தொழில்நுட்ப/.test(q) ? "ict"
     : /accounting|ගිණුම්කරණ|கணக்கியல்/.test(q) ? "accounting"
-    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
+    : /economics|ආර්ථික|பொருளியல்/.test(q) ? "economics"
+    : /business studies|business|commerce|ව්‍යාපාර|வணிக/.test(q) ? "business"
+    : /agriculture|කෘෂි|விவசாய/.test(q) ? "agriculture"
+    : /geography|භූගෝල|புவியியல்/.test(q) ? "geography"
+    : /history|ඉතිහාස|வரலாறு/.test(q) ? "history"
+    : /sinhala|සිංහල|சிங்கள/.test(q) ? "sinhala"
+    : /tamil|දෙමළ|தமிழ்/.test(q) ? "tamil"
+    : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : ""; /* lk15 */
   if (!subject) return [];
   const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
     || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(q);
@@ -924,6 +934,26 @@ export function lkTeacherResults(query) {
         snippet: "A/L Accounting theory, revision and paper classes by Tharindu Krishantha, Galle, Ambalangoda, Elpitiya and online, Sri Lanka.", source: "curated-lk", date: "" },
       { title: "A/L Accounting Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Accounting tuition classes and teachers in Sri Lanka, Sinhala and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    economics: [
+      { title: "A/L Economics Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Economics tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Economics Study Notes | ePasala", url: "https://www.epasala.org/",
+        snippet: "G.C.E. Advanced Level Economics study notes for Sri Lanka students — ePasala.", source: "curated-lk", date: "" }],
+    business: [
+      { title: "MRBS | A/L Business Studies Classes Sri Lanka", url: "https://www.mrbs.lk/",
+        snippet: "A/L Business Studies Sinhala medium theory, revision and paper classes by Bhashana Ihalagedara, Sri Lanka — MRBS.", source: "curated-lk", date: "" },
+      { title: "A/L Business Studies Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Business Studies tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    agriculture: [{ title: "A/L Agriculture Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Agriculture tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    geography: [{ title: "A/L Geography Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Geography tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    history: [{ title: "A/L History Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L History tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    sinhala: [{ title: "A/L Sinhala Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Sinhala tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    tamil: [{ title: "A/L Tamil Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Tamil tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
   };
   return bySubject[subject] || [];
 }
@@ -2074,8 +2104,8 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk|rchem\.lk|aimaths\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk|ictworld\.lk|hitict\.com|ictcampus\.lk|tharindukrishantha\.lk)$/i.test(h))
-        score += /physics|chemistry|maths|biology|english|ict|accounting|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk)$/i.test(h))
+        score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
       if (/(^|\.)doenets\.lk$/i.test(h) && /\bresults?\b|ප්‍රතිඵල|முடிவுகள்|doenets|examinations department/i.test(query)) score += 90; // official results source first (Google navigational intent)
@@ -2092,7 +2122,7 @@ export function rankResults(items, query, brandTerms = []) {
           // Verified LK teacher site is the navigational answer for a
           // subject-teacher query, same tier as official (live: physics
           // teacher sri lanka had YouTube x2 above RWphysics, +60 vs +110).
-          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk|rchem\.lk|aimaths\.lk|ictworld\.lk|hitict\.com|ictcampus\.lk|tharindukrishantha\.lk)$/.test(hh)
+          || (/^(rwphysics\.com|echem\.lk|hiroshmendis\.com|vertexaca\.lk|ap\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk|rchem\.lk|aimaths\.lk|ictworld\.lk|hitict\.com|ictcampus\.lk|tharindukrishantha\.lk|mrbs\.lk|epasala\.org)$/.test(hh)
               && /\b(teachers?|classes|tuition|academy)\b|ගුරුවර|පන්ති/.test(normalizeQuery(query))); } catch {}
       // Price intent: LK shops with prices are the answer, YouTube reviews
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
@@ -2524,7 +2554,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v36/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v37/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2547,7 +2577,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v45:lk:${query}`;
+  return `web_search:v46:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
