@@ -3632,6 +3632,19 @@
   /* Internet eke hoyanawa: sub-queries serama, results ekathu karala,
      snippet madi nam hodama page eka /read eken kiyawala wisthara gannawa.
      onStep(label) — "🌐 Internet eke hoyanawa..." step eka pennanna. */
+  /* RS_STARK_CRAWL2: mila/rate prashnayakata ganan nathnam page eka kiyawanawa */
+  function crawlFigureIn(s){
+    return /(?:LKR|Rs\.?|USD|US\$|\$)\s*[\d][\d,]{2,}/.test(String(s || "")) ||
+      /\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/.test(String(s || ""));
+  }
+  function crawlNeedsFigure(text, results){
+    if (!/\b(price|mila|rate|kiyada|kiyadda|exchange|dollar|rupee|gold|rathran|petrol|diesel|sovereign|pawn)\b/i
+        .test(String(text || ""))) return false;
+    if (!results || !results.length) return false;
+    return !results.some(function(r){
+      return crawlFigureIn(String(r.title || "") + " " + String(r.snippet || ""));
+    });
+  }
   function searchInternet(text, onStep){
     var queries = buildSearchQueries(text);
     var intent = newsIntent(text);
@@ -3675,11 +3688,18 @@
               .test(String(r.title || "") + " " + String(r.snippet || ""));
           })) { found.weak = true; relevanceWeak = true; }
       found.readTitle = "";
+      /* RS_STARK_CRAWL2: price prashna, snippet wala ganan na -> weak */
+      var figureWeak = !intent && crawlNeedsFigure(text, results);
+      if (figureWeak) found.weak = true;
       /* News headlines walata page kiyawanna ona na — headline + date athi */
       if (intent) { found.weak = results.length < 2; return found; }
       if (!results.length || !found.weak) return found;
       var httpsResults = results.filter(function(r){ return /^https:\/\//i.test(r.url); });
-      var top = httpsResults.filter(function(r){
+      var top = (figureWeak ? httpsResults.filter(function(r){
+        return !/wikipedia\.org/i.test(r.url) &&
+          /\b(price|rate|gold|dollar|exchange|petrol|diesel)\b/i
+            .test(String(r.title || "") + " " + String(r.url || ""));
+      })[0] : null) || httpsResults.filter(function(r){
         return !/wikipedia\.org/i.test(r.url);
       })[0] || httpsResults[0];
       if (!top) return found;
@@ -3687,9 +3707,16 @@
       return postJson("/read", { url:top.url }, 45000).then(function(data){
         var pageText = String((data && data.text) || "").replace(/\s+/g, " ").trim();
         if (pageText.length > 200) {
-          top.pageText = pageText.slice(0, 2600);
+          /* RS_STARK_CRAWL2: ganana thiyana thana wateta window ekak */
+          var figAt = figureWeak
+            ? pageText.search(/(?:LKR|Rs\.?|USD|US\$|\$)\s*[\d][\d,]{2,}|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/)
+            : -1;
+          top.pageText = figAt > 400
+            ? pageText.slice(figAt - 400, figAt + 2200)
+            : pageText.slice(0, 2600);
           found.readTitle = String((data && data.title) || top.title).slice(0, 120);
-          found.weak = relevanceWeak || results.length < 2;
+          if (figAt >= 0) figureWeak = false;
+          found.weak = relevanceWeak || figureWeak || results.length < 2;
         }
         return found;
       }, function(){ return found; });
