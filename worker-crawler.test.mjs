@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1082,5 +1082,22 @@ await t("crawl1 18:43: discovery quota caps refresh, backfills when alone", asyn
   assert.ok(feed.some((b) => b.src === "feed"), "feed freshness never quota-blocked");
   const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
   assert.ok(stt.abilities.includes("discovery-quota-batch"));
+});
+
+await t("crawl5 run8: queueTopHosts sampled from frontier, www collapsed", async () => {
+  assert.deepEqual(queueHostSample([
+    { url: "https://www.news.lk/a" }, { url: "https://news.lk/b" },
+    { url: "https://news.lk/c" }, { url: "https://shop.lk/x" },
+    { url: "not a url" }, {}]),
+    [{ host: "news.lk", queued: 3 }, { host: "shop.lk", queued: 1 }]);
+  const db = fakeD1(), kv = fakeKV();
+  for (let i = 0; i < 4; i++) db.queue.set("https://flood.lk/" + i,
+    { url: "https://flood.lk/" + i, depth: 1, src: "link", priority: 90 - i, at: i, next_at: 0 });
+  db.queue.set("https://other.lk/a", { url: "https://other.lk/a", depth: 1, src: "link", priority: 10, at: 9, next_at: 0 });
+  const st = await crawlStats({ DB: db, POSTS_KV: kv });
+  assert.equal(st.queueTopHosts[0].host, "flood.lk", "frontier flood visible, not []");
+  assert.equal(st.queueTopHosts[0].queued, 4);
+  assert.equal(st.queueTopHostsSampled, 5, "sample size named, not whole-queue claim");
+  assert.ok(st.abilities.includes("queue-top-hosts-sample"));
 });
 console.log(n + " passed");
