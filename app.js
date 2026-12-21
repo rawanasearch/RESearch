@@ -3271,7 +3271,7 @@ function ttLankaTab(){
   <h4 style="margin:14px 0 6px;font-size:15px">📊 අද Sri Lanka</h4>
   <div class="card"><div class="hc-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px">
     <div>💵 USD/LKR<b style="display:block;font-size:15px">${esc(lkr)}</b></div>
-    <div>🥇 Gold 22K<b style="display:block;font-size:15px">${esc(MARKET.gold22)}</b></div>
+    <div>🥇 Gold 22K<b style="display:block;font-size:15px">${MARKET.gold22&&MARKET.gold22!=="—"?esc(MARKET.gold22):'<a href="https://goldpricetoday.lk" target="_blank" rel="noopener">live බලන්න ↗</a>'}</b></div>
     <div>⛽ Petrol 92<b style="display:block;font-size:15px">${esc(MARKET.petrol92)}</b></div>
     <div>🛢 Diesel<b style="display:block;font-size:15px">${esc(MARKET.diesel)}</b></div>
   </div>
@@ -8860,6 +8860,9 @@ function ttAgeLabel(at,now){
 function ttClock(at){return at?new Date(at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";}
 function ttFreshGet(){try{return JSON.parse(localStorage.getItem("rs_travel_fresh")||"{}");}catch(e){return {};}}
 function ttStamp(k){try{const f=ttFreshGet();f[k]=Date.now();if(k!=="fx"&&k!=="weather")f.last=Date.now();localStorage.setItem("rs_travel_fresh",JSON.stringify(f));}catch(e){}ttUpdateFresh();}
+function ttPriceNote(f){ /* RS_TRAVEL_FRESH10: a price check older than 1h is not stale data - prices rebuild live on tap, so never show a stale warning for it */
+  return (f&&f.last&&!ttIsStale(f.last))?`🔎 අන්තිම මිල check එක: ${esc(ttAgeLabel(f.last))} (${esc(ttClock(f.last))})`:"🔎 මිල ඔබන වෙලාවට partner site එකෙන් live අලුත් වෙනවා";
+}
 function ttCheckedNote(){const f=ttFreshGet();return f.last?` <span class="mu" style="font-size:11px">🕐 ${esc(ttClock(f.last))} ට check කළා · මිල partner site එකේ live, පැයකට වරක් නැවත බලන්න</span>`:"";}
 function ttFxCache(){try{return JSON.parse(localStorage.getItem("rs_travel_fx")||"null");}catch(e){return null;}}
 function ttFxRows(rates){
@@ -8878,7 +8881,7 @@ function ttFreshStripHtml(){
     </div>
     <div style="margin-top:4px">${fxBody}</div>
     <div class="mu" style="font-size:11px;margin-top:4px">🕐 Exchange: ${esc(ttAgeLabel(fx&&fx.at))}${fx&&fx.at?" ("+esc(ttClock(fx.at))+")":""} · source open.er-api.com · පැයකට වරක් auto-refresh වෙනවා</div>
-    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))} · 🔎 අන්තිම මිල check එක: ${esc(ttAgeLabel(f.last))}</div>
+    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))} · ${ttPriceNote(f)}</div>
     <div class="mu" style="font-size:11px">✈️🏨🚆🚌 මිල සහ වේලා partner/official site එකේ live — link එක ඔබන හැම වතාවෙම අලුතින් හැදෙනවා. 🗺️ Map/ස්ථාන Google Maps live, 📷 photo ඔබපුවම load වෙනවා.</div>
   </div>`;
 }
@@ -8932,8 +8935,9 @@ async function ttWeather7(c,out,head,force){const show=!!out;
 }
 function ttAutoFresh(){
   if(typeof document==="undefined"||document.hidden)return;
-  if(!document.querySelector("[data-tt-fresh]"))return;
+  if(!document.querySelector("[data-tt-fresh]")&&!document.querySelector("[data-tt-famous]"))return; /* RS_TRAVEL_FRESH10 */
   const fx=ttFxCache();if(!fx||ttIsStale(fx.at))ttLoadFx(false);
+  if(typeof ttPhotoAutoRefresh==="function")ttPhotoAutoRefresh(); /* RS_TRAVEL_FRESH10 stale famous photos refresh hourly */
   const wx=ttWxCache();
   if(wx&&ttIsStale(wx.at)&&Date.now()-ttWxTriedAt>=300000){
     const c=ttPlaceCoord(wx.place);
@@ -8970,8 +8974,22 @@ const TT_FAMOUS=[
   ["Pinnawala Elephant Orphanage","පින්නවල අලි අනාථාගාරය","Pinnawala_Elephant_Orphanage",7.3008,80.3873,"අලි රංචුව සහ කිරි දීම"]
 ];
 function ttPhotoCache(){try{return JSON.parse(localStorage.getItem("rs_travel_photos")||"{}");}catch(e){return {};}}
+const ttPhotoTried={};
+function ttPhotoAutoRefresh(){ /* RS_TRAVEL_FRESH10: cached famous photos older than 1h reload on open + hourly, throttled per place */
+  if(typeof document==="undefined")return;
+  const cache=ttPhotoCache();
+  document.querySelectorAll("[data-tt-famous]").forEach(card=>{
+    const name=card.dataset.ttFamous,ph=cache[name];
+    if(!ph||!ph.url||!ttIsStale(ph.at))return;
+    if(Date.now()-(ttPhotoTried[name]||0)<300000)return;
+    ttPhotoTried[name]=Date.now();
+    const box=card.querySelector("[data-tt-famous-photo]");
+    if(box)ttFamousPhoto(name,box);
+  });
+}
 function ttFamousHtml(){
   const cache=ttPhotoCache();
+  if(typeof setTimeout!=="undefined")setTimeout(()=>ttPhotoAutoRefresh(),0);
   return `<h4 style="margin:14px 0 6px;font-size:15px">📍 ප්‍රසිද්ධ ස්ථාන (Sri Lanka)</h4>
   <p class="mu" style="font-size:12px;margin:0 0 8px">📷 Photo Wikipedia එකෙන් live, පැයකට වඩා පරණ නම් නැවත load වෙනවා. 🌤️ කාලගුණය දින 7, පැයකට වරක් auto-refresh. 🏨 මිල partner site එකේ live.</p>`+
   TT_FAMOUS.map(([name,si,wiki,lat,lng,note])=>{
@@ -8992,7 +9010,7 @@ async function ttFamousPhoto(name,box){
   const place=TT_FAMOUS.find(x=>x[0]===name);if(!place||!box)return;
   const cache=ttPhotoCache(),ph=cache[name];
   if(ph&&ph.url&&!ttIsStale(ph.at))return; /* fresh within the hour */
-  box.innerHTML='<p class="mu" style="font-size:13px">📷 Photo load වෙමින්…</p>';
+  if(!(ph&&ph.url))box.innerHTML='<p class="mu" style="font-size:13px">📷 Photo load වෙමින්…</p>'; /* RS_TRAVEL_FRESH10 keep old photo visible while refreshing */
   try{
     const d=await gj("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(place[2]),9000);
     const url=d&&d.thumbnail&&d.thumbnail.source;
@@ -9138,7 +9156,7 @@ document.addEventListener("input",e=>{
 /*RS_TRAVEL_BUS7_END*/
 
 
-if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS,TT_STATIONS,ttStationFilter,TT_BUS_ROUTES,ttBusFilter,ttBusHtml,ttSavedAdd,ttSavedRestore,ttFlightCalUrl};/*RS_HOTEL_SEARCH*/
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttPriceNote,ttFxRows,ttFreshStripHtml,TT_FRESH_MS,TT_STATIONS,ttStationFilter,TT_BUS_ROUTES,ttBusFilter,ttBusHtml,ttSavedAdd,ttSavedRestore,ttFlightCalUrl};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
 
 /* ===== BANK monetization (Discover wenuwata): wallet points, earnings, payout request.
