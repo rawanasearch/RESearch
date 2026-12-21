@@ -3798,6 +3798,20 @@
       found.readTitle = "";
       /* News headlines walata page kiyawanna ona na — headline + date athi */
       if (intent) { found.weak = results.length < 2; return found; }
+      /* RS_STARK_CRAWL6: figure prashna (gold/mila/rate) snippet wala
+         Rs figure ekak nathnam hodama page eka kiyawanna ona — nathnam
+         model ekata figure ekak na, danne na kiyanawa (live gold FAIL).
+         Wikipedia figure source ekak nemei, figure prashna walin ain. */
+      var figureQ = /\b(gold|raththaran|rathran|petrol|diesel|exchange|dollar|usd|lkr|mila|price|rate)\b/i.test(text);
+      if (figureQ && results.length) {
+        var noWiki = results.filter(function(r){ return !/wikipedia\.org/i.test(r.url); });
+        if (noWiki.length) { results = noWiki; found.results = noWiki; }
+        var hasFigure = results.some(function(r){
+          return /(?:LKR|Rs\.?|\$)\s?\d[\d,]*(\.\d+)?|\d[\d,]*(\.\d+)?\s?(?:LKR|rupees|per gram|per pawn)/i
+            .test(String(r.title || "") + " " + String(r.snippet || ""));
+        });
+        if (!hasFigure) found.weak = true;
+      }
       if (!results.length || !found.weak) return found;
       var httpsResults = results.filter(function(r){ return /^https:\/\//i.test(r.url); });
       var top = httpsResults.filter(function(r){
@@ -3808,7 +3822,10 @@
       return postJson("/read", { url:top.url }, 45000).then(function(data){
         var pageText = String((data && data.text) || "").replace(/\s+/g, " ").trim();
         if (pageText.length > 200) {
-          top.pageText = pageText.slice(0, 2600);
+          /* RS_STARK_CRAWL6: figure eka wateta slice — nav ekata figure eka eliyata yanna ba */
+          var figAt = pageText.search(/(?:LKR|Rs\.?|\$)\s?\d[\d,]*(\.\d+)?/);
+          top.pageText = figAt > 400 ? pageText.slice(figAt - 400, figAt + 2200)
+                                     : pageText.slice(0, 2600);
           found.readTitle = String((data && data.title) || top.title).slice(0, 120);
           found.weak = relevanceWeak || results.length < 2;
         }
