@@ -2621,8 +2621,8 @@ function rsDedupeResults(list){
 /*RS_DEDUPE_END*/
 function sortWeb(list,q){
   // Server order is authoritative for domain queries (official site/pages/social/videos first).
-  const srcBoost=x=>x.source==="official-site"?10:x.source==="curated-lk"?6:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0; // curated LK official must stay above generic YouTube (server rank)
-  return list.map((x,i)=>({x,i,s:srcBoost(x)+relevanceScore(x,q)+feedbackBoost(x.url)})).sort((p,r)=>(r.s-p.s)||(p.i-r.i)).map(o=>o.x);
+  const srcBoost=x=>x.source==="official-site"?10:x.source==="official-page"?5:x.source==="official-social"?4:x.source==="youtube"?3.5:0; /* lk22 */
+  return list.map((x,i)=>({x,i,s:x.source==="curated-lk"?20-i*0.001:x.source==="official-site"?30-i*0.001:srcBoost(x)+relevanceScore(x,q)+feedbackBoost(x.url)})).sort((p,r)=>(r.s-p.s)||(p.i-r.i)).map(o=>o.x); /* lk22 curated server order pinned */
 }
 const SRC_KINDS=[
   [/(\.gov\.lk|\.gov$|\.edu$|\.edu\.lk|^gov\.lk$)/i,"Official"],

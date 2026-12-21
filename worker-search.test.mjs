@@ -1839,3 +1839,22 @@ t("lk21 local curated hotel/restaurant/beach/hospital, foreign untouched",()=>{
   assert.ok(curatedIntentResults("best restaurant in colombo").length>=3);
 });
 console.log("lk21 "+n+" passed");
+
+t("lk22 physics curated order rwphysics>ap.lk>vertex",()=>{
+  const r=lkTeacherResults("best physics teacher in sri lanka");
+  assert.equal(r[0].url,"https://rwphysics.com/");
+  assert.equal(r[1].url,"https://ap.lk/");
+  assert.equal(r[2].url,"https://vertexaca.lk/");
+  assert.equal(curatedIntentResults("best physics teacher in sri lanka")[0].url,"https://rwphysics.com/");
+});
+console.log("lk22 "+n+" passed");
+
+t("lk23 filetype subject curated hubs not empty",()=>{
+  const r=curatedIntentResults("filetype:pdf physics sri lanka");
+  assert.ok(r.length>=5, "filetype physics curated empty");
+  assert.equal(r[0].url,"https://pastpaper.lk/");
+  assert.ok(r.some(x=>x.url==="https://rwphysics.com/"));
+  assert.ok(applyOperators(r,"filetype:pdf physics sri lanka").length>=5);
+  assert.equal(curatedIntentResults("filetype:pdf railway timetable").some(x=>x.url==="https://pastpaper.lk/"),false);
+});
+console.log("lk23 "+n+" passed");
