@@ -2199,7 +2199,7 @@ const CRAWL_SEEDS = [
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 2;
+export const CRAWL_SEED_VERSION = 3;
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2209,10 +2209,16 @@ export const LK_TEACHER_SEEDS = [
   "https://notes.lk/", "https://govdoc.lk/", "https://www.advancedlevel.lk/",
   "https://studybank.lk/", "https://pastpaper.com.lk/", "https://pastpapers.club/",
   "https://hiroshmendis.com/", "https://academy.idasara.org/", "https://ap.lk/",
+  // teacher-seeds-v3: subject-teacher sites (chemistry/maths/English/ICT)
+  "https://rchem.lk/", "https://aimaths.lk/", "https://panthi.lk/", "https://esiphala.lk/",
+  "https://mackenzieenglish.lk/", "https://rainbowenglish.lk/", "https://ictworld.lk/",
+  "https://hitict.com/", "https://ictcampus.lk/", "https://tharindukrishantha.lk/",
 ];
 export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
   "notes.lk", "govdoc.lk", "advancedlevel.lk", "studybank.lk", "pastpaper.com.lk",
-  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk"];
+  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk",
+  "rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk", "mackenzieenglish.lk",
+  "rainbowenglish.lk", "ictworld.lk", "hitict.com", "ictcampus.lk", "tharindukrishantha.lk"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
@@ -2632,6 +2638,31 @@ function pageRecord(env, { url, title, description, text, kind = "page", image =
     lang: lang || detectLang(title + " " + text), published: published || null,
     structured: structured ? 1 : 0, etag: etag || null, lastmod: lastmod || null };
 }
+/* Change-rate recrawl tiers (Google-style freshness, free-tier budget):
+   a news homepage changes hourly, a static inner page monthly. The old
+   rules forced every unchanged/304 page to >=24h (news home included)
+   and every changed non-news page to >=24h, while the recrawl query's
+   OR at<24h clause re-queued static pages daily anyway — budget burned
+   on pages that never change, news homes starved. Tiers: floor = fastest
+   recrawl when changing, cap = slowest when unchanged, fresh = first
+   interval for a new page. */
+export function recrawlTier(url) {
+  let host = "", path = "/";
+  try { const u = new URL(url); host = u.hostname; path = u.pathname || "/"; } catch {}
+  const newsy = /news|adaderana|hiru|derana|mirror|times|newswire|lankadeepa|dinamina|island/i.test(host);
+  const home = path === "/" || path === "";
+  const fastPath = /\/(news|latest|breaking|live|today)(\/|$)/i.test(path);
+  if (newsy && (home || fastPath)) return { floor: 6, cap: 48, fresh: 12 };
+  if (home) return { floor: 12, cap: 168, fresh: 24 };
+  if (newsy || fastPath) return { floor: 12, cap: 96, fresh: 24 };
+  return { floor: 24, cap: 720, fresh: 168 };
+}
+export function recrawlHours(url, prevH, changed, isNew = false) {
+  const t = recrawlTier(url), prev = Math.max(1, parseInt(prevH, 10) || 168);
+  if (isNew) return t.fresh;
+  return changed ? Math.max(t.floor, Math.floor(prev / 2))
+                 : Math.min(t.cap, Math.max(t.floor, prev * 2));
+}
 /* Batch-index many pages at once: the write-cost win. Returns per-doc results. */
 export async function indexPages(env, docs) {
   const seenIds = new Set();
@@ -2677,11 +2708,11 @@ export async function indexPages(env, docs) {
     const nowMs = Date.now();
     for (const r of live) {
       const ex = existing.get(r.id);
-      const newsy = /news|adaderana|hiru|derana|mirror|times/i.test(r.host);
+      // recrawl tier from URL (news home / home / news inner / static)
       if (ex && ex.hash === r.hash) {
-        // Unchanged: back off (interval x2, cap 30d; news cap 2d) so crawl
-        // budget goes to pages that actually change — Google-style.
-        if (r.kind === "page") { const h = Math.min(newsy ? 48 : 720, Math.max(24, (ex.recrawl_h || 168) * 2));
+        // Unchanged: back off x2 within the tier cap (news home 48h,
+        // static inner 30d) so budget goes to pages that change.
+        if (r.kind === "page") { const h = recrawlHours(r.url, ex.recrawl_h, false);
           stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
             .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
@@ -2702,8 +2733,8 @@ export async function indexPages(env, docs) {
           continue;
         }
       }
-      // Changed/new: halve interval (floor 6h news, 24h others).
-      const h = ex ? Math.max(newsy ? 6 : 24, Math.floor((ex.recrawl_h || 168) / 2)) : (newsy ? 12 : 168);
+      // Changed: halve interval to the tier floor; new: tier fresh.
+      const h = recrawlHours(r.url, ex?.recrawl_h, true, !ex);
       stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=excluded.etag,lastmod=excluded.lastmod")
         .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType, r.lang, r.published, r.structured, ex ? 1 : 0, h, nowMs + h * 3600000, r.etag, r.lastmod));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
@@ -3486,7 +3517,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
@@ -3648,8 +3679,8 @@ export async function runCrawl(env, opts = {}) {
     try {
       await ensureD1(env);
       const { results } = await env.DB.prepare(
-        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND COALESCE(next_crawl,0) <= ? ORDER BY COALESCE(next_crawl,0) ASC, at ASC LIMIT 5")
-        .bind(Date.now()).all();
+        "SELECT url FROM pages WHERE COALESCE(kind,'page')='page' AND ((COALESCE(next_crawl,0) > 0 AND next_crawl <= ?) OR (COALESCE(next_crawl,0) = 0 AND at < ?)) ORDER BY (host LIKE '%.lk') DESC, CASE WHEN COALESCE(next_crawl,0) > 0 THEN next_crawl ELSE at + 86400000 END ASC, at ASC LIMIT 5")
+        .bind(Date.now(), Date.now() - 86400000).all();
       if (results?.length) { await enqueueUrls(env, results.map((r) => r.url), 1, "recrawl"); queue = await loadQueue(env); }
       if (queue.length > 6000) // prune lowest-priority tail, keep queue bounded
         await env.DB.prepare(`DELETE FROM crawl_queue WHERE url IN
@@ -3769,11 +3800,12 @@ export async function runCrawl(env, opts = {}) {
     const top = [...inCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
     if (top.length) await env.DB.batch(top.map(([u, n]) =>
       env.DB.prepare("UPDATE pages SET inlinks = COALESCE(inlinks,0) + ?, authority = LN(1 + COALESCE(inlinks,0) + ?) WHERE url = ?").bind(n, n, u)));
-    // 304 not-modified: touch + back off like unchanged.
+    // 304 not-modified: touch + back off like unchanged, tier floor/cap
+    // per URL (news home 6-48h, static inner up to 30d — not flat 24h+).
     const nm = results.filter((r) => r.notModified).map((r) => r.url);
-    if (nm.length) await env.DB.batch(nm.map((u) =>
-      env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = MIN(720, MAX(24, COALESCE(recrawl_h,168)*2)), next_crawl = ? + MIN(720, MAX(24, COALESCE(recrawl_h,168)*2))*3600000 WHERE url = ?")
-        .bind(Date.now(), Date.now(), u)));
+    if (nm.length) await env.DB.batch(nm.map((u) => { const t = recrawlTier(u), now = Date.now();
+      return env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = MIN(?, MAX(?, COALESCE(recrawl_h,168)*2)), next_crawl = ? + MIN(?, MAX(?, COALESCE(recrawl_h,168)*2))*3600000 WHERE url = ?")
+        .bind(now, t.cap, t.floor, now, t.cap, t.floor, u); }));
   } catch {} }
   // Transient failures retry with backoff (max 3 tries); permanent skips drop.
   const retryItems = batch.filter((b, i) => results[i]?.retry && ((b.tries || 0) < 3 || results[i].hostPaused));

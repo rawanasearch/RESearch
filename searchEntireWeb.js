@@ -2082,6 +2082,24 @@ export async function fetchYouTubeVideos(query) {
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
 const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+export function isRankingJunk(it, query) { /* ranking9b */
+  if (!it || it.source === "curated-lk") return false;
+  if (!(lkOfficialResults(query).length || lkTeacherResults(query).length
+      || (queryIntent(query) === "shopping" && /sri lanka|\brs\.?\b|under\s*\d/i.test(query)))) return false;
+  const nq = normalizeQuery(query);
+  if (/\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq)) return false;
+  const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
+  let host = ""; try { host = new URL(it.url).hostname; } catch {}
+  if (/sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay)) return false;
+  if (/\.lk$/i.test(host)) return false;
+  return FOREIGN_UTILITY_JUNK.test(hay)
+    || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
+        && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host))
+    || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host))
+    || /(^|\.)(verizon\.com|t-mobile\.com|cricketwireless\.com)$/i.test(host)
+    || (/(^|\.)youtube\.com$/i.test(host) && lkOfficialResults(query).length > 0
+        && !/\b(teachers?|classes|tuition)\b/.test(nq));
+}
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0; /* ranking9 */
