@@ -1622,7 +1622,9 @@ console.log("entity9 "+n+" passed");
 // lk15: economics/business/sinhala/etc teacher (was n=0 / YouTube-only /
 // exam-set live), anuradha login + ap.lk login entity (was n=0)
 t("lk15 commerce+arts teacher lk sites first, login entities, guards",()=>{
-  assert.ok(lkTeacherResults("economics teacher sri lanka")[0].url.includes("panthi.lk"));
+  assert.ok(lkTeacherResults("economics teacher sri lanka")[0].url.includes("econlanka.com"), "econlanka official first v5");
+  assert.ok(lkTeacherResults("economics teacher sri lanka").some((r) => r.url.includes("panthi.lk")), "panthi still listed v5");
+  assert.ok(lkTeacherResults("accounting teacher sri lanka").some((r) => r.url.includes("faizanjiffry.lk")), "faizanjiffry listed v5");
   assert.ok(lkTeacherResults("business studies teacher sri lanka")[0].url.includes("mrbs.lk"));
   assert.ok(lkTeacherResults("sinhala teacher sri lanka").length>=1);
   assert.ok(lkTeacherResults("geography teacher sri lanka").length>=1);
