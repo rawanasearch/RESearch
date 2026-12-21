@@ -210,7 +210,7 @@ t("og:image parse",()=>{
 console.log("v156 "+n+" passed");
 
 // ranking: official authority + host diversity (Google-style)
-const { diversifyHosts, curatedIntentResults } = await import("./searchEntireWeb.js");
+const { diversifyHosts, curatedIntentResults, lkLocalResults } = await import("./searchEntireWeb.js");
 t("cricket official site curated + ranks first",()=>{
   const cur=curatedIntentResults("sri lanka cricket");
   assert.equal(cur[0].url,"https://srilankacricket.lk/");
@@ -1828,3 +1828,14 @@ console.log("lk20 "+n+" passed");
   assert.equal(teacherIndexJunk(live, "english teacher novel book"), false);
   assert.equal(teacherIndexJunk({title:"English Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/19-84/o-l-grade-6-11-english",snippet:"english classes, book your seat",source:"research-index"}, "english teacher sri lanka"), false);
 }
+
+t("lk21 local curated hotel/restaurant/beach/hospital, foreign untouched",()=>{
+  assert.equal(lkLocalResults("best hotel in sri lanka")[0].url,"https://www.booking.com/country/lk.html");
+  assert.ok(lkLocalResults("best restaurant in colombo").some((x)=>x.url.includes("yamu.lk")));
+  assert.ok(lkLocalResults("best beach in sri lanka").some((x)=>x.url.includes("srilanka.travel")));
+  assert.equal(lkLocalResults("best hospital in sri lanka")[0].url,"https://www.health.gov.lk/");
+  assert.equal(lkLocalResults("best hotel in dubai").length,0);
+  assert.equal(lkLocalResults("hotel jobs sri lanka").length,0);
+  assert.ok(curatedIntentResults("best restaurant in colombo").length>=3);
+});
+console.log("lk21 "+n+" passed");
