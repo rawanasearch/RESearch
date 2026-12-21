@@ -5372,7 +5372,7 @@ setTimeout(async()=>{
   const ttComments=()=>{try{const v=JSON.parse(localStorage.getItem("rs_shorts_comments")||"{}");return v&&typeof v==="object"?v:{};}catch(e){return{};}};
   const ttSaveComments=o=>{try{localStorage.setItem("rs_shorts_comments",JSON.stringify(o));}catch(e){}};
   const ttLabel=it=>it.p==="yt"?"YouTube Shorts":it.p==="tt"?"TikTok":"RESearch";
-  const ttUser=it=>String(it.owner||it.channel||it.user||(it.p==="yt"?"youtube":it.p==="tt"?"tiktok":"research")).replace(/^@/,"");
+  const ttUser=it=>{const u=String(it.username||it.ownerName||it.channel||it.user||it.owner||(it.p==="yt"?"youtube":it.p==="tt"?"tiktok":"research")).replace(/^@/,"");return /^u_[0-9a-f]{12,}$/i.test(u)?"research user":u;};/* RS_SHORTS_FIX1924 */
   const ttTitle=it=>String(it.title||it.caption||it.text||(it.p==="up"?(it.kind==="image"?"RESearch photo":"RESearch upload"):ttLabel(it)+" · RESearch Shorts"));
   function ttFeedList(){
     const all=svLoad();
@@ -5431,6 +5431,7 @@ setTimeout(async()=>{
     window.SV_I=Math.max(0,svLoad().findIndex(x=>igKey(x)===igKey(cur)));
     window.TT_ACTIVE_KEY=igKey(cur);
     box.querySelectorAll(".tt-slide").forEach((sl,i)=>{
+      sl.classList.toggle("rs-active",i===ttActive);/* RS_SHORTS_FIX1924 */
       const v=sl.querySelector("video[data-tt-media]"),f=sl.querySelector("iframe[data-tt-frame]");
       if(v){
         v.muted=!!window.TT_MUTED;
@@ -9537,10 +9538,10 @@ document.addEventListener("click",e=>{
   }
   function bind(m){
     if(m.dataset.rsGuard)return;m.dataset.rsGuard="1";
-    m.addEventListener("error",function(){showBroken(m.closest(".tt-slide"));},true);
+    m.addEventListener("error",function(){if(m.getAttribute("src"))showBroken(m.closest(".tt-slide"));},true);/* RS_SHORTS_FIX1924 */
     if(m.tagName==="VIDEO"){
-      var t=setTimeout(function(){if(m.error||m.networkState===3)showBroken(m.closest(".tt-slide"));},12000);
-      m.addEventListener("canplay",function(){clearTimeout(t);});
+      var t=setTimeout(function(){if(m.getAttribute("src")&&(m.error||m.networkState===3))showBroken(m.closest(".tt-slide"));},12000);/* RS_SHORTS_FIX1924 lazy no-src slides are not broken */
+      m.addEventListener("canplay",function(){clearTimeout(t);var s=m.closest(".tt-slide");var x=s&&s.querySelector(".rs-broken");if(x)x.remove();});/* RS_SHORTS_FIX1924 */
       m.addEventListener("playing",function(){clearTimeout(t);var s=m.closest(".tt-slide");var x=s&&s.querySelector(".rs-broken");if(x)x.remove();});
     }
     if(m.complete&&m.naturalWidth===0&&m.getAttribute("src"))showBroken(m.closest(".tt-slide"));
@@ -9644,3 +9645,19 @@ try{
   }
 }catch(e){}
 })();
+/* RS_SHORTS_FIX1924 (Madusara 2026-12-21 19:24, JAVES command: shorts eke
+   wada karannathi siyalla hadanna): items 3-5 "Unable to play" root cause =
+   lazy far slides have no src yet, but the broken-guard 12s timeout marked
+   them broken (networkState 3 = no source) and every slide showed a loading
+   spinner until ready. Guard now only fires on real load failures, spinner
+   only on the active slide, stale broken overlays on no-src videos cleared,
+   raw u_ uid handles shown as a friendly name. Design unchanged. */
+(function(){try{
+  var st=document.createElement("style");st.id="rsShortsFix1924";
+  st.textContent=".tt-slide:not(.rs-active) .tt-load{display:none!important}.tt-slide.rs-active.rs-ready .tt-load{display:none!important}";
+  document.head.appendChild(st);
+  function clean(){document.querySelectorAll(".tt-slide .rs-broken").forEach(function(x){
+    var sl=x.closest(".tt-slide"),v=sl&&sl.querySelector("video[data-tt-media]");
+    if(v&&(!v.getAttribute("src")||v.readyState>=3))x.remove();});}
+  new MutationObserver(clean).observe(document.body,{childList:true,subtree:true});clean();
+}catch(e){}})();
