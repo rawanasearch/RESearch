@@ -4917,8 +4917,8 @@ async function rsCricketLoadVideos(m){
   try{
     const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
     if(wb){
-      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
-      const d=await r.json();
+      const ds=await Promise.all(qs.map(x=>fetch(wb+"?type=video&q="+encodeURIComponent(x),{headers:{Accept:"application/json"}}).then(r=>r.json()).catch(()=>({}))));
+      const d={videos:ds.flatMap(x=>x.videos||[])};
       const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
       vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
         .filter(v=>v.id&&!RS_CK_JUNK.test(v.title+" "+v.channel))
@@ -4937,18 +4937,19 @@ async function rsCricketLoadVideos(m){
    (official channel + live in title), else official highlights + honest note.
    Highlights are NEVER labelled live. No pirated streams. */
 const rsCkLiveCache={};
-function rsCkIsLive(v){return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/\blive\b/i.test(v.title||"")&&/watching|streaming now/i.test((v.ageText||"")+" "+(v.snippet||""))&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));}
+function rsCkIsLive(v){const t=(v.ageText||"")+" "+(v.snippet||"");return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/watching|streaming now|live now/i.test(t)&&!/streamed\s+\S+\s+ago/i.test(t)&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));} /* RS_CRICKET_LIVE3 */
 async function rsCricketLoadLive(m){
   const key=m.id||m.name;
   if(rsCkLiveCache[key]!==undefined)return;
   rsCkLiveCache[key]=null;
   const q=m.teams.map(t=>t.name).join(" vs ")+" live cricket";
+  const qs=[q,m.teams.map(t=>t.name).join(" ")+" live stream",((m.series||"")+" "+m.teams.map(t=>t.name).join(" vs ")+" live").trim()];
   let vids=[];
   try{
     const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
     if(wb){
-      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
-      const d=await r.json();
+      const ds=await Promise.all(qs.map(x=>fetch(wb+"?type=video&q="+encodeURIComponent(x),{headers:{Accept:"application/json"}}).then(r=>r.json()).catch(()=>({}))));
+      const d={videos:ds.flatMap(x=>x.videos||[])};
       const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
       vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
         .filter(v=>v.id&&rsCkIsLive(v))
