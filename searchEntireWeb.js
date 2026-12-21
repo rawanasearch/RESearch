@@ -289,12 +289,12 @@ export function isGibberishShop(url) {
 export function cleanTrackingParams(url) {
   let u; try { u = new URL(url); } catch { return url; }
   for (const k of [...u.searchParams.keys()])
-    if (/^(scm|spm|clickTrackInfo|up_id|item_id|utm_.*|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k);
+    if (/^(scm|spm|spm_id|clickTrackInfo|up_id|item_id|pvid|params|utm_.*|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k); // entity11 restore
   return u.toString();
 }
 export function isTrackingJunkUrl(url) {
   let u; try { u = new URL(url); } catch { return false; }
-  return /clickTrackInfo|up_id|item_id|spm_id|scm=/.test(u.search) && u.search.length > 80;
+  return /clickTrackInfo|up_id|item_id|spm_id|scm=|pvid=|params=%7B|from=hp_/.test(u.search) && u.search.length > 60; // entity11: daraz hp_categories pvid/params junk
 }
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
@@ -2327,7 +2327,7 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
     try {
       const topHost = new URL(ranked[0].url).hostname.replace(/^www\./, "");
       const links = ranked.slice(1).filter((x) => {
-        try { return new URL(x.url).hostname.replace(/^www\./, "") === topHost; } catch { return false; }
+        try { return new URL(x.url).hostname.replace(/^www\./, "") === topHost && !isTrackingJunkUrl(x.url); } catch { return false; } // entity11
       }).slice(0, 6).map((x) => ({ title: x.title, url: x.url }));
       if (links.length >= 2) ranked[0] = { ...ranked[0], sitelinks: links };
     } catch {}
@@ -2595,7 +2595,7 @@ async function runUpstream(query, env, page = 1) {
   if (dom && page === 1 && site?.home) {
     const socialAll = results.filter((x) => x.source === "official-social" ||
       /(facebook|instagram|tiktok)\.com/.test(x.url || ""));
-    const channel = socialAll.find((x) => /youtube\.com\/@|youtube\.com\/channel\//.test(x.url || "")) || null;
+    const channel = socialAll.find((x) => /youtube\.com\/(@|channel\/|c\/|user\/)/.test(x.url || "")) || null; // entity11
     const seenS = new Set();
     entity = {
       dom, brand: ent.name || site.brand || dom, person: (ent.person || []).join(" "),
@@ -2607,15 +2607,15 @@ async function runUpstream(query, env, page = 1) {
       image: (site.images || [])[0]?.thumb || site.panelImage || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
-      images: (site.images || []).slice(0, 12),
-      social: socialAll.filter((x) => x !== channel && !seenS.has(x.url) && seenS.add(x.url)).slice(0, 6),
+      images: (site.images || []).length ? site.images.slice(0, 12) : (site.panelImage ? [{ title: ent.name || site.brand || dom, url: site.home.url, thumb: site.panelImage, source: "official-image" }] : []), // entity11
+      social: socialAll.filter((x) => x !== channel && !/youtu\.be\/|youtube\.com\/watch/.test(x.url || "") && !seenS.has(x.url) && seenS.add(x.url)).slice(0, 6), // entity11
     };
   }
   return { results, errors, hasMore, entity, transient: results.length === 0 && transient };
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v39/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v40/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2638,7 +2638,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v48:lk:${query}`;
+  return `web_search:v49:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
