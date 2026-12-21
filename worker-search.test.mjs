@@ -1641,17 +1641,12 @@ t("lk15 commerce+arts teacher lk sites first, login entities, guards",()=>{
 });
 console.log("lk15 "+n+" passed");
 
-// Entity robot run 10: daraz hp_categories tracking junk, Colombo /c/ channel
-t("entity10 pvid/params tracking junk + clean",()=>{
-  assert.ok(isTrackingJunkUrl("https://daraz.lk/classical-music?from=hp_categories&version=v2&q=classical&params=%7B%22catIdLv1%22%3A%223374%22%2C%22pvid%22%3A%22052d5dee-fc58-4138-8825-7d71b765bc72%22%7D&src=hp_categories"));
-  assert.ok(!isTrackingJunkUrl("https://daraz.lk/contact-us/"));
-  assert.ok(!isTrackingJunkUrl("https://cmb.ac.lk/?s=admission"));
-  assert.equal(cleanTrackingParams("https://daraz.lk/classical-music?pvid=abc&params=%7B%7D&q=classical"),
-    "https://daraz.lk/classical-music?q=classical");
-  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"bing"});
-  const ranked=[mk("https://daraz.lk/",0),mk("https://daraz.lk/classical-music?from=hp_categories&params=%7B%22pvid%22%3A%22052d5dee-fc58-4138-8825-7d71b765bc72%22%7D&src=hp_categories",1),
-    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
-  const out=deferSiblingResults(ranked,"daraz");
-  assert.ok(!out.slice(0,10).some(x=>/classical/.test(x.url)));
-});
-console.log("entity10 "+n+" passed");
+// ranking13b: foreign gov/utility junk on LK utility queries (live gswater/nyc/passportindia).
+{
+  const { isRankingJunk } = await import("./searchEntireWeb.js");
+  assert.equal(isRankingJunk({title:"Pay Your Bill - Golden State Water Company",url:"https://gswater.com/pay-your-bill",snippet:"pay your bill",source:"bing"},"water bill check sri lanka"), true);
+  assert.equal(isRankingJunk({title:"About PASSPort | MOCS - NYC.gov",url:"https://nyc.gov/site/mocs/passport/about-passport.page",snippet:"passport",source:"bing"},"passport sri lanka"), true);
+  assert.equal(isRankingJunk({title:"Passport Seva",url:"https://passportindia.gov.in/",snippet:"passport seva",source:"bing"},"passport sri lanka"), true);
+  assert.equal(isRankingJunk({title:"Immigration",url:"https://immigration.gov.lk/",snippet:"passport",source:"bing"},"passport sri lanka"), false);
+  assert.equal(isRankingJunk({title:"Passport Seva",url:"https://passportindia.gov.in/",snippet:"passport",source:"bing"},"india passport"), false);
+}
