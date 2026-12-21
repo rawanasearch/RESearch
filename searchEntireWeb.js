@@ -2128,8 +2128,48 @@ const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa
 /* ranking9b restore (SERP21): worker.js imports isRankingJunk for thin-pool
    extras, but a fleet merge dropped the export — main failed to load.
    Mirrors the rankResults drop gate below. */
+
+/* ranking16: subject-teacher index junk. Live 2026-12-21 "english teacher
+   sri lanka": mackenzie/rainbow 1-2, then notes.lk HND appointment list,
+   tamilguru gazette PDFs titled "English", rchem.lk (chemistry, english
+   MEDIUM), island.lk + hirunews.lk news homepages, ictcampus.lk; and
+   "english classes" page 1 filled with panthi.lk accounting/ICT/french/
+   science/physics tuition pages. Google drops all of these: wrong intent
+   (gazette/appointment/news) or wrong subject. Guards: appointment/gazette/
+   jobs/news intent in the query keeps those rows; curated-lk rows (already
+   subject-matched) are never dropped. */
+const RANKING16_SUBJECTS = ["english","physics","chemistry","maths","biology","ict","accounting","economics","business","french","science","sinhala","tamil","history","geography","agriculture","commerce","literature"];
+const RANKING16_SPECIALIST = { "rchem.lk":"chemistry", "echem.lk":"chemistry", "ictcampus.lk":"ict", "ictworld.lk":"ict", "hitict.com":"ict", "rwphysics.com":"physics", "ap.lk":"physics", "aimaths.lk":"maths", "mackenzieenglish.lk":"english", "rainbowenglish.lk":"english", "tharindukrishantha.lk":"accounting", "mrbs.lk":"business" };
+export function teacherIndexJunk(it, query) {
+  if (!it || it.source === "curated-lk") return false;
+  const nq = normalizeQuery(query);
+  if (!/\b(teachers?|classes|tuition)\b/.test(nq)) return false;
+  if (/\b(appointment|gazette|vacanc\w*|jobs?|news|newspaper)\b/.test(nq)) return false;
+  let host = "", path = "";
+  try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = u.pathname.toLowerCase(); } catch { return false; }
+  const title = (it.title || "").toLowerCase();
+  const qSubj = RANKING16_SUBJECTS.filter((x) => new RegExp("\\b" + x + "\\b").test(nq) || (x === "maths" && /\bmath\b/.test(nq)));
+  // News homepage is not a teacher/class result ("english" = language of paper).
+  if (/^(island|hirunews|adaderana|dailymirror|newsfirst|newswire|lankadeepa|ft|sundaytimes|dailynews|ceylontoday|themorning)\.lk$/.test(host)
+      && (path === "/" || path === "")) return true;
+  // Gazette / teaching-appointment lists and generic-title upload PDFs.
+  if (/gazette|appointment[- ]list|teaching[- ]appointment/.test(path + " " + title)) return true;
+  if (/wp-content\/uploads\//.test(path) && /\.pdf$/.test(path)
+      && title.trim().split(/\s+/).filter(Boolean).length <= 2) return true;
+  if (!qSubj.length) return false;
+  // Wrong-subject panthi tuition page (slug names another subject only).
+  if (host === "panthi.lk" && /tuition-classes/.test(path)) {
+    const slugSubj = RANKING16_SUBJECTS.filter((x) => path.includes(x) || (x === "maths" && path.includes("math")));
+    if (slugSubj.length && !slugSubj.some((x) => qSubj.includes(x))) return true;
+  }
+  // Wrong-subject specialist homepage (english-medium chemistry != english).
+  const spec = RANKING16_SPECIALIST[host];
+  if (spec && !qSubj.includes(spec) && (path === "/" || path === "")) return true;
+  return false;
+}
 export function isRankingJunk(it, query) {
   if (!it || it.source === "curated-lk") return false;
+  if (teacherIndexJunk(it, query)) return true; /* ranking16 (.lk junk: before .lk guard) */
   const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0;
   if (!lkUtility) return false;
   const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
@@ -2260,6 +2300,7 @@ export function rankResults(items, query, brandTerms = []) {
       if (/cricket+/i.test(query) && /(^|\.)cricketwireless\.com$/i.test(hh)
           && !/wireless|phone|plan|mobile|carrier/i.test(query)) drop = true;
     } catch {}
+    if (teacherIndexJunk(it, query)) drop = true; /* ranking16 */
     if (!isRelevant(it, query, brandTerms)) score -= 200; // zero-match junk sinks below everything
     return { it, i, score, drop };
   });
@@ -2622,7 +2663,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v42/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v43/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2645,7 +2686,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v51:lk:${query}`;
+  return `web_search:v52:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
