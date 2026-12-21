@@ -7437,11 +7437,11 @@ td,th{overflow-wrap:anywhere}
       <div class="tt-tabs">${[["videos","Videos"],["liked","Liked"],["favorites","Favorites"]].map(([k,l])=>`<button type="button" data-profile-tab="${k}" class="${profileTab===k?"on":""}">${l}</button>`).join("")}</div>
       ${gridHTML(lists[profileTab]||[])}`);
     if(!ov)return;
-    const base=svWorkerBase();
-    if(base&&(myId()||myName())){
+    const base=svWorkerBase(),profOwner=myId()||myName(); /* RS_BANK_FOLLOWERS_ACC7 capture owner: overlay is reused, a slow count must not land on another profile/account */
+    if(base&&profOwner){
       try{
-        const r=await fetch(base+"/followers?owner="+encodeURIComponent(myId()||myName()),{cache:"no-cache"});
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount");if(el)el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        const r=await fetch(base+"/followers?owner="+encodeURIComponent(profOwner),{cache:"no-cache"});
+        if(r.ok){const d=await r.json();const n=Math.floor(+d.count);const el=ov.querySelector("#ttFollowersCount");if(el&&(myId()||myName())===profOwner&&Number.isFinite(n)&&n>=0)el.textContent=n.toLocaleString(); /* RS_BANK_FOLLOWERS_ACC7 */}
       }catch(e){}
     }
   }
@@ -7741,7 +7741,7 @@ td,th{overflow-wrap:anywhere}
             .then(d=>{
               if(!d)return;
               const pc=ps.querySelector(".tt-pcount");
-              if(pc&&!pc.textContent.includes("followers"))pc.textContent+=" · "+(Math.max(0,Math.floor(+d.count)||0)).toLocaleString()+" followers";
+              const n=Math.floor(+d.count);const h2=ps.querySelector("h4");if(pc&&h2&&h2.textContent.replace(/^@/,"")===owner&&Number.isFinite(n)&&n>=0&&!pc.textContent.includes("followers"))pc.textContent+=" · "+n.toLocaleString()+" followers"; /* RS_BANK_FOLLOWERS_ACC7 sheet reused: slow count for previous creator must not append to creator now open */
             }).catch(()=>{});
         }
       }
@@ -9025,11 +9025,11 @@ td,th{overflow-wrap:anywhere}
       };
       img.src=URL.createObjectURL(f);
     });
-    const base=svWorkerBase();
-    if(base&&(myId()||myName())){
+    const base=svWorkerBase(),profOwner=myId()||myName(); /* RS_BANK_FOLLOWERS_ACC7 capture owner: overlay is reused, a slow count must not land on another profile/account */
+    if(base&&profOwner){
       try{
-        const r=await fetch(base+"/followers?owner="+encodeURIComponent(myId()||myName()),{cache:"no-cache"});
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");if(el)el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        const r=await fetch(base+"/followers?owner="+encodeURIComponent(profOwner),{cache:"no-cache"});
+        if(r.ok){const d=await r.json();const n=Math.floor(+d.count);const el=ov.querySelector("#ttFollowersCount2");const hd=ov.querySelector(".tt-ov-head b");if(el&&hd&&hd.textContent==="Profile"&&(myId()||myName())===profOwner&&Number.isFinite(n)&&n>=0)el.textContent=n.toLocaleString(); /* RS_BANK_FOLLOWERS_ACC7 */}
       }catch(e){}
     }
   }
@@ -9058,7 +9058,7 @@ td,th{overflow-wrap:anywhere}
     if(base){
       try{
         const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"}); /* RS_BANK_FOLLOWERS_ACC5 stale-response guard: a slow count for the previous profile must not land on the profile now open */
-        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");const h=ov.querySelector("h3");if(el&&(!h||h.textContent==="@"+owner))el.textContent=(Math.max(0,Math.floor(+d.count)||0)).toLocaleString();}
+        if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");const h=ov.querySelector("h3");const n=Math.floor(+d.count);if(el&&(!h||h.textContent==="@"+owner)&&Number.isFinite(n)&&n>=0)el.textContent=n.toLocaleString(); /* RS_BANK_FOLLOWERS_ACC7 */}
       }catch(e){}
     }
   }
@@ -10121,7 +10121,7 @@ async function rsBankFetchFollowers(){
   if(!owner||!base||base.includes("PASTE_")){rsBankFollowers=0;rsBankFollowersErr=false;if(document.getElementById("bankFollowers"))rsBankRender();return;}
   const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"});
   if(seq!==rsBankFollowersSeq)return;
-  if(r.ok){const d=await r.json();if(seq!==rsBankFollowersSeq)return;const n=Math.floor(+d.count);rsBankFollowers=Number.isFinite(n)&&n>0?n:0;rsBankFollowersErr=false;}
+  if(r.ok){const d=await r.json();if(seq!==rsBankFollowersSeq)return;const n=Math.floor(+d.count);if(Number.isFinite(n)&&n>=0){rsBankFollowers=n;rsBankFollowersErr=false;}else if(rsBankFollowers===null)rsBankFollowersErr=true; /* RS_BANK_FOLLOWERS_ACC7 malformed count unknown, never fake 0 */}
   else if(rsBankFollowers===null)rsBankFollowersErr=true;
   if(document.getElementById("bankFollowers"))rsBankRender();
   }catch(e){if(seq===rsBankFollowersSeq&&rsBankFollowers===null){rsBankFollowersErr=true;if(document.getElementById("bankFollowers"))rsBankRender();}}
