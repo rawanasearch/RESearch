@@ -917,9 +917,11 @@ export function lkTeacherResults(query) {
   const vertex = { title: "Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy", url: "https://vertexaca.lk/",
     snippet: "A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.", source: "curated-lk", date: "" };
   const bySubject = {
-    physics: [
+    physics: [ /* lk22 */
       { title: "RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes", url: "https://rwphysics.com/",
         snippet: "A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).", source: "curated-lk", date: "" },
+      { title: "AP.LK | Anuradha Perera — A/L Physics Classes", url: "https://ap.lk/",
+        snippet: "A/L Physics theory, revision and paper classes by Anuradha Perera, Sri Lanka — AP.LK.", source: "curated-lk", date: "" },
       vertex],
     chemistry: [
       { title: "Echem.lk | Amila Dasanayake — A/L Chemistry Classes", url: "https://echem.lk/",
@@ -1030,7 +1032,15 @@ export function lkLocalResults(q) {
   return [];
 }
 export function curatedIntentResults(query, page = 1) {
-  const q = normalizeQuery(query), intent = queryIntent(q);
+  const q = normalizeQuery(query);
+  // lk23: filetype:pdf physics sri lanka returned 0 live - intent was not
+  // "exam" (no exam words), so no curated hubs, and applyOperators hard-
+  // filters every non-.pdf Bing result. A filetype query naming a school
+  // subject is a past-paper/notes hunt: use the exam curated set (hubs
+  // survive the filetype filter, lk16b). Non-subject filetype unchanged.
+  const intent = /\bfiletype:(pdf|doc|docx|ppt|pptx|xls|xlsx)\b/.test(q)
+    && /\b(physics|chemistry|biology|maths|math|english|science|ict|accounting|economics)\b|භෞතික|රසායන|ජීව|ගණිත/.test(q)
+    ? "exam" : queryIntent(q); /* lk23 */
   if (page === 1) { const food = curatedFoodResults(query); if (food.length) return food; }
   if (page === 1) { const teachers = lkTeacherResults(q); if (teachers.length) return teachers; }
   if (page === 1) { const local = lkLocalResults(q); if (local.length) return local; } /* lk21 */
@@ -2770,7 +2780,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v50/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v52/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2793,7 +2803,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v59:lk:${query}`;
+  return `web_search:v61:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
