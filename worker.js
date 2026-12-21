@@ -3490,6 +3490,22 @@ async function markD1Limit(env) {
     JSON.stringify({ until })).catch(() => {});
   return until;
 }
+/* Queue health (crawl robot 5, queue-top-hosts-sample): queueTopHosts was
+   hardcoded [] (full GROUP BY host scan dropped for D1 read budget), so a
+   single host flooding the frontier was invisible. Sample only the next
+   300 frontier rows via the queue_pri index (stats are KV-cached 30 min,
+   so ~300 reads per recompute) and count hosts in JS, www/apex collapsed.
+   queueTopHostsSampled names the sample size so counts are never read as
+   whole-queue totals. */
+export function queueHostSample(rows, top = 5) {
+  const counts = new Map();
+  for (const r of rows || []) {
+    const h = hostKey(r?.url || r?.host || "");
+    if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h)) counts.set(h, (counts.get(h) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, top).map(([host, queued]) => ({ host, queued }));
+}
 let crawlStatsCache = { db: null, at: 0, value: null };
 export async function crawlStats(env) {
   if (env.DB && crawlStatsCache.db === env.DB && crawlStatsCache.value
@@ -3557,8 +3573,12 @@ export async function crawlStats(env) {
       const qAgg = await one("queueAgg",
         "SELECT COUNT(*) AS n, SUM(url LIKE '%://%.lk/%' OR url LIKE '%://%.lk') AS lk FROM crawl_queue");
       if (qAgg) queueSize = qAgg.n ?? 0;
-      var queueTopHosts = [], lkQueue = qAgg?.lk ?? null, lkQueueDomains = null,
+      var lkQueue = qAgg?.lk ?? null, lkQueueDomains = null,
         foreignQueue = lkQueue == null ? null : Math.max(0, queueSize - lkQueue);
+      var qSample = ((await env.DB.prepare(
+        "SELECT url FROM crawl_queue ORDER BY priority DESC, at ASC LIMIT 300")
+        .all().catch(() => ({ results: [] }))).results || []);
+      var queueTopHosts = queueHostSample(qSample), queueTopHostsSampled = qSample.length;
       var langRows = (await env.DB.prepare("SELECT lang, COUNT(*) AS n FROM pages GROUP BY lang").all().catch(() => ({ results: [] }))).results || [];
       var topHosts = ((await env.DB.prepare("SELECT host, COUNT(*) AS n, ROUND(SUM(authority),1) AS a FROM pages GROUP BY host ORDER BY a DESC, n DESC LIMIT 5").all().catch(() => ({ results: [] }))).results || [])
         .map((r) => ({ host: r.host, pages: r.n, authority: r.a || 0 }));
@@ -3587,14 +3607,15 @@ export async function crawlStats(env) {
     structuredPages: typeof structuredPages !== "undefined" ? structuredPages : null,
     dueRecrawl: typeof dueRecrawl !== "undefined" ? dueRecrawl : null,
     topHosts: typeof topHosts !== "undefined" ? topHosts : [],
-    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [], queuePruned: stats.queuePruned || 0,
+    queueTopHosts: typeof queueTopHosts !== "undefined" ? queueTopHosts : [],
+    queueTopHostsSampled: typeof queueTopHostsSampled !== "undefined" ? queueTopHostsSampled : 0, queuePruned: stats.queuePruned || 0,
     lkQueue: typeof lkQueue !== "undefined" ? lkQueue : null,
     lkQueueDomains: typeof lkQueueDomains !== "undefined" ? lkQueueDomains : null,
     foreignQueue: typeof foreignQueue !== "undefined" ? foreignQueue : null,
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
