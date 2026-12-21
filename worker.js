@@ -2848,8 +2848,8 @@ export async function indexPages(env, docs) {
         // Unchanged: back off x2 within the tier cap (news home 48h,
         // static inner 30d) so budget goes to pages that change.
         if (r.kind === "page") { const h = recrawlHours(r.url, ex.recrawl_h, false);
-          stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod) WHERE id = ?")
-            .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.id)); }
+          stmts.push(env.DB.prepare("UPDATE pages SET at = ?, recrawl_h = ?, next_crawl = ?, etag = COALESCE(?, etag), lastmod = COALESCE(?, lastmod), lang = COALESCE(NULLIF(lang, ''), ?) WHERE id = ?")
+            .bind(nowMs, h, nowMs + h * 3600000, r.etag, r.lastmod, r.lang, r.id)); }
         out.push({ indexed: false, reason: "unchanged", id: r.id, kind: r.kind }); continue;
       }
       const copy = r.kind === "page" ? hashCopies.get(r.host + "|" + r.hash) : null;
@@ -2884,7 +2884,10 @@ export async function indexPages(env, docs) {
   const existing = await Promise.all(live.map((r) => kv.get("page:" + r.id, "json").catch(() => null)));
   const out = [], shardTerms = new Map(); // shard -> Map(term -> [{id,s}])
   await Promise.all(live.map(async (r, i) => {
-    if (existing[i] && existing[i].hash === r.hash) { out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
+    if (existing[i] && existing[i].hash === r.hash) {
+      if (!existing[i].lang && r.lang)
+        await kv.put("page:" + r.id, JSON.stringify({ ...existing[i], lang: r.lang }));
+      out[i] = { indexed: false, reason: "unchanged", id: r.id }; return; }
     await kv.put("page:" + r.id, JSON.stringify({ ...r, terms: r.terms.map(([t]) => t) }));
     for (const [term, score] of r.terms) {
       const sh = idxShard(term);
@@ -3308,7 +3311,10 @@ export function extractStructured(html, baseUrl) {
     href: abs((m[0].match(/href=["']([^"']+)["']/i) || [])[1]) })).filter((a) => a.href);
   const feeds = alternates.filter((a) => /rss|atom/.test(a.type)).map((a) => a.href);
   const hreflangs = alternates.filter((a) => a.hreflang && a.hreflang !== "x-default").map((a) => a.href);
-  const htmlLang = ((doc.match(/<html[^>]+lang=["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
+  // Index quality (crawl robot 5, lang-backfill-locale): html lang in
+  // spaced/xml:lang forms, else og:locale (si_LK/ta_LK) or the
+  // content-language meta many LK themes emit instead of <html lang>.
+  let htmlLang = ((doc.match(/<html[^>]+(?:xml:)?lang\s*=\s*["']([^"']+)["']/i) || [])[1] || "").toLowerCase();
   const meta = (name) => decodeEnt((doc.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))
     || doc.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, "i")) || [])[1] || "");
   // Index quality (crawl robot 5): read EVERY JSON-LD entity (arrays and
@@ -3332,6 +3338,10 @@ export function extractStructured(html, baseUrl) {
     || entities.find((e) => e.headline || e.name) || entities[0] || {};
   const nameOf = (v) => typeof v === "string" ? v : (v?.name || (Array.isArray(v) ? nameOf(v[0]) : "") || "");
   const clean = (v) => decodeEnt(String(v || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  if (!htmlLang) htmlLang = (meta("og:locale")
+    || ((doc.match(/<meta[^>]+http-equiv=["']content-language["'][^>]+content=["']([^"']*)["']/i)
+      || doc.match(/<meta[^>]+content=["']([^"']*)["'][^>]+http-equiv=["']content-language["']/i) || [])[1] || ""))
+    .toLowerCase().replace("_", "-");
   const author = nameOf(ld.author) || nameOf(entities.find((e) => e.author)?.author);
   const published = ld.datePublished || entities.find((e) => e.datePublished)?.datePublished
     || meta("article:published_time") || meta("date") || "";
@@ -3854,7 +3864,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
