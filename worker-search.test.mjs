@@ -1584,18 +1584,37 @@ t("ranking9 by-state/gold-spot/state.gov/wiki-film dropped, LK kept",()=>{
 });
 console.log("ranking9 "+n+" passed");
 
-// ranking9b: thin-pool extras gate (worker freeWeb path).
-t("ranking9b isRankingJunk gates extras, LK/explicit-foreign kept", async () => {});
-{
-  const { isRankingJunk } = await import("./searchEntireWeb.js");
-  assert.equal(isRankingJunk({title:"The English Teacher",url:"https://en.wikipedia.org/wiki/The_English_Teacher",snippet:"1945 novel",source:"en.wikipedia.org"},"english teacher sri lanka"), true);
-  assert.equal(isRankingJunk({title:"Visas",url:"https://state.gov/visas/",snippet:"visa",source:"bing"},"visa sri lanka"), true);
-  assert.equal(isRankingJunk({title:"Visa policy of Sri Lanka",url:"https://en.wikipedia.org/wiki/Visa_policy_of_Sri_Lanka",snippet:"visa sri lanka",source:"wikipedia"},"visa sri lanka"), false);
-  assert.equal(isRankingJunk({title:"Visas",url:"https://state.gov/visas/",snippet:"us visa",source:"bing"},"us visa sri lanka"), false);
-  assert.equal(isRankingJunk({title:"Pay Your Bill - Golden State Water Company",url:"https://gswater.com/pay-your-bill",snippet:"pay your bill",source:"bing"},"water bill check sri lanka"), true);
-  assert.equal(isRankingJunk({title:"About PASSPort | MOCS - NYC.gov",url:"https://nyc.gov/site/mocs/passport/about-passport.page",snippet:"passport",source:"bing"},"passport sri lanka"), true);
-  assert.equal(isRankingJunk({title:"Department of Immigration",url:"https://immigration.gov.lk/",snippet:"passport sri lanka",source:"curated-lk"},"passport sri lanka"), false);
-  assert.equal(isRankingJunk({title:"About PASSPort",url:"https://nyc.gov/passport",snippet:"passport",source:"bing"},"us passport"), false);
-  assert.equal(isRankingJunk({title:"Mackenzie English",url:"https://mackenzieenglish.lk/",snippet:"english classes",source:"curated-lk"},"english teacher sri lanka"), false);
-  console.log("ranking9b gate ok");
-}
+// Entity robot run 8: curated panel fallback (slow cmb.ac.lk), divider
+// image dropped, tracking-junk daraz URL deferred.
+const { isTrackingJunkUrl, NAME_ENTITIES, cleanTrackingParams } = await import("./searchEntireWeb.js");
+t("entity8 tracking junk + divider image",()=>{
+  assert.ok(isTrackingJunkUrl("https://daraz.lk/classical-music?up_id=226950172&clickTrackInfo=ctr--0.0__pvid--abc&item_id=226950172&src=hp_categories&q=classical&version=v2&params=%7B%22catId%22%3A%223374%22%7D"));
+  assert.ok(!isTrackingJunkUrl("https://daraz.lk/about-us/"));
+  assert.ok(!isTrackingJunkUrl("https://cmb.ac.lk/contact-us/"));
+  const imgs=extractSiteImages(`<img alt="" class="divider-image" data-src="https://srilankacricket.lk/storage/2023/02/Line-4-1.png"><img src="data:image/png;base64,AAAA" data-src="/team-photo.jpg" width="800" alt="Team">`,"srilankacricket.lk","Sri Lanka Cricket");
+  assert.deepEqual(imgs.map(i=>i.thumb),["https://srilankacricket.lk/team-photo.jpg"]);
+  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"bing"});
+  const ranked=[mk("https://daraz.lk/",0),mk("https://daraz.lk/classical-music?up_id=1&clickTrackInfo=ctr--0.0__pvid--0123456789abcdef&item_id=1&src=hp&q=classical&version=v2&params=%7B%22a%22%3A1%7D",1),
+    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/classical/.test(x.url)));
+  assert.equal(out.length,ranked.length);
+});
+t("entity8 colombo curated fallback data",()=>{
+  const cmb=NAME_ENTITIES.find(e=>e.dom==="cmb.ac.lk");
+  assert.ok(cmb.image.includes("cmb.ac.lk"));
+  assert.ok(cmb.social.some(u=>u.includes("facebook.com/university.colombo")));
+  assert.ok(cmb.social.some(u=>u.includes("youtube.com/c/universitycolombo")));
+  assert.ok(cmb.pages.some(([u])=>u==="https://cmb.ac.lk/contact-us/"));
+  const slc=NAME_ENTITIES.find(e=>e.dom==="srilankacricket.lk");
+  assert.ok(!/Line-/.test(slc.image));
+});
+console.log("entity8 "+n+" passed");
+
+t("entity9 sitelink tracking params cleaned",()=>{
+  assert.equal(cleanTrackingParams("https://daraz.lk/contact-us/?scm=1003.4.icms-zebra-1.OTHER_2"),
+    "https://daraz.lk/contact-us/");
+  assert.equal(cleanTrackingParams("https://cmb.ac.lk/?s=admission&utm_source=x"),
+    "https://cmb.ac.lk/?s=admission");
+});
+console.log("entity9 "+n+" passed");

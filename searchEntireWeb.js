@@ -195,8 +195,11 @@ export const TEACHER_ENTITIES = [
    "sri lanka cricket" to only srilankacricket.lk pages, so panel entities
    skip the strict teacher/domain relevance gate. */
 export const NAME_ENTITIES = [
-  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"], peers: ["Sri Lanka national cricket team", "ICC", "Lanka Premier League", "Bangladesh Cricket Board", "Pakistan Cricket Board"] },
-  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"], desc: "The University of Colombo is a public research university in Colombo and the oldest institution of modern higher education in Sri Lanka, founded in 1921 as University College Colombo." },
+  { dom: "srilankacricket.lk", name: "Sri Lanka Cricket", type: "Cricket board · Sri Lanka", aliases: ["sri lanka cricket", "srilanka cricket", "slc cricket"], peers: ["Sri Lanka national cricket team", "ICC", "Lanka Premier League", "Bangladesh Cricket Board", "Pakistan Cricket Board"], image: "https://srilankacricket.lk/storage/2023/02/new-logo-new.png" },
+  { dom: "cmb.ac.lk", name: "University of Colombo", type: "University · Sri Lanka", aliases: ["university of colombo", "colombo university"], desc: "The University of Colombo is a public research university in Colombo and the oldest institution of modern higher education in Sri Lanka, founded in 1921 as University College Colombo.",
+    image: "https://cmb.ac.lk/wp-content/uploads/logo-web.png",
+    social: ["https://www.facebook.com/university.colombo", "https://www.instagram.com/colombouniversity", "https://twitter.com/ColomboUni", "https://www.youtube.com/c/universitycolombo"],
+    pages: [["https://cmb.ac.lk/contact-us/", "Contact Us"], ["https://cmb.ac.lk/about-us/", "About Us"], ["https://cmb.ac.lk/admissions/", "Admissions"], ["https://cmb.ac.lk/certificate-courses/", "Certificate Courses"]] },
   { dom: "pdn.ac.lk", name: "University of Peradeniya", type: "University · Sri Lanka", aliases: ["university of peradeniya", "peradeniya university"] },
   { dom: "sjp.ac.lk", name: "University of Sri Jayewardenepura", type: "University · Sri Lanka", aliases: ["university of sri jayewardenepura", "sri jayewardenepura university", "japura university"] },
   { dom: "kln.ac.lk", name: "University of Kelaniya", type: "University · Sri Lanka", aliases: ["university of kelaniya", "kelaniya university"] },
@@ -283,10 +286,20 @@ export function isGibberishShop(url) {
   const vowels = (slug.match(/[aeiou]/g) || []).length;
   return vowels / slug.length <= 0.15 || (/\d/.test(slug) && vowels / slug.length <= 0.25);
 }
+export function cleanTrackingParams(url) {
+  let u; try { u = new URL(url); } catch { return url; }
+  for (const k of [...u.searchParams.keys()])
+    if (/^(scm|spm|clickTrackInfo|up_id|item_id|utm_.*|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k);
+  return u.toString();
+}
+export function isTrackingJunkUrl(url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  return /clickTrackInfo|up_id|item_id|spm_id|scm=/.test(u.search) && u.search.length > 80;
+}
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
   if (!ent?.panel || ranked.length <= 10) return ranked;
-  const isSib = (x) => x.source !== "official-site" && (isSiblingResult(ent, x.url) || isGibberishShop(x.url));
+  const isSib = (x) => x.source !== "official-site" && (isSiblingResult(ent, x.url) || isGibberishShop(x.url) || isTrackingJunkUrl(x.url));
   const keep = ranked.filter((x) => !isSib(x));
   if (keep.length < 10) return ranked;
   return [...keep, ...ranked.filter(isSib)];
@@ -1103,7 +1116,7 @@ export function extractSiteImages(html, dom, brand = "") {
   const add = (src, title) => {
     let u; try { u = new URL(decodeEntities(src || ""), `https://${dom}/`); } catch { return; }
     if (!/^https?:$/.test(u.protocol) || /\.(svg|ico|gif)(\?|$)/i.test(u.pathname)) return;
-    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb)|og[-_]?default|vote\d|vote[-_]?for|campaign)/i.test(u.pathname)) return;
+    if (/(logo|icon|favicon|sprite|pixel|avatar-\d|emoji|placeholder|dummy|no[-_]?image|default[-_]?(image|thumb)|og[-_]?default|vote\d|vote[-_]?for|campaign|divider|separator|spacer|(^|[-_/])line[-_]?\d)/i.test(u.pathname)) return;
     const k = u.toString(); if (seen.has(k)) return; seen.add(k);
     out.push({ title: title || brand || dom, url: `https://${dom}/`, thumb: k, source: "official-image" });
   };
@@ -1111,8 +1124,11 @@ export function extractSiteImages(html, dom, brand = "") {
   if (og) add(og, brand);
   for (const m of String(html || "").matchAll(/<img[^>]+>/gi)) {
     const tag = m[0];
-    const src = (tag.match(/(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1];
+    let src = (tag.match(/(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1];
+    if (!src || src.startsWith("data:"))
+      src = (tag.match(/(?:data-src|data-lazy-src)=["']([^"']+)["']/i) || [])[1];
     if (!src || src.startsWith("data:")) continue;
+    if (/divider/i.test(tag)) continue;
     const alt = stripTags((tag.match(/alt=["']([^"']*)["']/i) || [])[1] || "");
     const w = +((tag.match(/width=["']?(\d+)/i) || [])[1] || 0);
     if (w && w < 120) continue;
@@ -1209,8 +1225,18 @@ export async function fetchDomainSite(query, page = 1) {
   // Brand name tokens (e.g. roshan, wickramaarachchi) for strict relevance of social/video results.
   const brandTerms = [...new Set([...tokenize(home.title).filter((t) => t.length > 3), ...(ent.person || [])])];
   const intent = entityIntent(query);
-  const { pages: navPages, social: rawSocial } = extractSiteLinks(html, dom, !!intent);
-  const social = filterOfficialSocial(rawSocial, brand, dom, ent.person || []);
+  const curated = NAME_ENTITIES.find((e) => e.dom === dom) || null;
+  const extracted = extractSiteLinks(html, dom, !!intent);
+  const navPages = extracted.pages.length ? extracted.pages
+    : (curated?.pages || []).map(([url, text]) => ({ url, text }));
+  let social = filterOfficialSocial(extracted.social, brand, dom, ent.person || []);
+  if (curated?.social?.length) {
+    const have = new Set(social.map((x) => { try { return new URL(x.url).hostname.replace(/^(www|web|m)\./, ""); } catch { return ""; } }));
+    for (const url of curated.social) {
+      const host = new URL(url).hostname.replace(/^(www|web|m)\./, "");
+      if (!have.has(host)) social.push({ url, host, text: brand });
+    }
+  }
   const [sitemapPages, videos] = await Promise.all([
     fetchSitemapPages(dom),
     page === 1 && social.some((x) => /youtube/.test(x.host))
@@ -1223,7 +1249,7 @@ export async function fetchDomainSite(query, page = 1) {
     const k = pg.url.split("?")[0].replace(/\/$/, ""); if (seen.has(k)) continue; seen.add(k);
     const t = pg.text && pg.text.length > 2 && !/^(home|menu|more|click|read)$/i.test(pg.text) ? pg.text : slugTitle(pg.url);
     if (!t) continue;
-    allPages.push({ title: `${t} | ${brand}`, url: pg.url,
+    allPages.push({ title: `${t} | ${brand}`, url: cleanTrackingParams(pg.url),
       snippet: `${brand} (${dom}) — ${slugTitle(pg.url) || t}`, source: "official-page", date: "" });
   }
   if (intent) allPages.sort((a, b) => (isIntentPage(b, query) ? 1 : 0) - (isIntentPage(a, query) ? 1 : 0));
@@ -1235,7 +1261,8 @@ export async function fetchDomainSite(query, page = 1) {
   })) : [];
   return { home: page === 1 ? home : null, items: [...pageItems, ...socialItems, ...videos],
     brand, brandTerms, totalPages: allPages.length, perPage,
-    images: page === 1 ? extractSiteImages(html, dom, brand) : [], social: socialItems, videos };
+    images: page === 1 ? extractSiteImages(html, dom, brand) : [], social: socialItems, videos,
+    panelImage: curated?.image || "" };
 }
 export async function fetchDomainHome(query) {
   const site = await fetchDomainSite(query, 1).catch(() => null);
@@ -2054,21 +2081,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com|golden state|gswater\.com|nyc\.gov|city of new york/i; /* ranking13 */
-export function isRankingJunk(it, query) { /* ranking9b */
-  if (!it || it.source === "curated-lk") return false;
-  if (!(lkOfficialResults(query).length || lkTeacherResults(query).length)) return false;
-  const nq = normalizeQuery(query);
-  if (/\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq)) return false;
-  const hay = `${it.title || ""} ${it.snippet || ""} ${it.url || ""}`;
-  let host = ""; try { host = new URL(it.url).hostname; } catch {}
-  if (/sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay)) return false;
-  if (/\.lk$/i.test(host)) return false;
-  return FOREIGN_UTILITY_JUNK.test(hay) || /\.gov$/i.test(host) /* ranking13: foreign gov (nyc.gov passport) junk on LK utility */
-    || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
-        && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host))
-    || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host));
-}
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
 export function rankResults(items, query, brandTerms = []) {
   const panelEnt = entityOfQuery(query);
   const lkUtility = lkOfficialResults(query).length > 0 || lkTeacherResults(query).length > 0; /* ranking9 */
@@ -2157,7 +2170,6 @@ export function rankResults(items, query, brandTerms = []) {
               || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
                   && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host)) /* ranking8 */
               || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
-              || /\.gov$/i.test(host) /* ranking13 */
               || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host)))) /* ranking9 */
         drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
@@ -2528,7 +2540,7 @@ async function runUpstream(query, env, page = 1) {
       subject: ent.subject || "", officialUrl: site.home.url,
       description: panelDescription(site.home.snippet, ent),
       peopleAlsoSearchFor: peopleAlsoSearchFor(ent),
-      image: (site.images || [])[0]?.thumb || "",
+      image: (site.images || [])[0]?.thumb || site.panelImage || "",
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
       images: (site.images || []).slice(0, 12),
@@ -2562,7 +2574,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v45:lk:${query}`;
+  return `web_search:v46:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
