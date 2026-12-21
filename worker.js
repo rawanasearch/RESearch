@@ -2749,7 +2749,7 @@ export async function indexPages(env, docs) {
       }
       // Changed: halve interval to the tier floor; new: tier fresh.
       const h = recrawlHours(r.url, ex?.recrawl_h, true, !ex);
-      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=excluded.etag,lastmod=excluded.lastmod")
+      stmts.push(env.DB.prepare("INSERT INTO pages (id,url,title,desc,snippet,host,hash,at,kind,image,content_type,lang,published,structured,changes,recrawl_h,next_crawl,etag,lastmod) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,desc=excluded.desc,snippet=excluded.snippet,host=excluded.host,hash=excluded.hash,at=excluded.at,kind=excluded.kind,image=excluded.image,content_type=excluded.content_type,lang=excluded.lang,published=excluded.published,structured=excluded.structured,changes=COALESCE(pages.changes,0)+1,recrawl_h=excluded.recrawl_h,next_crawl=excluded.next_crawl,etag=CASE WHEN excluded.kind='page' THEN excluded.etag ELSE COALESCE(excluded.etag,pages.etag) END,lastmod=CASE WHEN excluded.kind='page' THEN excluded.lastmod ELSE COALESCE(excluded.lastmod,pages.lastmod) END")
         .bind(r.id, r.url, r.title, r.desc, r.snippet, r.host, r.hash, Date.parse(r.at), r.kind, r.image, r.contentType, r.lang, r.published, r.structured, ex ? 1 : 0, h, nowMs + h * 3600000, r.etag, r.lastmod));
       stmts.push(env.DB.prepare("DELETE FROM postings WHERE page_id = ?").bind(r.id));
       for (const [term, score] of r.terms)
@@ -2962,6 +2962,23 @@ export function sitemapFallbackUrls(origin, robots) {
 export function feedCandidateUrls(origin, declared) {
   const list = [...new Set((declared || []).filter(Boolean))];
   return list.length ? list.slice(0, 2) : [origin + "/feed/"];
+}
+/* Conditional GET across redirects (freshness + free-tier budget): LK
+   sites chain http->https, www->apex and trailing-slash 301s, so sending
+   validators only on hop 0 meant the final page was always downloaded in
+   full and re-index attempted, even when unchanged (last live run:
+   1 notModified of 22). Validators now travel across SAME-SITE hops
+   (www/apex twins count as one site) so the final URL can answer 304.
+   Cross-host redirects get NO validators: an ETag/Last-Modified minted by
+   one server must never 304 another server's different page. */
+export function conditionalHeaders(validators, url, origHost) {
+  const cond = {};
+  if (!validators?.etag && !validators?.lastmod) return cond;
+  let host = ""; try { host = new URL(url).hostname; } catch { return cond; }
+  if (hostKey(host) !== hostKey(origHost)) return cond;
+  if (validators.etag) cond["If-None-Match"] = validators.etag;
+  if (validators.lastmod) cond["If-Modified-Since"] = validators.lastmod;
+  return cond;
 }
 async function discoverSitemap(env, origin, robots) {
   // Subrequest budget: max 2 candidates + 2 sub-sitemaps per host, and
@@ -3255,9 +3272,11 @@ export async function crawlOne(env, item, opts = {}) {
   if (!robotsAllowed(robots.rules, u.pathname + u.search)) return { url: item.url, skipped: "robots" };
   const kind = fileKind(u.toString());
   if (kind) { // document: HEAD metadata only, never download the body
-    let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA } }, 8000);
+    const cond = conditionalHeaders(opts.validators, u.toString(), origHost);
+    let r = await fetchT(u.toString(), { method: "HEAD", redirect: "follow", headers: { "User-Agent": BOT_UA, ...cond } }, 8000);
     if (r.status === 405 || r.status === 501)
-      r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0" } }, 8000);
+      r = await fetchT(u.toString(), { redirect: "follow", headers: { "User-Agent": BOT_UA, Range: "bytes=0-0", ...cond } }, 8000);
+    if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if (r.status === 429 || r.status >= 500) return { url: item.url, skipped: "http " + r.status, retry: true, status: r.status,
       retryAfterMs: (r.status === 429 || r.status === 503) ? parseRetryAfter(r.headers.get("retry-after")) : 0 };
     if (r.status === 404 || r.status === 410) return { url: item.url, skipped: "http " + r.status, remove: true, delay: robots.delay, depth: item.depth || 0 };
@@ -3267,6 +3286,7 @@ export async function crawlOne(env, item, opts = {}) {
     const size = parseInt(r.headers.get("content-length") || "0", 10) || 0;
     const title = fileTitle(u.toString()) || u.toString();
     const doc = { url: u.toString(), title, kind,
+      etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "",
       contentType: r.headers.get("content-type") || "",
       description: `${kind.toUpperCase()} file${size ? " • " + Math.round(size / 1024) + " KB" : ""} • ${u.hostname}`,
       text: `${title} ${u.hostname}` };
@@ -3281,9 +3301,7 @@ export async function crawlOne(env, item, opts = {}) {
   // 5 hops balances that against the free subrequest budget.
   let permanentRedirect = false;
   for (let hop = 0; hop <= 5; hop++) {
-    const cond = {};
-    if (hop === 0 && opts.validators?.etag) cond["If-None-Match"] = opts.validators.etag;
-    if (hop === 0 && opts.validators?.lastmod) cond["If-Modified-Since"] = opts.validators.lastmod;
+    const cond = conditionalHeaders(opts.validators, u.toString(), origHost);
     const r = await fetchT(u.toString(), { redirect: "manual", headers: { "User-Agent": BOT_UA, "Accept": "text/html,application/xhtml+xml", ...cond } }, 8000);
     if (r.status === 304) return { url: item.url, skipped: "not-modified", notModified: true, delay: robots.delay, depth: item.depth || 0 };
     if ([301, 302, 303, 307, 308].includes(r.status)) {
@@ -3319,6 +3337,7 @@ export async function crawlOne(env, item, opts = {}) {
         return { url: item.url, skipped: "noindex", remove: true, delay: robots.delay, depth: item.depth || 0 };
       const title = fileTitle(u.toString()) || u.hostname;
       const doc = { url: u.toString(), title, kind: "pdf", contentType: ct,
+        etag: r.headers.get("etag") || "", lastmod: r.headers.get("last-modified") || "",
         description: `Document • ${u.hostname}`, text: `${title} ${u.hostname}` };
       if (opts.deferIndex) return { url: doc.url, doc, links: [], sitemapUrls: [], metaDocs: [], fileUrls: [], delay: robots.delay, depth: item.depth || 0 };
       const res = await indexPage(env, doc);
@@ -3643,7 +3662,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "conditional-get-redirect-fresh"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
