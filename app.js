@@ -9280,7 +9280,7 @@ document.addEventListener("click",e=>{
    pill ekai back/forward arrows ekai ain karanna. Home eke weather thiyanawa. */
 (function(){try{
   var st=document.createElement("style");
-  st.textContent="/* rs-searchclean1 */#res .rh .nav-grp{display:none!important}body.rs-searching #wx,body.rs-searching .top .nav-grp{display:none!important}";
+  st.textContent="/* rs-searchclean2: back/forward arrows search page eke pennanna (Madusara 2026-12-21), weather pill witharak hide */body.rs-searching #wx{display:none!important}";
   document.head.appendChild(st);
   var res=document.getElementById("res");if(!res)return;
   var sync=function(){document.body.classList.toggle("rs-searching",res.style.display==="block");};
