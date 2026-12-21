@@ -1311,3 +1311,23 @@ console.log("lang-backfill-locale " + n + " passed");
   assert.ok(sitemapLastmodTrust(stamped).every((e) => !e.lastmod), "uniform stamp across zones distrusted");
   console.log("sitemap-lastmod-tz-sort ok");
 }
+
+// sitemap-feed-cdata-fresh: CDATA loc/lastmod/pubDate must parse newest-first
+{
+  const sm = parseSitemap(`<urlset>
+    <url><loc><![CDATA[https://ex.lk/new]]></loc><lastmod><![CDATA[2026-12-21T15:00:00Z]]></lastmod></url>
+    <url><loc>https://ex.lk/old</loc><lastmod>2026-12-20</lastmod></url>
+  </urlset>`);
+  assert.equal(sm.length, 2, "CDATA sitemap entry kept");
+  assert.equal(sm[0].url, "https://ex.lk/new", "CDATA lastmod newest first");
+  assert.equal(sm[0].lastmod, "2026-12-21T15:00:00Z", "CDATA lastmod value clean");
+  const bare = parseSitemap(`<sitemapindex><sitemap><loc><![CDATA[https://ex.lk/news-sitemap.xml]]></loc></sitemap></sitemapindex>`);
+  assert.equal(bare[0].url, "https://ex.lk/news-sitemap.xml", "CDATA child sitemap loc kept");
+  const feed = parseFeed(`<rss><channel>
+    <item><link>https://ex.lk/new</link><pubDate><![CDATA[Mon, 21 Dec 2026 15:00:00 GMT]]></pubDate></item>
+    <item><link>https://ex.lk/old</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item>
+  </channel></rss>`);
+  assert.equal(feed[0].url, "https://ex.lk/new", "CDATA pubDate newest first");
+  assert.ok(feed[0].at > 0, "CDATA pubDate parsed");
+  console.log("sitemap-feed-cdata-fresh ok");
+}
