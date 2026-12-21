@@ -1331,3 +1331,18 @@ console.log("lang-backfill-locale " + n + " passed");
   assert.ok(feed[0].at > 0, "CDATA pubDate parsed");
   console.log("sitemap-feed-cdata-fresh ok");
 }
+
+// lk-institution-seeds-v4 (crawl2): official/daily-life seeds + .com LK hosts
+await t("lk-institution-seeds-v4 seeds + com hosts LK-relevant", async () => {
+  assert.ok(CRAWL_SEED_VERSION >= 8, "seed version bumped v4: " + CRAWL_SEED_VERSION);
+  const st = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(st.seeds >= 128, "seed count grew v4: " + st.seeds);
+  assert.ok(st.abilities.includes("lk-institution-seeds-v4"));
+  for (const h of ["asirihealth.com", "durdans.com", "nationstrust.com",
+    "ndbbank.com", "lankapropertyweb.com", "cargillsonline.com",
+    "srilankabusiness.com"])
+    assert.ok(isLkRelevantUrl("https://www." + h + "/"), h + " LK-relevant");
+  assert.ok(crawlPriority("https://www.asirihealth.com/", 0, "seed")
+    > crawlPriority("https://example.com/", 0, "seed"), "LK .com seed beats foreign");
+});
+console.log("lk-seeds-v4 " + n + " passed");

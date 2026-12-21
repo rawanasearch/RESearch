@@ -2317,11 +2317,22 @@ const CRAWL_SEEDS = [
   "https://www.uwu.ac.lk/", "https://www.ocu.ac.lk/",
   "https://www.drp.gov.lk/", "https://www.labourdept.gov.lk/",
   "https://www.supremecourt.lk/",
+  // lk-institution-seeds-v4 (crawl robot 2, verified live 2026-12-21):
+  // official statistics/posts/disaster/fuel, Sinhala news, IIT, and the
+  // big LK daily-life sites on .com domains *.lk discovery cannot see
+  "https://www.statistics.gov.lk/", "https://www.slpost.gov.lk/",
+  "https://www.dmc.gov.lk/", "https://ceypetco.gov.lk/",
+  "https://www.mawbima.lk/", "https://www.aruna.lk/",
+  "https://www.iit.ac.lk/",
+  "https://www.asirihealth.com/", "https://www.durdans.com/",
+  "https://www.nationstrust.com/", "https://www.ndbbank.com/",
+  "https://www.lankapropertyweb.com/", "https://www.cargillsonline.com/",
+  "https://www.srilankabusiness.com/",
 ];
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 7; /* lk-discovery-cc-fresh: seed dedupe + teacher-seeds-v6 requeue (crawl2) */
+export const CRAWL_SEED_VERSION = 8; /* lk-institution-seeds-v4 (crawl2) */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2368,7 +2379,9 @@ export function isTeacherHost(host) {
    behind every LK page in the frontier. */
 export const LK_RELEVANT_HOSTS = ["srilanka.travel", "economynext.com", "abans.com",
   "keellssuper.com", "srilankan.com", "riyasewana.com", "si.wikipedia.org", "ta.wikipedia.org",
-  "kapruka.com", "autolanka.com", "xpress.jobs", "tamilwin.com"]; /* lk-seeds-v3 */
+  "kapruka.com", "autolanka.com", "xpress.jobs", "tamilwin.com",
+  "asirihealth.com", "durdans.com", "nationstrust.com", "ndbbank.com",
+  "lankapropertyweb.com", "cargillsonline.com", "srilankabusiness.com"]; /* lk-seeds-v4 */
 export function isLkRelevantUrl(urlOrHost) {
   let h = String(urlOrHost || "").toLowerCase(), path = "";
   try { if (h.includes("://")) { const u = new URL(h); h = u.hostname; path = u.pathname; } } catch {}
@@ -3889,7 +3902,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort", "sitemap-feed-cdata-fresh"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort", "sitemap-feed-cdata-fresh", "lk-institution-seeds-v4"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
