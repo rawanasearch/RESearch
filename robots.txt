@@ -1,28 +1,22 @@
-# RESearch robots.txt
-# Search engines are allowed to crawl public pages.
+# robots.txt for RESearch. Crawlers read this file from the site root (https://research.lk/robots.txt).
 
-User-agent: Googlebot
-Allow: /
+# RESearchBot: public pages only, politely
+User-agent: RESearchBot
 Disallow: /admin.html
 Disallow: /places-admin.html
-Disallow: /*?q=
-
-User-agent: Bingbot
+Disallow: /shorts/
+Disallow: /my/
+Disallow: /auth/
+Disallow: /api/
 Allow: /
-Disallow: /admin.html
-Disallow: /places-admin.html
-Disallow: /*?q=
+Crawl-delay: 2
 
-User-agent: DuckDuckBot
-Allow: /
-Disallow: /admin.html
-Disallow: /places-admin.html
-Disallow: /*?q=
-
+# All other crawlers
 User-agent: *
-Allow: /
 Disallow: /admin.html
 Disallow: /places-admin.html
-Disallow: /*?q=
-
-Sitemap: https://research.lk/sitemap.xml
+Disallow: /shorts/
+Disallow: /my/
+Disallow: /auth/
+Disallow: /api/
+Allow: /
