@@ -2195,11 +2195,19 @@ const CRAWL_SEEDS = [
   "https://www.divaina.lk/", "https://www.virakesari.lk/", "https://www.tamilmirror.lk/",
   "https://xpress.jobs/", "https://pickme.lk/", "https://www.kapruka.com/",
   "https://www.autolanka.com/", "https://www.hitad.lk/", "https://www.glomark.lk/",
+  // lk-institution-seeds-v3 (crawl robot 2, verified 2026-12-21): Tamil news
+  // (ta pages were 12/980), missing banks/universities/official services
+  "https://www.thinakaran.lk/", "https://www.tamilwin.com/",
+  "https://www.tamilmirror.lk/", "https://www.virakesari.lk/",
+  "https://www.combank.lk/", "https://www.dfcc.lk/", "https://www.seylan.lk/",
+  "https://www.uwu.ac.lk/", "https://www.ocu.ac.lk/",
+  "https://www.drp.gov.lk/", "https://www.labourdept.gov.lk/",
+  "https://www.supremecourt.lk/",
 ];
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 5; /* teacher-seeds-v5: accounting+economics teacher sites (crawl3) */
+export const CRAWL_SEED_VERSION = 6; /* lk-institution-seeds-v3: Tamil/banks/universities/official (crawl2) */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2244,7 +2252,7 @@ export function isTeacherHost(host) {
    behind every LK page in the frontier. */
 export const LK_RELEVANT_HOSTS = ["srilanka.travel", "economynext.com", "abans.com",
   "keellssuper.com", "srilankan.com", "riyasewana.com", "si.wikipedia.org", "ta.wikipedia.org",
-  "kapruka.com", "autolanka.com", "xpress.jobs"];
+  "kapruka.com", "autolanka.com", "xpress.jobs", "tamilwin.com"]; /* lk-seeds-v3 */
 export function isLkRelevantUrl(urlOrHost) {
   let h = String(urlOrHost || "").toLowerCase(), path = "";
   try { if (h.includes("://")) { const u = new URL(h); h = u.hostname; path = u.pathname; } } catch {}
@@ -3635,7 +3643,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,

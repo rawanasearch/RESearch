@@ -1114,3 +1114,14 @@ await t("crawl1 run20: frontier window host diversity", async () => {
   assert.ok(stt.abilities.includes("frontier-window-host-diversity"));
 });
 console.log(n + " passed");
+
+// lk-institution-seeds-v3 (crawl2): Tamil/bank/university/official seeds
+await t("lk-institution-seeds-v3 seeds + tamilwin LK-relevant", async () => {
+  assert.ok(CRAWL_SEED_VERSION >= 5);
+  const st = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(st.seeds >= 116, "seed count grew v3: " + st.seeds);
+  assert.ok(st.abilities.includes("lk-institution-seeds-v3"));
+  assert.equal(isLkRelevantUrl("https://www.tamilwin.com/news"), true);
+  assert.equal(isLkRelevantUrl("https://www.thinakaran.lk/"), true);
+});
+console.log("lk-seeds-v3 " + n + " passed");
