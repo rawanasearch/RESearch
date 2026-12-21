@@ -1759,7 +1759,7 @@ t("lk19 curated teacher order kept, university junk sinks",()=>{
     "best physics teacher in sri lanka");
   assert.equal(r[0].url,"https://rwphysics.com/");
   assert.equal(r[1].url,"https://vertexaca.lk/");
-  assert.equal(r[r.length-1].url,"https://vau.ac.lk/workshop");
+  assert.ok(!r.some((x)=>x.url.includes("vau.ac.lk"))); /* lk20 dropped */
   assert.equal(irj19({title:"Graduate studies",url:"https://grad.jfn.ac.lk/",snippet:"economics teacher sri lanka"},"best economics teacher in sri lanka"),true);
   assert.equal(irj19({title:"Economics lecturer",url:"https://pdn.ac.lk/",snippet:"university economics lecturer sri lanka"},"university economics lecturer sri lanka"),false);
 });
@@ -1780,3 +1780,14 @@ t("entity16 cleanSitelinks dedupes + relabels login",()=>{
     ["2026 Revision | Amila Dasanayake","2025 Results Web | Amila Dasanayake","Login"]);
 });
 console.log("entity16 "+n+" passed");
+
+t("lk20 ac.lk dropped on teacher query, kept for lecturer",()=>{
+  const pool=[
+    {title:"A/L Economics Classes Sri Lanka",url:"https://panthi.lk/",snippet:"economics teacher sri lanka",source:"curated-lk"},
+    {title:"Teacher Day Celebration",url:"https://grad.jfn.ac.lk/?p=1",snippet:"economics teacher sri lanka"}];
+  const r=rankResults(pool,"best economics teacher in sri lanka");
+  assert.equal(r.length,1); assert.equal(r[0].url,"https://panthi.lk/");
+  const r2=rankResults(pool,"university economics lecturer sri lanka");
+  assert.ok(r2.some((x)=>x.url.includes("jfn.ac.lk")));
+});
+console.log("lk20 "+n+" passed");

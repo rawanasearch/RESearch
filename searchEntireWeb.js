@@ -2291,8 +2291,8 @@ export function rankResults(items, query, brandTerms = []) {
       const lkSignal = /sri lanka|\blk\b|ceylon|colombo|sinhala|dialog|mobitel|ceb\b/i.test(hay)
         || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
       if (!lkSignal && !/\.lk$/i.test(host) && !/wikipedia\.org$/i.test(host)) score -= 90;
-      if (/\b(teachers?|classes|tuition)\b/.test(nq) && /\.ac\.lk$/i.test(host) /* lk19 university junk on teacher query */
-          && !/university|lecturer|professor/.test(nq)) score -= 120;
+      if (/\b(teachers?|classes|tuition)\b/.test(nq) && /\.ac\.lk$/i.test(host) /* lk20 drop, sink was not enough on thin pool */
+          && !/university|lecturer|professor/.test(nq)) drop = true;
       if (lkOfficialResults(query).length > 0 /* lk16b */
           && (/(^|\.)youtube\.com$/i.test(host) || /wikipedia\.org$/i.test(host))
           && !/\b(teachers?|classes|tuition|video|song|music)\b/.test(nq)) score -= 130;
@@ -2692,7 +2692,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v46/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v47/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2715,7 +2715,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v55:lk:${query}`;
+  return `web_search:v56:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
