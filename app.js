@@ -4095,6 +4095,140 @@ function rsCricketIn(iso){
   return " · thawa "+Math.floor(h/24)+"d "+(h%24)+"h";
 }
 let rsCricketData=null,rsCricketFilter="all",rsCricketTimer=null;const rsCricketExpanded={};
+
+/* ===== RS_CRICKET_VIDEO1: match live-video sites + YouTube highlights inside RESearch =====
+   Madusara 2026-12-21 19:07: live matches balala update + match ekata adala
+   live video site saha YouTube video RESearch ekema play wenna ona.
+   Videos: existing Worker ?type=video (keyless) queried by team names,
+   official channels first, junk (gameplay/fan commentary) filtered.
+   Tap thumbnail -> youtube-nocookie embed plays inside the Cricket tab.
+   Official live-watch links only (boards/ICC/broadcasters) — never pirated
+   streams; if no official free live video, honest Singlish note + highlights. */
+const rsCkVidCache={},rsCkVidOpen={};
+const RS_CK_OFFICIAL_CH=/sri lanka cricket|^icc|icc cricket|asian cricket council|espncricinfo|cricbuzz|willow|bcci|england & wales cricket|ecb|cricket australia|pakistan cricket|pcb|cricket south africa|new zealand cricket|windies cricket|bangladesh cricket|afghanistan cricket|zimbabwe cricket|cricket ireland|sky sports|star sports|sony sports|ten sports|dialog|hutch|peo ?tv|supersport|fox cricket|7cricket|tnt sports/i;
+const RS_CK_JUNK=/gameplay|cricket ?2[0-9]|fan commentary|live score only|score only|prediction|astrology|betting|dream11|fantasy tips/i;
+function rsCkYtId(v){const m=String((v&&v.url)||"").match(/[?&]v=([A-Za-z0-9_-]{6,})/)||String((v&&v.url)||"").match(/youtu\.be\/([A-Za-z0-9_-]{6,})/);return m?m[1]:(v&&/^[A-Za-z0-9_-]{6,}$/.test(v.id||"")?v.id:"");}
+function rsCricketOfficialLinks(m){
+  const names=m.teams.map(t=>t.name.toLowerCase());
+  const links=[];
+  for(const [label,url] of CRICKET_TEAMS){
+    const key=label.replace(/^[^\w]+/,"").trim().toLowerCase();
+    if(names.some(n=>n.includes(key)||key.includes(n)))links.push(`<a href="${esc(url)}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;text-decoration:none">🏛️ ${esc(label.replace(/^[^\w]+/,"").trim())} official ↗</a>`);
+  }
+  if(/icc|world cup|asia cup|champions trophy|t20 world/i.test(m.series+" "+m.name))links.push(`<a href="https://www.icc-cricket.com" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;text-decoration:none">🏛️ ICC official ↗</a>`);
+  return links.slice(0,2).join("");
+}
+function rsCricketVideoHtml(m){
+  const key=m.id||m.name;
+  const open=!!rsCkVidOpen[key];
+  const q=m.teams.map(t=>t.name).join(" vs ")+" cricket "+(m.status==="in"?"live highlights":"highlights");
+  const ytSearch="https://www.youtube.com/results?search_query="+encodeURIComponent(q);
+  let body="";
+  if(open){
+    const vids=rsCkVidCache[key];
+    if(vids===undefined)body='<p class="mu" style="font-size:12px;margin:6px 0 0">⏳ Videos load වෙනවා…</p>';
+    else if(!vids.length)body=`<p class="mu" style="font-size:12px;margin:6px 0 0">Me match ekata official YouTube video ekak thama hambune na. <a href="${ytSearch}" target="_blank" rel="noopener">YouTube eke balanna ↗</a></p>`;
+    else body='<div style="display:grid;gap:8px;margin-top:8px">'+vids.map(v=>`
+      <div class="ck-vid" data-ck-vid="${esc(v.id)}" style="border:1px solid var(--bd);border-radius:12px;overflow:hidden">
+        <button type="button" data-ck-play="${esc(v.id)}" style="display:block;width:100%;padding:0;border:0;background:#000;cursor:pointer;position:relative">
+          <img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" alt="" loading="lazy" style="display:block;width:100%;aspect-ratio:16/9;object-fit:cover">
+          <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:44px;text-shadow:0 2px 10px rgba(0,0,0,.7)">▶</span>
+        </button>
+        <div style="padding:8px 10px;font-size:13px"><b>${esc(v.title)}</b><br><span class="mu" style="font-size:12px">${esc(v.channel)}${v.duration?" · "+esc(v.duration):""}${v.ageText?" · "+esc(v.ageText):""}</span>
+        <br><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener" style="font-size:12px">Play wenne nathnam YouTube eke balanna ↗</a></div>
+      </div>`).join("")+"</div>";
+  }
+  return `<div style="margin-top:8px;border-top:1px solid var(--bd);padding-top:8px">
+    <button type="button" class="btn" data-ck-videos="${esc(key)}" style="min-height:44px;border-radius:999px;padding:10px 16px;font-weight:700">${open?"▲ Videos wahanna":m.status==="in"?"🔴 LIVE balanna / Highlights":"▶ Highlights balanna"}</button>
+    ${m.status==="in"?'<p class="mu" style="font-size:12px;margin:6px 0 0">Official free live video ekak thiyanawada kiyana eka match eke rights anuwa wenas wenawa. Official site link eken balanna, nathnam highlights methana play karanna.</p>':""}
+    ${body}</div>`;
+}
+async function rsCricketLoadVideos(m){
+  const key=m.id||m.name;
+  if(rsCkVidCache[key]!==undefined)return;
+  const q=m.teams.map(t=>t.name).join(" vs ")+" cricket highlights";
+  let vids=[];
+  try{
+    const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
+    if(wb){
+      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
+      const d=await r.json();
+      const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
+      vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
+        .filter(v=>v.id&&!RS_CK_JUNK.test(v.title+" "+v.channel))
+        .filter(v=>teamWords.some(w=>(v.title+" "+v.channel).toLowerCase().includes(w)))
+        .sort((a,b)=>(RS_CK_OFFICIAL_CH.test(b.channel)-RS_CK_OFFICIAL_CH.test(a.channel)))
+        .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i)
+        .slice(0,4);
+    }
+  }catch(e){vids=[];}
+  rsCkVidCache[key]=vids;
+  if(document.getElementById("ck-matches")&&!document.querySelector("#ck-matches iframe"))rsCricketRender();
+}
+/* RS_CRICKET_LIVEWATCH2 (Madusara 2026-12-21 19:15): wisthara witharak neweyi,
+   match eka asdeken balanna ona. Big LIVE player top of Cricket tab for the
+   top live match (SL first): official YouTube LIVE embed if one truly exists
+   (official channel + live in title), else official highlights + honest note.
+   Highlights are NEVER labelled live. No pirated streams. */
+const rsCkLiveCache={};
+function rsCkIsLive(v){return RS_CK_OFFICIAL_CH.test(v.channel||"")&&/\blive\b/i.test(v.title||"")&&/watching|streaming now/i.test((v.ageText||"")+" "+(v.snippet||""))&&!RS_CK_JUNK.test((v.title||"")+" "+(v.channel||""));}
+async function rsCricketLoadLive(m){
+  const key=m.id||m.name;
+  if(rsCkLiveCache[key]!==undefined)return;
+  rsCkLiveCache[key]=null;
+  const q=m.teams.map(t=>t.name).join(" vs ")+" live cricket";
+  let vids=[];
+  try{
+    const wb=(typeof AI_WORKER_URL==="string"&&AI_WORKER_URL.trim()&&!AI_WORKER_URL.includes("PASTE_"))?AI_WORKER_URL.replace(/\/$/,""):"";
+    if(wb){
+      const r=await fetch(wb+"?type=video&q="+encodeURIComponent(q),{headers:{Accept:"application/json"}});
+      const d=await r.json();
+      const teamWords=m.teams.flatMap(t=>t.name.toLowerCase().split(/[^a-z]+/)).filter(w=>w.length>2&&!["women","men","under"].includes(w));
+      vids=(d.videos||[]).map(v=>({...v,id:rsCkYtId(v)}))
+        .filter(v=>v.id&&rsCkIsLive(v))
+        .filter(v=>teamWords.some(w=>(v.title+" "+v.channel).toLowerCase().includes(w)))
+        .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i)
+        .slice(0,2);
+    }
+  }catch(e){vids=[];}
+  rsCkLiveCache[key]=vids;
+  if(document.getElementById("ck-matches")&&!document.querySelector("#ck-matches iframe"))rsCricketRender();
+}
+function rsCkBigThumb(v,badge){
+  return `<div class="ck-vid" data-ck-vid="${esc(v.id)}" style="border:1px solid var(--bd);border-radius:14px;overflow:hidden;margin-top:8px">
+    <button type="button" data-ck-play="${esc(v.id)}" style="display:block;width:100%;padding:0;border:0;background:#000;cursor:pointer;position:relative">
+      <img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" alt="" loading="lazy" style="display:block;width:100%;aspect-ratio:16/9;object-fit:cover">
+      <span style="position:absolute;top:10px;left:10px;background:#e62117;color:#fff;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px">${badge}</span>
+      <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px;text-shadow:0 2px 12px rgba(0,0,0,.75)">▶</span>
+    </button>
+    <div style="padding:8px 10px;font-size:13px"><b>${esc(v.title)}</b><br><span class="mu" style="font-size:12px">${esc(v.channel)}${v.ageText?" · "+esc(v.ageText):""}</span>
+    <br><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener" style="font-size:12px">Play wenne nathnam YouTube eke balanna ↗</a></div>
+  </div>`;
+}
+function rsCricketLivePlayerHtml(ms){
+  const live=(ms||[]).filter(m=>m.status==="in");
+  if(!live.length)return "";
+  const m=live.find(x=>x.sl)||live[0];
+  const key=m.id||m.name;
+  const lv=rsCkLiveCache[key];
+  let body="";
+  if(lv===undefined||lv===null){if(lv===undefined)rsCricketLoadLive(m);body='<p class="mu" style="font-size:13px;margin:8px 0 0">⏳ Official live video ekak thiyanawada balanawa…</p>';}
+  else if(lv.length)body=rsCkBigThumb(lv[0],"🔴 LIVE")+lv.slice(1).map(v=>rsCkBigThumb(v,"🔴 LIVE")).join("");
+  else{
+    const hv=rsCkVidCache[key];
+    if(hv===undefined){rsCricketLoadVideos(m);body='<p class="mu" style="font-size:13px;margin:8px 0 0">⏳ Highlights load වෙනවා…</p>';}
+    else body='<p style="font-size:13px;margin:8px 0 0">Me match eke <b>free official live</b> video ekak na (rights nisa). Highlights methana balanna, live score pahala update wenawa.</p>'+(hv.length?rsCkBigThumb(hv[0],"▶ HIGHLIGHTS"):'<p class="mu" style="font-size:13px;margin:8px 0 0">Official highlights thama hambune na.</p>');
+  }
+  return `<div style="border:2px solid #e62117;border-radius:16px;padding:12px;margin:10px 0">
+    <div style="font-size:17px;font-weight:800">🔴 LIVE balanna</div>
+    <div style="font-size:14px;margin-top:2px"><b>${esc(m.name)}</b>${m.note||m.summary?`<br><span class="mu" style="font-size:13px">${esc(m.note||m.summary)}</span>`:""}</div>
+    ${body}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <a href="${esc(m.link)}" target="_blank" rel="noopener" style="font-size:13px;font-weight:800;color:var(--ac,#2563eb);text-decoration:none">🔴 Live score balanna ↗</a>
+      ${rsCricketOfficialLinks(m)}
+    </div>
+  </div>`;
+}
 function rsCricketCard(m){
   const hasScore=m.teams.some(t=>t.score);const pill=m.status==="in"?'<span style="color:#e11;font-weight:800">🔴 LIVE'+(hasScore?"":" · score thama na")+'</span>'
     :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date)+rsCricketIn(m.date))+"</span>"
@@ -4104,7 +4238,7 @@ function rsCricketCard(m){
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
   const ov=(m.matchdays.match(/(\d+)-over/)||[])[1];const fmt=ov?(+ov<=10?"T10":+ov<=20?"T20":+ov<=50?"ODI":m.format):m.format;
   const note=m.note&&m.note!==m.summary&&!(m.status==="in"&&/scheduled to begin/i.test(m.note))?m.note:"";
-  return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
+  return `<div class="ck-card" style="display:block;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
     <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="mu">${esc(m.series)}</span>${pill}</div>
     <div style="font-size:14px;margin-top:4px">${rows}</div>
     ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
@@ -4115,8 +4249,12 @@ function rsCricketCard(m){
     ${m.seriesNote?`<div class="mu" style="font-size:12px">🏆 ${esc(m.seriesNote)}</div>`:""}
     ${(fmt||m.matchdays)?`<div class="mu" style="font-size:12px">🏏 ${esc([fmt,m.matchdays].filter(Boolean).join(" · "))}</div>`:""}
     ${m.points?`<div class="mu" style="font-size:12px">⭐ Points: ${esc(m.points)}</div>`:""}
-    <div style="font-size:13px;font-weight:800;margin-top:6px;color:var(--ac,#2563eb)">${m.status==="in"?"🔴 Live balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</div>
-  </a>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <a href="${esc(m.link)}" target="_blank" rel="noopener" style="font-size:13px;font-weight:800;color:var(--ac,#2563eb);text-decoration:none">${m.status==="in"?"🔴 Live score balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</a>
+      ${rsCricketOfficialLinks(m)}
+    </div>
+    ${rsCricketVideoHtml(m)}
+  </div>`;
 }
 function rsCricketSlBanner(){
   const all=rsCricketData||[];
@@ -4141,12 +4279,21 @@ function rsCricketRender(){
       (list.length>cap?`<p class="mu" style="font-size:12px;margin:0">Pennanne ${shown.length} / ${list.length}</p>`:"")+
       shown.map(rsCricketCard).join("")+more;
   };
-  const html=rsCricketSlBanner()+
+  const html=rsCricketSlBanner()+rsCricketLivePlayerHtml(ms)+
     sec("in","🔴 Live now",ms.filter(m=>m.status==="in"),20)+
     sec("pre","🕒 Upcoming",ms.filter(m=>m.status==="pre"),12)+
     sec("post","✅ Results",ms.filter(m=>m.status==="post"),20);
   box.innerHTML=html||'<p class="mu" style="font-size:13px">මේ වෙලාවේ matches නැහැ. පහළ links වලින් බලන්න.</p>';
   box.querySelectorAll("[data-ck-more]").forEach(b=>b.onclick=()=>{rsCricketExpanded[b.dataset.ckMore]=!rsCricketExpanded[b.dataset.ckMore];rsCricketRender();});
+  box.querySelectorAll("[data-ck-videos]").forEach(b=>b.onclick=()=>{
+    const key=b.dataset.ckVideos;rsCkVidOpen[key]=!rsCkVidOpen[key];
+    const m=(rsCricketData||[]).find(x=>(x.id||x.name)===key);
+    rsCricketRender();if(rsCkVidOpen[key]&&m)rsCricketLoadVideos(m);
+  });
+  box.querySelectorAll("[data-ck-play]").forEach(b=>b.onclick=()=>{
+    const id=b.dataset.ckPlay;const wrap=b.closest(".ck-vid");if(!wrap)return;
+    wrap.innerHTML=`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&playsinline=1&rel=0" title="Cricket video" style="display:block;width:100%;aspect-ratio:16/9;border:0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`+wrap.innerHTML.split("</button>")[1];
+  });
   document.querySelectorAll("[data-ck-filter]").forEach(b=>{
     b.classList.toggle("pri",b.dataset.ckFilter===rsCricketFilter);
   });
@@ -4161,6 +4308,7 @@ async function rsCricketLoad(){
   }catch(e){
     if(st)st.textContent=rsCricketData?"Refresh බැරි වුණා — පරණ scores පෙන්වනවා.":"Live scores load කරන්න බැරි වුණා — පහළ links වලින් බලන්න.";
   }
+  if(document.querySelector("#ck-matches iframe")){if(st)st.textContent="▶ Video play wenawa — scores refresh eka video eka wahuwama aye patan gannawa.";return;}
   rsCricketRender();
 }
 function openCricket(){
@@ -9449,9 +9597,9 @@ try{
   /* Cricket */
   "#mbd.rs-cricket [data-ck-filter],#mbd.rs-cricket #ck-refresh{min-height:44px;border-radius:999px;padding:10px 16px;font-weight:600}",
   "#mbd.rs-cricket #ck-status{font-size:12px;margin:8px 2px 0!important}",
-  "#mbd.rs-cricket #ck-matches>a{border-radius:var(--tc-r)!important;padding:14px!important;margin:10px 0!important;box-shadow:var(--tc-sh)}",
-  "#mbd.rs-cricket #ck-matches>a>div:nth-child(2){font-size:16px!important;margin-top:8px!important;line-height:1.45}",
-  "#mbd.rs-cricket #ck-matches>a img{width:32px!important;height:32px!important;vertical-align:-10px!important}",
+  "#mbd.rs-cricket #ck-matches>.ck-card{border-radius:var(--tc-r)!important;padding:14px!important;margin:10px 0!important;box-shadow:var(--tc-sh)}",
+  "#mbd.rs-cricket #ck-matches>.ck-card>div:nth-child(2){font-size:16px!important;margin-top:8px!important;line-height:1.45}",
+  "#mbd.rs-cricket #ck-matches>.ck-card>div:nth-child(2) img{width:32px!important;height:32px!important;vertical-align:-10px!important}",
   "#mbd.rs-cricket #ck-matches h4{display:flex;align-items:center;gap:6px}",
   "#mbd.rs-cricket [data-ck-more]{min-height:44px;border-radius:12px;width:100%}",
   "#mbd.rs-cricket table td{padding:10px 6px!important}",
