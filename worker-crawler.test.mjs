@@ -1152,3 +1152,27 @@ await t("lk-institution-seeds-v3 seeds + tamilwin LK-relevant", async () => {
   assert.equal(isLkRelevantUrl("https://www.thinakaran.lk/"), true);
 });
 console.log("lk-seeds-v3 " + n + " passed");
+
+// wp-shell-skip (crawl5 run18): WordPress duplicate shells never queue
+await t("crawl5 run18: WP feed/trackback/embed/comment/wp-json shells skipped", async () => {
+  for (const u of ["https://x.lk/feed/", "https://x.lk/news/story/feed/",
+      "https://x.lk/comments/feed/", "https://x.lk/news/story/trackback/",
+      "https://x.lk/news/story/embed/", "https://x.lk/news/story/comment-page-2/",
+      "https://x.lk/wp-json/wp/v2/posts", "https://x.lk/?feed=rss2",
+      "https://x.lk/?rest_route=/wp/v2/posts", "https://x.lk/news/story/?cpage=2"])
+    assert.equal(crawlableUrl(u), null, u + " is a duplicate shell");
+  // Real pages whose slug merely contains the word stay crawlable.
+  assert.ok(crawlableUrl("https://x.lk/feed-the-needy"), "article slug kept");
+  assert.ok(crawlableUrl("https://x.lk/courses/embedded-systems"), "course slug kept");
+  assert.ok(crawlableUrl("https://x.lk/news/story/"), "the post itself kept");
+  // Already-queued shells are pruned from the frontier, real URLs kept.
+  const now = Date.now();
+  const pr = pruneQueueItems([
+    { url: "https://x.lk/feed/", at: now, pri: 90, src: "link" },
+    { url: "https://x.lk/news/story/", at: now, pri: 90, src: "link" }], now);
+  assert.deepEqual(pr.drop, ["https://x.lk/feed/"]);
+  assert.equal(pr.keep.length, 1);
+  const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stats.abilities.includes("wp-shell-skip"));
+});
+console.log("wp-shell-skip " + n + " passed");
