@@ -7652,6 +7652,70 @@
         /(commit|repo|issue|worker|cloudflare|github)/.test(t)) return false;
 
     /* 🧰 Mage Tools / 🎯 Goals / ⏰ scheduled / 📄 file / 🌐 website / 📋 wada plan */
+    /* javesdev9: "thaniyama sanwardanaya wenne kohomada / api key nathuwa wadada" +
+       javesdev8 restore: "crawl balanna / index pages kiyada" (fleet bot overwrite eken
+       nathi una) — Muse nathuwa JAVES thaniwa live report denawa */
+    var RSW9 = "https://research.amindamadusara93.workers.dev";
+    if (!IS_STARK && !/\s+ha\s+/i.test(text) &&
+        /(thaniyama\s+sanwardanaya|sanwardanaya\s+wenne|self[\s-]?develop|(api\s*key|muse\s+credit|credit)\s+nathuwa\s+(wadada|wada\s+karanawada|puluwanda|kohomada)|oba\s+thaniyama\s+(wadada|sanwardanaya))/i.test(t) &&
+        !/(search|hadanna|bank|shorts|cricket|travel|repos|connect)/i.test(t)) {
+      claim();
+      Promise.all([
+        fetch(RSW9 + "/crawl/stats").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+        fetch(RSW9 + "/robots/commands").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+        fetch("../sw.js", { cache: "no-cache" }).then(function(r){ return r.ok ? r.text() : ""; }).catch(function(){ return ""; })
+      ]).then(function(res9){
+        var st9 = res9[0] || {}, pend9 = ((res9[1] || {}).commands || (res9[1] || {}).items || []).length;
+        var ver9 = (String(res9[2]).match(/res-v\d+/) || ["?"])[0];
+        localReply(text, ["🌱 **Mama thaniyama sanwardanaya wena widiya, Madusara:**",
+          "- 🧠 Mage default brain eka Cloudflare Workers AI — **API key ona na**, Gemini key eka optional witharai, kawadawath illanne na.",
+          "- 💬 Chat, Agent mode, robot-command queue server eke duwanawa — **Muse credit nathuwa** wada karanawa.",
+          "- 🤖 Development robot eka winadi 15n 15ta mage adu padu balala, test karala, aluth hakiyawan danawa. E robot eka Muse credit walin duwana nisa credit iwara unoth eka witharak nawathinawa — mama nawathinne na.",
+          "- ✅ Live check: version **" + ver9 + "** · backend **" + (st9.backend || "?") + "** · index pages **" + (st9.pages != null ? st9.pages : "?") + "** · pending robot commands **" + pend9 + "**",
+          "Crawl report ekata: **crawl balanna** kiyanna."].join("\n"), opts);
+      });
+      return true;
+    }
+    if (!IS_STARK && !/\s+ha\s+/i.test(text) &&
+        /((crawl|index)(\s+eka)?\s*(balanna|check|status|wadada|wada\s*da|kohomada|pennanna)|(index\s+pages|teacher\s+pages|lk\s+pages|queue)\s+kiyada|crawl\s+robots?\s+kiyada)/i.test(t) &&
+        !/(search|robot\s+command|accounts?|repos|connect|bank|shorts|cricket|travel)/i.test(t)) {
+      claim();
+      fetch(RSW9 + "/crawl/stats").then(function(r){ return r.ok ? r.json() : null; }).then(function(st8){
+        if (!st8) { localReply(text, "Crawl report eka ganna bari una, Madusara — aye try karanna.", opts); return; }
+        var b8 = st8.budget || {};
+        var lines8 = ["🔎 **Crawl / index report eka, Madusara:**",
+          "- Index pages: **" + (st8.pages != null ? st8.pages : "?") + "** (LK **" + (st8.lkPages != null ? st8.lkPages : "?") + "** / domains " + (st8.lkDomains != null ? st8.lkDomains : "?") + ")",
+          "- Teacher pages: **" + (st8.teacherPages != null ? st8.teacherPages : "?") + "** (domains " + (st8.teacherDomains != null ? st8.teacherDomains : "?") + ")",
+          "- Queue: **" + (st8.queueSize != null ? st8.queueSize : "?") + "** · backend **" + (st8.backend || "?") + "** · crawl robots **" + (st8.robots != null ? st8.robots : "?") + "**",
+          "- Budget: **" + (b8.mode || "?") + "** · dawasata pages **" + (st8.pagesPerDay != null ? st8.pagesPerDay : "?") + "**" + (b8.pausedUntil ? " · paused ⚠️" : " · wada karanawa ✅")];
+        if (st8.lastRun) lines8.push("- Anthima crawl run: " + st8.lastRun);
+        localReply(text, lines8.join("\n"), opts);
+      }).catch(function(){ localReply(text, "Crawl report eka ganna bari una, Madusara — aye try karanna.", opts); });
+      return true;
+    }
+    /* javesdev10: "robotsla wadada / pending commands kiyada" — robot queue
+       report eka Muse nathuwa thaniwa (fleet overwrite eken nathi una) */
+    if (!IS_STARK && !/\s+ha\s+/i.test(text) &&
+        /(robotsla\s+wadada|robots?\s+(wadada|status|check|balanna)|pending\s+(robot\s+)?commands?\s*(kiyada|pennanna|balanna|monawada)?|robot\s+commands?\s+pending)/i.test(t) &&
+        !/\b(yawanna|send|cancel|hadanna|search|bank|shorts|cricket|travel|repos|connect)\b/i.test(t)) {
+      claim();
+      Promise.all([
+        fetch(RSW9 + "/robots/commands").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+        fetch(RSW9 + "/crawl/stats").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
+      ]).then(function(res10){
+        var cmds10 = ((res10[0] || {}).commands || (res10[0] || {}).items || []);
+        var st10 = res10[1] || {};
+        var lines10 = ["🤖 **Robot report eka, Madusara:**",
+          "- Crawl robots: **" + (st10.robots != null ? st10.robots : "?") + "** · backend **" + (st10.backend || "?") + "** · index pages **" + (st10.pages != null ? st10.pages : "?") + "**",
+          "- Pending robot commands: **" + cmds10.length + "**"];
+        cmds10.slice(0, 5).forEach(function(c10){
+          lines10.push("  • **" + (c10.robot || "?") + "** — " + (c10.command || "") + " (" + (c10.status || "pending") + (c10.at ? ", " + String(c10.at).slice(0, 16).replace("T", " ") : "") + ")");
+        });
+        if (!cmds10.length) lines10.push("- Queue eka his, Madusara — pending command mukuth na ✅");
+        localReply(text, lines10.join("\n"), opts);
+      });
+      return true;
+    }
     if (tryCopilotCommand(text, opts, claim)) return true;
 
     /* JAVES + Tony commands (knowledge / memory / about) */
