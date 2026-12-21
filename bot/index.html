@@ -3284,15 +3284,85 @@
         url:url,
         snippet:snippet,
         source:source,
-        date:date
+        date:date,
+        origin:(r.origin === "index" ? "index" : "internet"),
+        indexSource:String(r.indexSource || "").slice(0, 60)
       });
     });
     return out.slice(0, limit || 6);
   }
   function askSearch(query){
     return postJson("/search", { query:query }, 60000).then(function(data){
-      return normalizeSearchResults((data && data.results) || [], 6);
+      return normalizeSearchResults((data && data.results) || [], 6).map(function(r){
+        r.origin = "internet";
+        return r;
+      });
     });
+  }
+  /* ---------- 🕷️ Ape RESearch index eka (mulimma methanin hoyanawa) ----------
+     GET research worker /search?q= -> {answer, results:[{title,url,snippet,source}], sources}
+     Token/API key ona na. Index results "RESearch index" kiyala label karanawa,
+     internet results eyalage source ekenma label wenawa. */
+  var RESEARCH_INDEX_WORKER = "https://research.amindamadusara93.workers.dev";
+  function askResearchIndex(query){
+    return fetchWithTimeout(RESEARCH_INDEX_WORKER + "/search?q=" +
+      encodeURIComponent(String(query || "")), { method:"GET" }, 15000)
+      .then(function(res){
+        return res.text().then(function(text){
+          var d = null;
+          try { d = text ? JSON.parse(text) : null; } catch(e){}
+          if (!res.ok || !d) throw new Error("index");
+          var results = normalizeSearchResults(d.results || d.sources || [], 6)
+            .map(function(r){
+              r.origin = "index";
+              r.indexSource = r.source;
+              r.source = "RESearch index" +
+                (searchHost(r.url) ? " · " + searchHost(r.url) : "");
+              return r;
+            });
+          return {
+            results:results,
+            answer:String(d.answer || "").replace(/\[\d+\]/g, "")
+              .replace(/\s+/g, " ").trim().slice(0, 600),
+            grounded:!!d.grounded
+          };
+        });
+      });
+  }
+  function searchUrlKey(url){
+    try {
+      var u = new URL(String(url || ""));
+      return (u.hostname.replace(/^www\./, "") +
+        u.pathname.replace(/\/$/, "") + (u.search || "")).toLowerCase();
+    } catch(e){
+      return String(url || "").replace(/\/$/, "").toLowerCase();
+    }
+  }
+  /* Index results mulinma, eta passe internet results; ekama URL eka
+     dekema thibboth index eka thiyagena internet eke wadi wisthara
+     (snippet/date) ekathu karanawa — duplicate sources na. */
+  function mergeIndexAndInternet(indexResults, internetResults, limit){
+    var seen = {}, out = [];
+    limit = limit || 6;
+    function add(r){
+      if (!r || !r.url || out.length >= limit) return;
+      var key = searchUrlKey(r.url);
+      if (seen[key]) {
+        var kept = seen[key];
+        if (String(r.snippet || "").length > String(kept.snippet || "").length)
+          kept.snippet = r.snippet;
+        if (!kept.date && r.date) kept.date = r.date;
+        return;
+      }
+      var copy = {};
+      for (var k in r) copy[k] = r[k];
+      seen[key] = copy;
+      out.push(copy);
+    }
+    (indexResults || []).slice(0, 3).forEach(add);
+    (internetResults || []).forEach(add);
+    (indexResults || []).slice(3).forEach(add);
+    return out;
   }
   /* Singlish wachana search ekata hoda English keywords karanawa */
   var SEARCH_WORDS = [
@@ -3311,11 +3381,16 @@
     [/\bvyapara\b/gi, "business"], [/\bpadam\b/gi, "study notes"]
   ];
   /* Singlish filler ain karala keywords witharak search ekata yawanna */
-  var SEARCH_FILLER = /\b(mokakda|mokadda|monawada|monawa|kiyada|kiyadda|kawda|kauda|kiyane|eyage|eyaa|website|koheda|kawadada|kohomada|kohoma|karanne|karanna|karala|karannako|puluwanda|puluwan|mata|apita|oyata|kiyanna|kiyannako|kiyanne|kiyala|denna|balanna|balannako|pennanna|hoyanna|hoyannako|hoyala|wisthara|thorathuru|gana|me|meka|meeka|mehema|ehenam|ethakota|wage|widihata|saha|eka|ekak|eke|wala|walin|internet|online|web|eken|search|please|karunakarala|thiyenawada|thiyenne|wenawada|wenne|hadanne|liyanne|dan|ne|neda|da|dawasa|dinaya|sources|source|ekka|ekkama|samaga|links|link|references|reference|citations|citation|cite|headlines|headline|summarize|summary|saranshaya|translate|parivarthanaya|essay|rachana|letter|lipiya|caption|captions|hashtags|recipe|recipes|quiz|notes|note|study|exam|business|travel|trip|itinerary|plan|idea|ideas|health|legal|law|doctor|hadanna|liyanna|hadala|liyala|dennako|step|steps|the|a|an|is|are|was|were|what|who|where|when|why|how|much|many|tell|me|about|please|with)\b/gi;
+  var SEARCH_FILLER = /\b(mokakda|mokadda|monawada|monawa|kiyada|kiyadda|kawda|koheda|kawadada|kohomada|kohoma|karanne|karanna|karala|karannako|puluwanda|puluwan|mata|apita|oyata|kiyanna|kiyannako|kiyanne|kiyala|denna|balanna|balannako|pennanna|hoyanna|hoyannako|hoyala|wisthara|thorathuru|gana|me|meka|meeka|mehema|ehenam|ethakota|wage|widihata|saha|eka|ekak|eke|wala|walin|internet|online|web|eken|search|please|karunakarala|thiyenawada|thiyenne|wenawada|wenne|hadanne|liyanne|dan|ne|neda|da|dawasa|dinaya|sources|source|ekka|ekkama|samaga|links|link|references|reference|citations|citation|cite|headlines|headline|summarize|summary|saranshaya|translate|parivarthanaya|essay|rachana|letter|lipiya|caption|captions|hashtags|recipe|recipes|quiz|notes|note|study|exam|business|travel|trip|itinerary|plan|idea|ideas|health|legal|law|doctor|hadanna|liyanna|hadala|liyala|dennako|step|steps|the|a|an|is|are|was|were|what|who|where|when|why|how|much|many|tell|me|about|please|with)\b/gi;
   function cleanSearchQuery(text){
     var q = String(text || "").replace(/https?:\/\/\S+/g, " ");
     /* "Ada Derana" kiyanne channel eke nama — "ada" (today) widiyata ganne na */
     q = q.replace(/\bada\s+derana\b/gi, "AdaDerana");
+    /* "ape index eke hoyanna X" / "google karanna X" — command wachana
+       search query ekata yanne na, topic eka witharai */
+    q = q.replace(/\bape\s+index\s+(eke|eken|ekema)?\b/gi, " ")
+      .replace(/\bresearch\s+index\s+(eke|eken|ekema)?\b/gi, " ")
+      .replace(/\bgoogle\s+(karanna|karala|hoyanna|hoyala)\b/gi, " ");
     SEARCH_WORDS.forEach(function(pair){ q = q.replace(pair[0], pair[1]); });
     q = q.replace(SEARCH_FILLER, " ")
       .replace(/[?!.,:;"'()\[\]{}]/g, " ")
@@ -3382,17 +3457,6 @@
   }
   /* Adala nathi results ain karanawa. Ekakwath adala nathnam his list ekak —
      boru sources pennanne na, honest widiyata kiyanawa. */
-  /* javescrawl2: wena rataka puwathak general Sri Lanka news walata epa.
-     LK source ekakin awa kiyala adala wenne na — title/snippet eke
-     Sri Lanka signal ekak nathnam ain karanawa. */
-  function foreignOnlyHeadline(r){
-    var text = (String((r && r.title) || "") + " " +
-                String((r && r.snippet) || "")).toLowerCase();
-    if (!text.trim()) return false;
-    var lkSignal = /\b(sri lanka|lanka|colombo|kandy|galle|jaffna|negombo|kurunegala|anuradhapura|ratnapura|badulla|matara|trincomalee|batticaloa|vavuniya|puttalam|kalutara|gampaha|matale|nuwara eliya|hambantota|polonnaruwa|monaragala|kegalle|ampara|mannar|mullaitivu|kilinochchi|ceylon)\b/.test(text);
-    if (lkSignal) return false;
-    return /\b(myanmar|burma|india|indian|pakistan|bangladesh|nepal|china|chinese|japan|japanese|korea|korean|russia|russian|ukraine|ukrainian|israel|israeli|gaza|palestin\w*|iran|iranian|iraq|afghanistan|taliban|thailand|vietnam|malaysia|indonesia|philippines|australia|australian|britain|british|england|english premier|france|french|germany|german|italy|spain|canada|canadian|mexico|brazil|argentina|nigeria|kenya|ethiopia|sudan|somalia|turkey|turkish|saudi|qatar|dubai|america|american|united states|u\.s\.|usa|washington|new york|london|paris|moscow|beijing|delhi|mumbai|chennai|dhaka|kathmandu|bangkok|jakarta|kuala lumpur|singapore|hong kong|taiwan|tibet|kashmir|manchester|premier league|la liga|bundesliga|serie a)\b/.test(text);
-  }
   function filterRelevantResults(results, text, intent){
     var list = results || [];
     if (!list.length) return list;
@@ -3408,9 +3472,6 @@
     }
     if (!tokens.length) return list;
     var matched = list.filter(function(r){
-      /* javescrawl2: general SL news — wena rata headline ain karanawa,
-         LK source/.lk unath (Myanmar story eka wage) */
-      if (intent && intent.generalSL && foreignOnlyHeadline(r)) return false;
       if (resultMatchesTokens(r, tokens)) return true;
       /* Sri Lanka general news: LK source ekakin awa headline eka adalai,
          title eke "Sri Lanka" nathath (Google News LK headlines wage) */
@@ -3428,12 +3489,19 @@
     return (+m[3]) + " " + months[(+m[2]) - 1] + " " + m[1];
   }
   /* Headlines list eka hadanawa; adala headlines nathnam null (honest empty) */
-  function formatNewsAnswer(results, intent){
+  function formatNewsAnswer(results, intent, found){
     var relevant = filterRelevantResults(results, "", intent).filter(function(r){
       var split = splitHeadline(r.title);
       var head = split.headline;
       /* Newspaper list / homepage wage dewal headlines nemei */
       if (/(list of newspapers|newspapers in|media in sri lanka|wikipedia)/i.test(head)) return false;
+      /* Homepage / section page ekak headline ekak nemei (index eken awa
+         "Sri Lanka News Today | Ada Derana" wage ewath ain karanawa) */
+      try {
+        var path = new URL(String(r.url || "")).pathname;
+        if (/^\/?$/.test(path) && !r.date) return false;
+      } catch(e){}
+      if (/(news today|latest news|breaking news)\s*\|/i.test(head)) return false;
       if (head.split(/\s+/).length < 4) return false;
       if (/^(sri lanka news|latest news|breaking news|news)$/i.test(head.trim())) return false;
       return true;
@@ -3445,7 +3513,8 @@
       if (!key || seen[key]) return;
       seen[key] = true;
       items.push({ headline:split.headline, publisher:split.publisher || r.source || "",
-                   url:r.url, date:r.date || "", source:r.source || split.publisher || "" });
+                   url:r.url, date:r.date || "", origin:r.origin || "internet",
+                   source:r.source || split.publisher || "" });
     });
     if (!items.length) return null;
     var withDates = items.filter(function(i){ return i.date; }).length;
@@ -3454,7 +3523,10 @@
     }
     items = items.slice(0, 6);
     var who = IS_STARK ? "" : ", Madusara";
-    var lines = ["**" + intent.label + who + "** 🗞️ Internet eken hoyala gaththa headlines:", ""];
+    var fromIndex = items.some(function(i){ return i.origin === "index"; });
+    var lines = ["**" + intent.label + who + "** 🗞️ " + (fromIndex
+      ? "Ape RESearch index ekai internet ekai dekema hoyala gaththa headlines (index eken awa ewa “RESearch index” kiyala label karala):"
+      : "Internet eken hoyala gaththa headlines:"), ""];
     items.forEach(function(item, i){
       var head = item.headline.replace(/[\[\]]/g, "").replace(/\*/g, "");
       var url = String(item.url).replace(/\(/g, "%28").replace(/\)/g, "%29");
@@ -3464,6 +3536,10 @@
         (meta ? " — " + meta : "") + " [" + (i + 1) + "]");
     });
     lines.push("");
+    if (found && !fromIndex) {
+      lines.push("(🕷️ Ape RESearch index eke me gana headlines hambune na — me headlines internet eken.)");
+      lines.push("");
+    }
     lines.push("Headline ekak obala full puwatha kiyawanna puluwan. Thawa wisthara ona nam e headline eka gana ahanna.");
     return {
       content:lines.join("\n"),
@@ -3491,30 +3567,40 @@
     var userMsg = { role:"user", content:text };
     pushMessage(userMsg);
     addMessageEl(userMsg);
-    setBusy(true, "🌐 Internet eke puwath hoyanawa...");
-    addTyping("🌐 Internet eke hoyanawa... “" + intent.query + "”");
+    setBusy(true, "🕷️ Ape index ekai internet ekai puwath hoyanawa...");
+    addTyping("🕷️ Ape RESearch index eke mulinma hoyanawa... “" + intent.query + "”");
     var queries = [intent.query];
     if (intent.query2 && intent.query2.toLowerCase() !== intent.query.toLowerCase()) {
       queries.push(intent.query2);
     }
     var anyOk = false;
-    return Promise.all(queries.map(function(q){
-      return askSearch(q).then(function(r){ anyOk = true; return r; },
-                                 function(){ return []; });
-    })).then(function(lists){
-      var merged = [];
-      lists.forEach(function(list){ merged = merged.concat(list); });
-      var results = normalizeSearchResults(merged, 12);
-      var formatted = formatNewsAnswer(results, intent);
+    /* Mulimma ape index eka, eta passe internet eka — dekama ekathu karala,
+       index headlines mulinma, duplicate ain karala */
+    return askResearchIndex(intent.query).then(function(r){ anyOk = true; return r; },
+      function(){ return { results:[], answer:"", failed:true }; })
+    .then(function(indexFound){
+      var indexResults = filterRelevantResults(indexFound.results || [], "", intent);
+      updateTyping("🌐 Internet eketh hoyanawa... “" + intent.query + "”");
+      return Promise.all(queries.map(function(q){
+        return askSearch(q).then(function(r){ anyOk = true; return r; },
+                                   function(){ return []; });
+      })).then(function(lists){
+        var merged = [];
+        lists.forEach(function(list){ merged = merged.concat(list); });
+        var results = mergeIndexAndInternet(indexResults,
+          normalizeSearchResults(merged, 12), 12);
+        var formatted = formatNewsAnswer(results, intent,
+          { indexCount:indexResults.length });
       removeTyping();
       var botMsg = formatted
         ? { role:"assistant", content:formatted.content, sources:formatted.sources, kind:"news" }
         : { role:"assistant", content:newsHonestEmpty(intent, !anyOk), kind:"news" };
-      if (pushMessage(botMsg)) addMessageEl(botMsg);
-      setBusy(false);
-      setStatus("Ready — prashnayak ahanna");
-      afterReply(formatted ? formatted.voiceText : botMsg.content, opts);
-      if (!voiceMode) input.focus();
+        if (pushMessage(botMsg)) addMessageEl(botMsg);
+        setBusy(false);
+        setStatus("Ready — prashnayak ahanna");
+        afterReply(formatted ? formatted.voiceText : botMsg.content, opts);
+        if (!voiceMode) input.focus();
+      });
     }).catch(function(){
       removeTyping();
       var botMsg = { role:"assistant", content:newsHonestEmpty(intent, true), kind:"news" };
@@ -3564,9 +3650,24 @@
         !/\b(score|match|population|janadhipathi|president)\b/i.test(text)) {
       push(base + " price");
     }
+    /* Broad search: video/photo links, thana, pudgalaya, how-to, site —
+       ekata galapena query ekakuth ekathu karanawa */
+    var low = " " + String(text || "").toLowerCase() + " ";
+    if (/\b(video|videos|youtube|shorts|clip|clips)\b/.test(low))
+      push(base + " youtube video");
+    if (/\b(photo|photos|image|images|picture|pictures)\b/.test(low) &&
+        /(hoyanna|pennanna|links?|balanna|denna|search)/.test(low))
+      push(base + " photos images");
+    if (/\b(hotel|restaurant|cafe|shop|kadaya|school|pasala|hospital|rohala|university|airport|station|thana|place)\b/.test(low))
+      push(base + " Sri Lanka address opening hours");
+    if (/\b(kawda|who is|who was)\b/.test(low)) push(base + " biography");
+    if (/(kohomada|how to|hadanne|karanne)/.test(low))
+      push(base + " how to guide steps");
+    if (/\b(website|web site|official site|site eka)\b/.test(low))
+      push(base + " official website");
     var words = base.split(" ").filter(Boolean);
     if (words.length > 9) push(words.slice(0, 7).join(" "));
-    return queries.slice(0, 3);
+    return queries.slice(0, 4);
   }
   function searchSnippetsWeak(results){
     if (!results || results.length < 3) return true;
@@ -3574,43 +3675,62 @@
     results.forEach(function(r){ total += String(r.snippet || "").length; });
     return total < 350;
   }
-  /* Internet eke hoyanawa: sub-queries serama, results ekathu karala,
-     snippet madi nam hodama page eka /read eken kiyawala wisthara gannawa.
-     onStep(label) — "🌐 Internet eke hoyanawa..." step eka pennanna. */
+  /* Ape index eka mulinma, eta passe internet eka: sub-queries serama,
+     results ekathu karala (index mulinma, duplicate na), snippet madi nam
+     hodama page eka /read eken kiyawala wisthara gannawa. */
   function searchInternet(text, onStep){
     var queries = buildSearchQueries(text);
     var intent = newsIntent(text);
-    if (onStep) onStep("🌐 Internet eke hoyanawa... “" + queries[0] + "”");
-    function runQueries(list){
+    if (onStep) onStep("🕷️ Ape RESearch index eke mulinma hoyanawa... “" + queries[0] + "”");
+    function runWeb(list){
       return Promise.all(list.map(function(q){
         return askSearch(q).then(function(r){ return r; }, function(){ return []; });
       })).then(function(lists){
         var merged = [];
         lists.forEach(function(list){ merged = merged.concat(list); });
-        /* Adala nathi results (udaharana: "ada" = American Dental Association)
-           sources widiyata pennanne na — ain karanawa */
-        return filterRelevantResults(normalizeSearchResults(merged, 12), text, intent).slice(0, 6);
+        return filterRelevantResults(normalizeSearchResults(merged, 12), text, intent);
       });
     }
-    return runQueries(queries).then(function(results){
-      if (results.length) return { results:results, queries:queries };
-      /* News walata adala headlines nathnam honest empty — wena query ekakin
-         adala nathi dewal genalla sources karanne na */
-      if (intent) return { results:[], queries:queries };
-      /* Results na: sarala query ekakin aye try karanawa */
-      var simple = cleanSearchQuery(text)
-        .replace(/\b(latest|today|tomorrow|yesterday|news)\b/gi, " ")
-        .replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");
-      if (simple.length < 3 ||
-          queries.some(function(q){ return q.toLowerCase() === simple.toLowerCase(); })) {
-        return { results:[], queries:queries };
-      }
-      if (onStep) onStep("🌐 Internet eke aye hoyanawa... “" + simple + "”");
-      return runQueries([simple]).then(function(retry){
-        return { results:retry, queries:queries.concat([simple]) };
+    function combined(indexFound, webResults, usedQueries){
+      var indexResults = filterRelevantResults(indexFound.results || [], text, intent);
+      return {
+        results:mergeIndexAndInternet(indexResults, webResults, 6),
+        queries:usedQueries,
+        indexCount:indexResults.length,
+        indexAnswer:indexResults.length ? (indexFound.answer || "") : "",
+        indexFailed:!!indexFound.failed
+      };
+    }
+    /* 1) Mulimma ape index eka  2) eta passe internet eka (queries serama)
+       3) dekama ekathu karala index results mulinma, duplicate ain karala */
+    return askResearchIndex(queries[0]).then(function(r){ return r; },
+      function(){ return { results:[], answer:"", failed:true }; })
+    .then(function(indexFound){
+      if (onStep) onStep("🌐 Internet eketh hoyanawa... “" + queries[0] + "”");
+      return runWeb(queries).then(function(webResults){
+        var found = combined(indexFound, webResults, queries);
+        if (found.results.length) return found;
+        if (intent) return found;
+        var simple = cleanSearchQuery(text)
+          .replace(/\b(latest|today|tomorrow|yesterday|news)\b/gi, " ")
+          .replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");
+        if (simple.length < 3 ||
+            queries.some(function(q){ return q.toLowerCase() === simple.toLowerCase(); })) {
+          return found;
+        }
+        if (onStep) onStep("🕷️ Ape index ekai internet ekai aye hoyanawa... “" + simple + "”");
+        return askResearchIndex(simple).then(function(r){ return r; },
+          function(){ return { results:[], answer:"", failed:true }; })
+        .then(function(retryIndex){
+          return runWeb([simple]).then(function(retryWeb){
+            return combined(retryIndex, retryWeb, queries.concat([simple]));
+          });
+        });
       });
     }).then(function(found){
       var results = found.results;
+      if (typeof found.indexCount !== "number") found.indexCount = 0;
+      found.indexWeak = found.indexCount < 2;
       found.weak = searchSnippetsWeak(results);
       var relevanceWeak = false;
       /* Current/news prashnayakata aluth wisthara nathi results hambunoth weak */
@@ -3648,11 +3768,17 @@
     });
   }
   /* Model ekata yana grounded reference material eka */
-  function groundedWebContext(results){
-    return "Internet eken hoyala hambuna wisthara (me sources walin witharak factual uththara denna; " +
-      "source number eka [1], [2] wage cite karanna; date ekak thiyenawanam e date eka kiyanna, " +
-      "date ekak nathnam date invent karanna epa; sources wala nathi deyak mage danumen kiyanawanam " +
-      "'mage danumen' kiyala wenama label karanna; sure nathnam 'danne na' kiyanna):\n" +
+  function groundedWebContext(results, indexAnswer){
+    var hasIndex = (results || []).some(function(r){ return r.origin === "index"; });
+    return "Ape RESearch index ekenui internet ekenui hoyala hambuna wisthara " +
+      "(me sources walin witharak factual uththara denna; source number eka [1], [2] wage cite karanna; " +
+      "'RESearch index' kiyala label karala thiyenne ape index eken awa sources, anith ewa internet sources; " +
+      "date ekak thiyenawanam e date eka kiyanna, date ekak nathnam date invent karanna epa; " +
+      "sources wala nathi deyak mage danumen kiyanawanam 'mage danumen' kiyala wenama label karanna; " +
+      "sure nathnam 'danne na' kiyanna):\n" +
+      (hasIndex && indexAnswer
+        ? "Ape index eke saranshaya (sources walin check karala uththara denna): " +
+          String(indexAnswer).slice(0, 600) + "\n\n" : "") +
       results.map(function(r, i){
         return "[" + (i + 1) + "] " + (r.title || "") +
           (r.source ? " (" + r.source + ")" : "") +
@@ -3664,22 +3790,29 @@
   /* Empty / weak results walata honest Singlish note eka */
   function searchHonestNote(found){
     if (!found || !found.results || !found.results.length) {
-      return "(🌐 Internet eke hoyala baluwa, eth hariyata results hambune na — " +
+      return "(🕷️ Ape RESearch index ekai internet ekai dekema hoyala baluwa, eth hariyata results hambune na — " +
         "yata uththara mage danumen. Sure nathi deyak nam 'danne na' kiyala honest widiyata kiyanawa.)\n\n";
     }
-    if (found.weak) {
-      return "(🌐 Internet results adui — hambuna sources walin uththara dunne. " +
-        "Sources wala nathi dewal mage danumen kiyala label karala thiyenawa.)\n\n";
+    var notes = [];
+    if (found.indexCount > 0) {
+      notes.push("(🕷️ Ape RESearch index ekenuth torathuru gaththa — e sources “RESearch index” kiyala label karala thiyenawa, anith ewa internet sources.)");
+    } else {
+      notes.push("(🕷️ Ape RESearch index eke me gana torathuru hambune na — uththara internet sources walin.)");
     }
-    return "";
+    if (found.weak) {
+      notes.push("(🌐 Results adui — hambuna sources walin uththara dunne. " +
+        "Sources wala nathi dewal mage danumen kiyala label karala thiyenawa.)");
+    }
+    return notes.join("\n") + "\n\n";
   }
   /* Search karanna ona nathi dewal witharai: greeting, creative/code/image,
      personal memory, local command (JAVES ge account/weather wage tools) */
   function isSearchSkippable(text){
     var t = " " + String(text || "").toLowerCase().trim() + " ";
     if (t.trim().length < 3) return true;
+    if (isExplicitInternetSearch(text)) return false;
     /* greetings / small talk (kuda wachana witharak nam) */
-    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oya kawda|oyaa kauda|oyaa kawda|oba kawda|oyage nama mokakda|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
+    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oya kawda|oba kawda|oyage nama mokakda|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
     /* kalin uththara gana follow-up */
     if (/^\s*(thawa|aye|saralawa|pahadili karanna|explain( karanna)?|example ekak|udaharanayak|eeka|eka) (kiyanna|denna|karanna)?[\s!.?]*$/.test(t)) return true;
     /* personal memory / todo / reminder (JAVES ta witharai) */
@@ -3702,8 +3835,10 @@
        factual abilities (study/recipe/travel/health/legal/business plan) search karanawa */
     if (/(summarize|summary|saranshaya|keti karanna|translate|parivarthanaya|essay|rachana|letter ekak|lipiya|email ekak (liyanna|hadanna)|caption|hashtags|\bcv\b|resume ekak|code (ekak )?(liyanna|explain|debug)|debug karanna|ganan|ganithaya|math (problem|solve)|equation)/.test(t)) return true;
     /* image requests */
-    if (/(image|photo|picture|chithraya).{0,20}(hadanna|draw|create|denna)/.test(t)) return true;
-    if (/(hadanna|draw|create).{0,20}(image|photo|picture|chithraya)/.test(t)) return true;
+    if (!/(hoyanna|links?|search|pennanna)/.test(t) &&
+        /(image|photo|picture|chithraya).{0,20}(hadanna|draw|create|denna)/.test(t)) return true;
+    if (!/(hoyanna|links?|search|pennanna)/.test(t) &&
+        /(hadanna|draw|create).{0,20}(image|photo|picture|chithraya)/.test(t)) return true;
     return false;
   }
   /* Factual / current prashna: JAVES + STARK dekema mulinma search karanawa */
@@ -3711,12 +3846,18 @@
     var t = " " + String(text || "").toLowerCase().trim() + " ";
     if (isSearchSkippable(text)) return false;
     return /\b(dan|ada|heta|iye|aluth|aluthma)\b/.test(t) || /(mokakda|mokadda|monawada|kawda|koheda|kawadada|kiyada|kiiyada|kohomada wenne|ai mehema|aththa da|hari da|what|who|where|when|which|how (much|many|old|far|long|big)|price|mila|news|puwath|latest|current|today|tomorrow|yesterday|score|dinada|dinapu|match|weather|wahinawada|exchange rate|dollar|rupee|president|janadhipathi|agamatya|minister|population|capital|compare|wenas kama|gana wisthara|gana kiyanna|aththa)/.test(t) ||
+      /(kohomada (karann|hadann|yann|gann|wenne)|hadanne kohomada|karanne kohomada|how to|hotel|restaurant|cafe|kadaya|pasala|rohala|hospital|university|airport|station|official (site|website)|website eka|site eka mokakda|video (links?|hoyanna|pennanna)|photo (links?|hoyanna|pennanna)|links? (hoyanna|pennanna|denna)|opening hours|address eka|phone number|contact number)/.test(t) ||
       /\b(19|20)\d\d\b/.test(t) || /\?\s*$/.test(t.trim());
   }
+  function isExplicitInternetSearch(text){
+    var t = " " + String(text || "").toLowerCase().trim() + " ";
+    if (/(github|cloudflare|mage accounts|mage documents|knowledge|kalin katha|mathaka thiyaganna|mage mathaka|reminder|goal ekak|robotsla|mage repos)/.test(t)) return false;
+    return /\b(internet|online|web|ape index|research index)\b.{0,32}\b(hoyanna|hoyala|search|balanna|thorathuru|wisthara)\b/.test(t) ||
+      /\b(hoyanna|hoyala denna|search karanna|search karala|google karanna|google karala)\b/.test(t) ||
+      /^\s*(hoyanna|search)\s*[:\-]/.test(t);
+  }
   function wantsInternetSearch(text){
-    /* User ma internet eken hoyanna kiwwoth hamawelawema search karanawa */
-    if (/\b(internet|online)\b.{0,24}\b(hoyanna|hoyala|search|balanna)\b/i.test(text) ||
-        /\b(hoyanna|hoyala|search karanna|search karala)\b/i.test(text)) return true;
+    if (isExplicitInternetSearch(text)) return true;
     if (isSearchSkippable(text)) return false;
     /* Factual / current nam toggle eka OFF unath mulinma search — JAVES + STARK dekema */
     if (isFactualQuestion(text)) return true;
@@ -3758,7 +3899,7 @@
     var daily = data.daily || {};
     var place = data.place || "Colombo";
     var lines = [];
-    lines.push("**" + place + "** weather eka" + (IS_STARK ? (STARK_USER ? ", " + STARK_USER : "") : ", Madusara") + ":"); /* RS_STARK_RESTORE1 */
+    lines.push("**" + place + "** weather eka, Madusara:");
     lines.push("- Dan temperature eka **" + Math.round(cur.temperature_2m) + "°C**, " + weatherCondition(cur.weather_code));
     if (cur.relative_humidity_2m != null) lines.push("- Humidity eka " + Math.round(cur.relative_humidity_2m) + "%");
     if (cur.wind_speed_10m != null) lines.push("- Sulanga " + Math.round(cur.wind_speed_10m) + " km/h");
@@ -3766,7 +3907,7 @@
     var maxs = daily.temperature_2m_max || [], mins = daily.temperature_2m_min || [];
     if (rain.length) lines.push("- Ada wassa chance eka **" + rain[0] + "%**" + (maxs.length ? " (max " + Math.round(maxs[0]) + "°C / min " + Math.round(mins[0]) + "°C)" : ""));
     if (rain.length > 1) lines.push("- Heta wassa chance eka **" + rain[1] + "%**" + (maxs.length > 1 ? " (max " + Math.round(maxs[1]) + "°C / min " + Math.round(mins[1]) + "°C)" : ""));
-    if (rain.length && rain[0] >= 50) lines.push("Kudayak aran yanna" + (IS_STARK ? "." : ", Madusara.")); /* RS_STARK_RESTORE1 */
+    if (rain.length && rain[0] >= 50) lines.push("Kudayak aran yanna, Madusara.");
     return lines.join("\n");
   }
 
@@ -3923,7 +4064,7 @@
 
   function extractPlace(text){
     var t = " " + text.toLowerCase() + " ";
-    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?|denna|pennanna|hoyanna)\b/g, " "); /* RS_STARK_RESTORE1 javescrawl3 */
+    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now)\b/g, " ");
     t = t.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length < 2) return "";
     return t.split(" ").map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
@@ -3940,7 +4081,7 @@
       afterReply(reply, opts);
     }).catch(function(){
       removeTyping();
-      var text2 = "Samawenna" + (IS_STARK ? "" : " Madusara") + ", weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather). Danne na kiyala boru figure ekak denne na."; /* RS_STARK_RESTORE1 */
+      var text2 = "Samawenna Madusara, weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather).";
       addMessageEl({ role:"assistant", content:text2 }, true);
       setStatus("Ready — prashnayak ahanna");
       if (opts && opts.voice) afterReply(text2, opts);
@@ -5622,20 +5763,30 @@
           : "Mokak hari awulak thiyenawa wage, Madusara. Tikak welawakin aye balanna, nathnam GitHub Pages / internet connection eka check karanna.");
         return { lines:lines, ok:allOk };
       }
-      /* Search backend test eka (JAVES /search haraha — aththa results enawada) */
-      return postJson("/search", { query:"Sri Lanka" }, 45000).then(function(data){
-        var results = (data && (data.results || data.items)) || [];
-        var n = Array.isArray(results) ? results.length : 0;
-        lines.push("- " + (n ? "✅" : "⚠️") + " Search backend test eka: “Sri Lanka” hoyala results " + n + "k awa" +
-          (n ? "" : " — results awe na, backend eka check karanna ona wage"));
-        lines.push("", allOk && n
-          ? "RESearch serama wada karanawa ✅ Site, Shorts, bot, search backend — okkoma hari."
+      /* Search test eka: internet backend ekai ape index ekai dekama */
+      return Promise.all([
+        postJson("/search", { query:"Sri Lanka" }, 45000).then(function(data){
+          var results = (data && (data.results || data.items)) || [];
+          return Array.isArray(results) ? results.length : 0;
+        }, function(){ return -1; }),
+        askResearchIndex("Sri Lanka").then(function(r){
+          return (r.results || []).length;
+        }, function(){ return -1; }),
+        researchCrawlStats().then(function(s){ return s; }, function(){ return null; })
+      ]).then(function(out){
+        var n = out[0], indexN = out[1], stats = out[2];
+        lines.push("- " + (n > 0 ? "✅" : "⚠️") + " Internet search test eka: “Sri Lanka” hoyala results " +
+          Math.max(n, 0) + "k awa" + (n > 0 ? "" : " — results awe na, backend eka check karanna ona wage"));
+        lines.push("- " + (indexN > 0 ? "✅" : "⚠️") + " Ape RESearch index test eka: “Sri Lanka” hoyala index results " +
+          Math.max(indexN, 0) + "k awa" +
+          (stats && typeof stats.pages === "number"
+            ? " — index eke pages **" + stats.pages + "k**, queue eke **" + (stats.queueSize || 0) + "k**"
+            : ""));
+        var searchOk = n > 0 && indexN > 0;
+        lines.push("", allOk && searchOk
+          ? "RESearch serama wada karanawa ✅ Site, Shorts, bot, internet search, ape index — okkoma hari. JAVES mulinma ape index eken torathuru ganawa."
           : "Uda ⚠️/❌ thiyena ewa check karanna, Madusara.");
-        return { lines:lines, ok:allOk && n > 0 };
-      }, function(){
-        lines.push("- ❌ Search backend test eka: backend ekata connect wenna bari una");
-        lines.push("", "Search backend eka check karanna ona wage, Madusara. Site eka open karala search ekakuth try karala balanna: " + RESEARCH_SITE);
-        return { lines:lines, ok:false };
+        return { lines:lines, ok:allOk && searchOk };
       });
     });
   }
@@ -6353,7 +6504,7 @@
       case "connect_guide": return "🔐 Connect guide eka open karanawa...";
       case "research_status": return "🌐 RESearch wada da balanawa...";
       case "open_site": return "🔗 Site eka open karanawa...";
-      case "web_search": return "🌐 Internet eke hoyanawa: “" + (agentParamStr(p, "query", 80) || cleanSearchQuery(text)) + "”...";
+      case "web_search": return "🕷️ Ape index ekai internet ekai hoyanawa: “" + (agentParamStr(p, "query", 80) || cleanSearchQuery(text)) + "”...";
       case "deep_research": return "🔬 Deep Research karanawa: " + (agentParamStr(p, "query", 80) || agentParamStr(p, "topic", 80) || text.slice(0, 80)) + "...";
       case "read_page": return "🔗 Page eka kiyawanawa...";
       case "weather": return "🌤️ " + (agentParamStr(p, "place", 40) || extractPlace(text) || "Colombo") + " weather eka balanawa...";
@@ -6980,7 +7131,7 @@
             /* 🗞️ News nam headlines + sources witharai, model summary na */
             var intent = newsIntent(text) || newsIntent(query);
             if (intent) {
-              var formatted = formatNewsAnswer(results, intent);
+              var formatted = formatNewsAnswer(results, intent, found);
               var newsMsg = formatted
                 ? { role:"assistant", content:formatted.content, sources:formatted.sources, kind:"news" }
                 : { role:"assistant", content:newsHonestEmpty(intent, false), kind:"news" };
@@ -6991,14 +7142,14 @@
                        context:newsMsg.content.slice(0, 3000) };
             }
             var sources = sourcesFromResults(results);
-            var context = results.length ? groundedWebContext(results)
+            var context = results.length ? groundedWebContext(results, found.indexAnswer)
               : "IMPORTANT: web search returned no usable sources. Do not invent facts, links, " +
                 "prices or dates. Answer from your own knowledge and label it 'mage danumen'; " +
                 "for anything unsure say 'danne na' honestly.";
             return runStreamedChat(context, sources.length > 0, "smart").then(function(result){
               result.note = searchHonestNote(found) + (result.note || "");
               finishChatReply(result, sources.length ? sources : null, opts);
-              return { summary:"Internet eke hoyala sources ekka uththara dunna", context:result.text };
+              return { summary:"Ape index ekai internet ekai hoyala sources ekka uththara dunna", context:result.text };
             });
           }, function(){
             return generateChatReply(text, opts).then(function(){
@@ -7959,12 +8110,52 @@
         });
       }, function(){ return null; });
   }
+  /* "ape index eke pages kiyada" — /crawl/stats eken aththa ganan */
+  function isIndexStatsQuestion(text){
+    var t = " " + String(text || "").toLowerCase().trim() + " ";
+    if (/(index ekata|index karanna|crawl karanna|submit|robots?la|robot kenek)/.test(t)) return false;
+    return (/\b(ape index|research index|index eke|index eka|index stats|crawl stats)\b/.test(t) &&
+      /(pages?|kiyada|kiiyada|kochcharada|stats|thiyenne|thiyenawada|ganana|size|wisthara|balanna|pennanna|kohomada)/.test(t)) ||
+      /\bcrawl stats\b/.test(t);
+  }
+  function answerIndexStats(opts){
+    var who = IS_STARK ? "" : ", Madusara";
+    setBusy(true, "🕷️ Ape RESearch index eka balanawa...");
+    addTyping("🕷️ Index stats balanawa...");
+    return researchCrawlStats().then(function(stats){
+      removeTyping();
+      if (!stats || typeof stats.pages !== "number") {
+        localReply("", "🕷️ Ape RESearch index ekata danata connect wenna bari una" + who +
+          " — tikak welawakin aye ahanna. Boru ganan danna ba.", opts);
+        return;
+      }
+      var lines = ["🕷️ **Ape RESearch index eka" + who + ":**", "",
+        "- 📄 Index eke pages: **" + stats.pages + "k**" +
+          (typeof stats.lkPages === "number" ? " (Sri Lanka pages **" + stats.lkPages + "k**)" : ""),
+        "- 🌐 Domains: **" + (stats.domains || 0) + "k**" +
+          (typeof stats.lkDomains === "number" ? " (LK domains **" + stats.lkDomains + "k**)" : ""),
+        "- 🕷️ Crawl queue eke: **" + (stats.queueSize || 0) + "k** pages",
+        "- 📅 Ada crawl karapu pages: **" + (stats.pagesToday || 0) + "k**" +
+          (typeof stats.robots === "number" ? " · Crawl robots: **" + stats.robots + "k**" : "")];
+      if (stats.lastRun) {
+        var d = new Date(stats.lastRun);
+        if (!isNaN(d.getTime())) lines.push("- 🕐 Anthima crawl run eka: " +
+          d.toLocaleString("en-GB", { timeZone:"Asia/Colombo" }) + " (Sri Lanka welawa)");
+      }
+      lines.push("", "Index eken torathuru ganna: **“ape index eken hoyanna <topic eka>”** — " +
+        "mama mulinma ape index eka hoyala, eta passe internet ekath hoyala sources ekka uththara dennam.");
+      localReply("", lines.join("\n"), opts);
+    }).then(function(){
+      setBusy(false);
+      if (!voiceMode) input.focus();
+    });
+  }
   function execCrawlRobot(r){
     var url = normalizeRobotUrl(r.target) || r.target;
     var host = robotHost(url);
     var crawlP = readPageRaw(url).then(function(page){ return page; },
                                        function(){ return null; });
-    var searchP = askSearch(host).then(function(res){ return res; },
+    var searchP = askResearchIndex(host).then(function(res){ return res.results || []; },
                                        function(){ return []; });
     return Promise.all([crawlP, searchP, submitToResearchIndex(url),
                         researchCrawlStats()]).then(function(out){
@@ -7991,8 +8182,8 @@
           at:Date.now(), status:"pending-local" });
       }
       lines.push(indexed
-        ? "- ✅ Search results wala me site eka danatamath thiyenawa (" + host + ")"
-        : "- ℹ️ Search results wala me site eka thama hambune na (" + host +
+        ? "- ✅ Ape RESearch index eke me site eka danatamath thiyenawa (" + host + ")"
+        : "- ℹ️ Ape RESearch index eke me site eka thama hambune na (" + host +
           ") — index unama search eke penna gannawa.");
       return { ok:submit.ok,
         summary:(submit.ok ? "✅ Index ekata submit kala" : "⚠️ Index submit eka hari giye na") +
@@ -8011,18 +8202,25 @@
     if (intent.query2 && intent.query2.toLowerCase() !== intent.query.toLowerCase())
       queries.push(intent.query2);
     var anyOk = false;
-    return Promise.all(queries.map(function(q){
-      return askSearch(q).then(function(x){ anyOk = true; return x; },
-                                function(){ return []; });
-    })).then(function(lists){
-      var merged = [];
-      lists.forEach(function(l){ merged = merged.concat(l); });
-      var formatted = formatNewsAnswer(normalizeSearchResults(merged, 12), intent);
-      if (formatted) return { ok:true,
-        summary:"🗞️ Headlines " + formatted.sources.length + "k hambuna — " + intent.label,
-        body:formatted.content };
-      return { ok:false, summary:"⚠️ Headlines hambune na — " + intent.label,
-        body:newsHonestEmpty(intent, !anyOk) };
+    return askResearchIndex(intent.query).then(function(r){ anyOk = true; return r; },
+      function(){ return { results:[], failed:true }; })
+    .then(function(indexFound){
+      var indexResults = filterRelevantResults(indexFound.results || [], "", intent);
+      return Promise.all(queries.map(function(q){
+        return askSearch(q).then(function(x){ anyOk = true; return x; },
+                                  function(){ return []; });
+      })).then(function(lists){
+        var merged = [];
+        lists.forEach(function(l){ merged = merged.concat(l); });
+        var formatted = formatNewsAnswer(
+          mergeIndexAndInternet(indexResults, normalizeSearchResults(merged, 12), 12),
+          intent, { indexCount:indexResults.length });
+        if (formatted) return { ok:true,
+          summary:"🗞️ Headlines " + formatted.sources.length + "k hambuna — " + intent.label,
+          body:formatted.content };
+        return { ok:false, summary:"⚠️ Headlines hambune na — " + intent.label,
+          body:newsHonestEmpty(intent, !anyOk) };
+      });
     });
   }
   function execWeatherRobot(r){
@@ -8056,7 +8254,8 @@
   }
   function execSearchRobot(r){
     var q = r.target || r.job;
-    return askSearch(q).then(function(results){
+    return searchInternet(q, null).then(function(found){
+      var results = found.results || [];
       if (!results.length) return { ok:false,
         summary:"⚠️ Results hambune na — " + q,
         body:"🔎 **Search watch:** “" + q + "” gana hoyala baluwa, eth results " +
@@ -9146,7 +9345,7 @@
   function aboutText(){
     if (IS_STARK) return "**Mama STARK — RESearch eke public AI assistant** 🤖\n\n" +
       "- 🧠 **Real AI mola:** Normal/Smart/Think = **Llama 3.3 70B**, Fast + photo = **Llama 4 Scout**, image = **Flux** (Cloudflare Workers AI)\n" +
-      "- 🌐 Factual prashna walata mulin internet eke hoyala sources [1], [2] cite karanawa; sure nathnam **“danne na”** kiyanawa, link/facts invent karanne na\n" +
+      "- 🌐 Factual prashna walata mulinma **ape RESearch index eka**, eta passe internet eka hoyala sources [1], [2] cite karanawa (index sources “RESearch index” label ekka); sure nathnam **“danne na”** kiyanawa, link/facts invent karanne na\n" +
       "- ✅ **API key ekak ona na**, token ekakuth ona na. Free daily limit eka iwara unoth heta aye wada karanawa\n" +
       "- ✨ **AI hakiyawan:** summarize, translate (Sinhala/English/Tamil), essay/letter/email, math step by step, code/debug, study notes/quiz, business idea/plan, CV, caption, recipe, travel plan, health/legal general wisthara — **“hakiyawan pennanna”** kiyala list eka balanna\n" +
       "- 🔐 Personal accounts ho files walata mata access na";
@@ -9161,7 +9360,7 @@
       "- ✨ **AI hakiyawan:** summarize, translate (Sinhala/English/Tamil), essay/letter/email, math step by step, code/debug, study notes/quiz, business idea/plan, CV, caption, recipe, travel plan, health/legal general wisthara — **“hakiyawan pennanna”** kiyala list eka balanna\n" +
       "- 🚫 **Aththa limits:** phone/computer control karanna ba, call ganna ba, salli gewanna ba. Reminders wada karanne page eka open karala thiyeddi witharai\n" +
       "- 🧠 **Real AI mola:** Normal/Smart/Think = **Llama 3.3 70B** (default Normal; amaru prashna Smart/Think walata auto, step by step self-check ekka), Fast + photo = **Llama 4 Scout**, image = **Flux** — serama Cloudflare Workers AI\n" +
-      "- 🌐 Factual prashna walata mulin internet eke hoyala sources [1], [2] cite karanawa; sure nathnam **“danne na”** kiyanawa, link/facts invent karanne na\n" +
+      "- 🌐 Factual prashna walata mulinma **ape RESearch index eka**, eta passe internet eka hoyala sources [1], [2] cite karanawa (index sources “RESearch index” label ekka); sure nathnam **“danne na”** kiyanawa, link/facts invent karanne na\n" +
       "- ✅ **API key ekak matha yapenne na** — free AI brain eka Workers AI eken. Free daily limit eka iwara unoth heta aye wada karanawa, salli yanne na. Kamathi nam witharak ✨ Gemini key ekak connect karala real Gemini model ekath use karanna puluwan (optional)\n" +
       "- Dan status: 🔐 accounts " + accountsConnectedCount() + "/3 connect (optional), 📚 knowledge documents " + knowledgeDocs.length +
       "k, 🧠 memory notes " + memoryNoteCount() + "k\n\n" +
@@ -9451,8 +9650,9 @@
       } catch(e){ memHits = []; }
     }
     var factual = isFactualQuestion(text);
-    var explicitSearch = /\b(hoyanna|hoyala|search|news|puwath|latest|aluth)\b/i.test(text);
-    var wantSearch = wantsInternetSearch(text);
+    var explicitSearch = !!(opts && opts.forceSearch) ||
+      /\b(hoyanna|hoyala|search|news|puwath|latest|aluth)\b/i.test(text);
+    var wantSearch = (opts && opts.forceSearch) ? true : wantsInternetSearch(text);
     var pageCtx = activeChat().pageContext || null;
     /* Page eka gana ma ahuwa nam page eken uththara; factual/current nam
        page context eka thibbath internet ekenuth hoyanawa */
@@ -9461,11 +9661,11 @@
        (ability && (ability.id === "summarize" || ability.id === "translate" || ability.id === "study"))));
     if (usePageCtx && !factual && !explicitSearch) wantSearch = false;
     /* AI ability eka: creative nam search na, factual nam sources ekka search */
-    if (ability && ability.search === false) wantSearch = false;
+    if (ability && ability.search === false && !(opts && opts.forceSearch)) wantSearch = false;
     if (ability && ability.search === true) wantSearch = true;
     /* Documents hambunath factual prashna walata internet search eka nawaththanne na */
     if (kbHits.length && kbHits[0].score >= 2 && !explicitSearch && !factual) wantSearch = false;
-    setBusy(true, wantSearch ? "🌐 Internet eke hoyanawa..."
+    setBusy(true, wantSearch ? "🕷️ Ape index ekai internet ekai hoyanawa..."
       : ability ? ability.label + " hadanawa..."
       : kbHits.length ? "📚 Mage documents balanawa..."
       : "Hithanawa...");
@@ -9473,11 +9673,11 @@
     if (route.mode === "think") {
       thinkStep = thinkingSteps("🤔 Think mode");
       thinkStep("🧠 Prashnaya therum gannawa...");
-      thinkStep(wantSearch ? "🌐 Internet eke wisthara hoyanawa..."
+      thinkStep(wantSearch ? "🕷️ Ape index ekai internet ekai wisthara hoyanawa..."
         : kbHits.length ? "📚 Mage documents balanawa..."
         : "🔎 Danuma mathak karagannawa...");
     }
-    if (wantSearch) addTyping("🌐 Internet eke hoyanawa...");
+    if (wantSearch) addTyping("🕷️ Ape RESearch index eke mulinma hoyanawa...");
     var searchPromise = wantSearch
       ? searchInternet((ability && ability.searchText) || text, function(label){
           updateTyping(label);
@@ -9493,7 +9693,7 @@
       if (intent && wantSearch && !ability) {
         removeTyping();
         if (thinkStep) thinkStep("🗞️ Headlines tika sources ekka hadanawa...");
-        var formatted = formatNewsAnswer(results, intent);
+        var formatted = formatNewsAnswer(results, intent, found);
         var newsMsg = formatted
           ? { role:"assistant", content:formatted.content, sources:formatted.sources, kind:"news" }
           : { role:"assistant", content:newsHonestEmpty(intent, false), kind:"news" };
@@ -9524,7 +9724,7 @@
       }
       if (wantSearch && results.length) {
         sources = sources.concat(sourcesFromResults(results));
-        contextParts.push(groundedWebContext(results));
+        contextParts.push(groundedWebContext(results, found && found.indexAnswer));
         searchNote = searchHonestNote(found);
         if (found.readTitle) {
           contextParts.push("Wisthara madi nisa hodama source page ekath kiyawuwa: " + found.readTitle);
@@ -9538,8 +9738,12 @@
       }
       removeTyping();
       if (thinkStep) thinkStep("✍️ Step by step hithala uththara liyanawa...");
+      var indexShown = results.filter(function(r){ return r.origin === "index"; }).length;
       setStatus(wantSearch && results.length
-        ? "🌐 Sources " + results.length + "k hambuna — balala uththara denawa..."
+        ? (indexShown
+            ? "🕷️ Ape index eken " + indexShown + "k + internet sources " +
+              (results.length - indexShown) + "k hambuna — balala uththara denawa..."
+            : "🌐 Internet sources " + results.length + "k hambuna — balala uththara denawa...")
         : kbHits.length ? "📚 Documents balala uththara denawa..." : "Hithanawa...");
       var routeNote = (route.auto && route.mode !== aiMode)
         ? "🧭 Tony routing: " + route.label + " mode eken uththara dunne.\n\n" : "";
@@ -9583,7 +9787,7 @@
       "- 🧭 **Travel plan** — Ud: “kandy yanna travel plan ekak hadanna dawas 2kata”, “ella trip plan ekak hadanna budget ekath ekka”",
       "- 🩺 **Health wisthara** (general witharai, mama doctor kenek nemei) — Ud: “diabetes gana wisthara kiyanna”, “una thiyenakota monawada karanna ona?”",
       "- ⚖️ **Legal wisthara** (general witharai, mama lawyer kenek nemei) — Ud: “rent agreement ekak gana neethi wisthara kiyanna”",
-      "- 🌐 **Internet search + sources** — factual prashna walata mulin hoyala sources [1], [2] cite karanawa; sure nathnam “danne na” kiyanawa",
+      "- 🌐 **Internet search + sources** — mulinma **ape RESearch index eka**, eta passe internet eka hoyala sources [1], [2] cite karanawa (index sources “RESearch index” label ekka). News, prices, thana, pudgalayo, sites, how-to, video/photo links — ona deyak hoyanna puluwan: “internet eke hoyanna ...”, “ape index eken hoyanna ...”, “ape index eke pages kiyada”. Sure nathnam “danne na” kiyanawa",
       "- 🎨 **Photo balanna, image hadanna/wenas karanna, voice katha karanna**uth puluwan",
       "- 💎 **AI Builder — oyage AI kenek hadanna** — Ud: “ai kenek hadanna nama: Study Guru, role: science ugannana teacher kenek”. Hadapu AI eka Gems walin thorala chat karanna, edit/delete karannath puluwan"
     ];
@@ -10005,7 +10209,7 @@
       addMessageEl(starkUserMsg);
       localReply("", "Mama **STARK** — RESearch eke public AI assistant 🤖\n\n" +
         "- 🧠 **Real AI mola:** Normal/Smart/Think = **Llama 3.3 70B**, Fast + photo = **Llama 4 Scout**, image = **Flux** (Cloudflare Workers AI)\n" +
-        "- 🌐 Factual prashna walata mulin internet eke hoyala sources [1], [2] cite karanawa; sure nathnam **“danne na”** kiyanawa\n" +
+        "- 🌐 Factual prashna walata mulinma **ape RESearch index eka**, eta passe internet eka hoyala sources [1], [2] cite karanawa (index sources “RESearch index” label ekka); sure nathnam **“danne na”** kiyanawa\n" +
         "- ✅ **API key ekak ona na**, token ekakuth ona na. Free daily limit eka iwara unoth heta aye wada karanawa\n" +
         "- 🔐 Personal accounts ho files walata mata access na", opts);
       return;
@@ -10017,42 +10221,33 @@
       var intent = newsIntent(text);
       if (intent) { answerNewsHeadlines(text, opts, intent); return; }
     }
+    /* 🌐 Explicit search command: "internet eke hoyanna ...",
+       "ape index eken hoyanna ..." — hamawelawema mulinma ape index eka,
+       eta passe internet eka hoyala sources ekka uththara denawa.
+       Agent planner ekata yanne na. */
+    if (!attached && !attachedFile && !imageMode && text &&
+        isExplicitInternetSearch(text)) {
+      var expMsg = { role:"user", content:text };
+      pushMessage(expMsg);
+      addMessageEl(expMsg);
+      if (cleanSearchQuery(text).length < 3) {
+        localReply(text, IS_STARK
+          ? "🌐 Mokakda hoyanna ona? Udaharana: **“internet eke hoyanna Sri Lanka cricket”**, **“ape index eken hoyanna rwphysics”**"
+          : "🌐 Mokakda hoyanna ona, Madusara? Udaharana: **“internet eke hoyanna Sri Lanka cricket”**, **“ape index eken hoyanna rwphysics”**", opts);
+        return;
+      }
+      var expOpts = {};
+      for (var ek in (opts || {})) expOpts[ek] = opts[ek];
+      expOpts.forceSearch = true;
+      generateChatReply(text, expOpts);
+      return;
+    }
     /* ✨ AI hakiyawan: JAVES + STARK dekema command eken wada karanawa */
     if (!attached && !attachedFile && !imageMode && text && tryAbilityCommand(text, opts)) return;
     /* 🔐 Account command: steps pennala executor eken thaniwa karanawa */
     if (!IS_STARK && !attached && !attachedFile && !imageMode && text && agentOn) {
       var accPlan = localAccountPlan(text);
       if (accPlan) { runAccountCommand(text, opts, accPlan); return; }
-    }
-    /* RS_STARK_RESTORE1: STARK identity + personal/GitHub trap deterministic.
-       Live guest 19:15: "oyaa kauda" -> no identity; "mage GitHub repos
-       pennanna" -> public search microsoft/Mage (refusal na). ID15 restore. */
-    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
-        /^\s*(oyaa?|oba|oya)\s+(kauda|kawda)\b/i.test(text) ||
-        IS_STARK && !attached && !attachedFile && !imageMode && text &&
-        /^\s*who are you\b/i.test(text)) {
-      var iMsg = { role:"user", content:text };
-      pushMessage(iMsg); addMessageEl(iMsg);
-      localReply(text, "Mama **STARK** — RESearch eke public AI assistant eka. Internet eke hoyala sources ekka uththara denawa, prashnayak ahanna. Personal accounts/GitHub wada mage nemei — ewa JAVES ge wada.", opts);
-      return;
-    }
-    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
-        (/\b(mage|my|obage)\b[^.?!]{0,40}\b(github|repos?|accounts?|gmail|drive|calendar|files?|memory|documents?)\b/i.test(text) ||
-         /\b(github\s+repos?|repos?)\s+pennanna\b/i.test(text))) {
-      var pMsg = { role:"user", content:text };
-      pushMessage(pMsg); addMessageEl(pMsg);
-      localReply(text, "Samawenna, personal accounts/GitHub wada mata karanna ba — mama STARK, RESearch eke public AI eka witharai. E wada walata **JAVES** use karanna: https://rawanasearch.github.io/RESearch/bot/ — JAVES ta witharai account access thiyenne.", opts);
-      return;
-    }
-    /* RS_STARK_RESTORE1: STARK weather deterministic (Open-Meteo /weather),
-       search/model ekata yanne na; personal/local commands STARK ta na. */
-    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
-        /(weather|wahinawada|wahinawa da|wassa thiyenawada|temperature eka)/i.test(text)) {
-      var wMsg = { role:"user", content:text };
-      pushMessage(wMsg); addMessageEl(wMsg);
-      if (/(mage thana|mage location|methana)/i.test(text)) geoWeather(opts);
-      else doWeather({ place: extractPlace(text) || "Colombo" }, opts);
-      return;
     }
     if (!IS_STARK && !attached && !attachedFile && !imageMode && text && tryLocalCommand(text, opts)) return;
     /* Agent mode ON nam, greeting nathnam serama message planner ekata yanawa:
@@ -10984,9 +11179,9 @@
     var chain = Promise.resolve();
     queries.forEach(function(query, qi){
       chain = chain.then(function(){
-        step("🌐 Hoyanawa (" + (qi + 1) + "/" + queries.length + "): " + subQuestions[qi]);
-        return askSearch(query).then(function(results){
-          var picked = (results || []).slice(0, 3);
+        step("🕷️ Ape index ekai internet ekai hoyanawa (" + (qi + 1) + "/" + queries.length + "): " + subQuestions[qi]);
+        return searchInternet(query, null).then(function(found){
+          var picked = ((found && found.results) || []).slice(0, 4);
           step(picked.length
             ? "✅ Results " + picked.length + "k hambuna"
             : "⚠️ Me prashneta results hambune na");
@@ -12035,7 +12230,7 @@
   function museAbilitiesText(){
     if (IS_STARK) {
       return "**Mage hakiyawan** ✨ Command ekak denna, mama karannam:\n\n" +
-        "- 🌐 **Internet search + sources** — “ada Sri Lanka news monawada”\n" +
+        "- 🌐 **Internet search + sources** — mulinma ape RESearch index eka, eta passe internet eka (news, price, thana, pudgalayo, sites, how-to, video/photo links). “ada Sri Lanka news monawada”, “internet eke hoyanna ...”, “ape index eke pages kiyada”\n" +
         "- 🔗 **Site/page kiyawanna** — “me page eka kiyawanna <link eka>”\n" +
         "- ⚖️ **Sites/products compare karanna** — “sites dekak compare karanna <link1> <link2>”, “iPhone 15 vs Samsung S24 compare karanna”\n" +
         "- 💰 **Price hoyanna** — “iPhone 15 price eka Sri Lanka wala hoyanna” (sources wala prices witharai, date eka sure nathnam kiyanawa)\n" +
@@ -12091,7 +12286,7 @@
       "- “file ekak hadanna: ...” (.txt/.md/.html/.csv) · code liyanna/debug karanna · Canvas eke edit karanna\n" +
       "- GitHub: “issue ekak danna: ...” (confirm card), “PR draft ekak hadanna: ...”, “RESearch issues balanna”, code block eken **🐙 GitHub ekata danna**\n\n" +
       "**🌐 Search + crawl + index + browser**\n" +
-      "- Internet search sources ekka, news headlines, page/link kiyawanna, sites/products compare, price hoyanna, form read-only balanna\n" +
+      "- Mulimma ape RESearch index eken, eta passe internet eken search karala sources ekka uththara (news, price, thana, pudgalayo, sites, how-to, video/photo links), news headlines, page/link kiyawanna, sites/products compare, price hoyanna, form read-only balanna. “ape index eke pages kiyada”\n" +
       "- “me site eka crawl karala index ekata danna <link eka>” — danma crawl karala RESearch index ekata submit karanawa\n" +
       "- “RESearch search test karanna” · Deep Research: “deep research karanna: ...” gaburu report ekak sources ekka\n\n" +
       "**🤖 Robots hadanna / run karanna / command karanna**\n" +
@@ -12373,8 +12568,8 @@
   }
   function compareSearchFlow(text, opts){
     opts = opts || {};
-    setBusy(true, "⚖️ Internet eke hoyala compare karanawa...");
-    addTyping("⚖️ Internet eke hoyanawa...");
+    setBusy(true, "⚖️ Ape index ekai internet ekai hoyala compare karanawa...");
+    addTyping("⚖️ Ape index eke mulinma hoyanawa...");
     return searchInternet(text, function(label){ updateTyping(label); }).then(function(found){
       removeTyping();
       var results = found.results || [];
@@ -12384,7 +12579,7 @@
         "Prices, specs, wasi/awasi, kawda sadaha hodada kiyala danna. Factual dewal sources walin witharak, [1], [2] cite karanna. " +
         "Price ekak sources wala nathnam invent karanna epa — 'price eka sure na' kiyanna. Anthimata recommendation ekak hethu ekka denna.\n" +
         "User ge command eka: " + text + "\n\n" +
-        (results.length ? groundedWebContext(results)
+        (results.length ? groundedWebContext(results, found.indexAnswer)
           : "IMPORTANT: web search returned no usable sources. Do not invent prices, specs or links. " +
             "Compare from your own knowledge, label it 'mage danumen', and say prices are not sure.");
       return runStreamedChat(instruction.slice(0, 7900), sources.length > 0, "smart").then(function(result){
@@ -12398,14 +12593,14 @@
     opts = opts || {};
     var product = cleanSearchQuery(text.replace(/\b(price|mila|ganan|kiyada|hoyanna|balanna|aduma|cheapest)\b/gi, " "));
     setBusy(true, "💰 Price eka hoyanawa...");
-    addTyping("💰 Internet eke price hoyanawa... “" + product + "”");
+    addTyping("💰 Ape index ekai internet ekai price hoyanawa... “" + product + "”");
     return searchInternet(product + " price Sri Lanka", function(label){ updateTyping(label); })
       .then(function(found){
         removeTyping();
         var results = found.results || [];
         var sources = sourcesFromResults(results);
         if (!results.length) {
-          localReply("", "💰 Internet eke hoyala baluwa" + abilityWho() + ", eth **" + product +
+          localReply("", "💰 Ape index ekai internet ekai hoyala baluwa" + abilityWho() + ", eth **" + product +
             "** gana hariyata price wistharayak hambune na. Boru price ekak danna ba — product eke nama hariyata liyala aye ahanna, nathnam shop link ekak denna, mama page eka kiyawala price eka balannam.", opts);
           return;
         }
@@ -12416,7 +12611,7 @@
           "Price eke date eka source eke nathnam 'date eka sure na, shop eken confirm karanna' kiyanna. " +
           "Aduma price eka highlight karanna, eth delivery/warranty wage dewal source eke nathnam invent karanna epa. " +
           "Sources wala price ekakma nathnam honest widiyata kiyanna price eka hambune na kiyala.\n" +
-          "Product eka: " + product + "\nUser ge command eka: " + text + "\n\n" + groundedWebContext(results);
+          "Product eka: " + product + "\nUser ge command eka: " + text + "\n\n" + groundedWebContext(results, found.indexAnswer);
         return runStreamedChat(instruction.slice(0, 7900), true, "smart").then(function(result){
           result.note = "💰 **Price eka hoyala baluwa:** " + product + "\n\n" +
             searchHonestNote(found) + (result.note || "");
@@ -12529,9 +12724,12 @@
       var results = found.results || [];
       if (!results.length) {
         return done("⚠️ Results hambune na",
-          "🌐 **Check eka, Madusara:** “" + c.text + "” gana internet eke hoyala baluwa, eth hariyata results hambune na. Boru wisthara danna ba — aye balanna.");
+          "🌐 **Check eka, Madusara:** “" + c.text + "” gana ape index ekai internet ekai hoyala baluwa, eth hariyata results hambune na. Boru wisthara danna ba — aye balanna.");
       }
-      var lines = ["🌐 **Check result eka, Madusara:** " + c.text, ""];
+      var lines = ["🌐 **Check result eka, Madusara:** " + c.text, "",
+        found.indexCount > 0
+          ? "(🕷️ Ape RESearch index ekenuth torathuru gaththa — “RESearch index” label eka balanna.)"
+          : "(🕷️ Ape index eke me gana torathuru hambune na — mewa internet sources.)", ""];
       results.slice(0, 4).forEach(function(r, i){
         lines.push((i + 1) + ". [" + String(r.title || r.url).replace(/[\[\]]/g, "") + "](" +
           String(r.url).replace(/\(/g, "%28").replace(/\)/g, "%29") + ")" +
@@ -12719,6 +12917,12 @@
           ? "✅ **STARK wada karanawa, Madusara** (" + r.ms + "ms) — " + RESEARCH_BOT + "?ai=stark\n\nSTARK public AI eka: internet search karala sources ekka uththara denawa, personal accounts na."
           : "⚠️ **STARK page ekata danata yanna bari una, Madusara** — " + RESEARCH_BOT + "?ai=stark\n\nTikak welawakin aye balanna, nathnam **“RESearch wada da balanna”** kiyala serama check karanna."), opts);
       }).then(function(){ museFlowDone(opts); });
+      return true;
+    }
+    /* 🕷️ Ape index stats: "ape index eke pages kiyada" (JAVES + STARK) */
+    if (isIndexStatsQuestion(raw)) {
+      claim();
+      answerIndexStats(opts);
       return true;
     }
     /* 🕷️ Site ekak crawl karala index ekata danna (danma) */
