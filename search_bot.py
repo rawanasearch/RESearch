@@ -35,7 +35,9 @@ from typing import Iterable, Optional
 from urllib import robotparser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
+import ipaddress
 import json
+import socket
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
@@ -667,10 +669,122 @@ class Crawler:
         return dict(self.stats)
 
 
+# ---------------------------------------------------------------- Index-on-open
+# Open-index: when someone opens a result, the bot fetches that one page and adds it to the index.
+# A server that fetches user-supplied URLs must never reach private networks (SSRF). The guard below
+# refuses anything that is not plain http(s) to a public address.
+
+BLOCKED_HOSTNAMES = {"localhost", "localhost.localdomain", "metadata.google.internal"}
+
+
+def ssrf_guard(url: str, resolve=socket.getaddrinfo) -> tuple[bool, str]:
+    """Return (ok, reason). ok=True only for http(s) URLs whose every address is public."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return False, "bad URL"
+    if parts.scheme not in ("http", "https"):
+        return False, "only http and https are allowed"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return False, "no host"
+    if host in BLOCKED_HOSTNAMES or host.endswith(".localhost") or host.endswith(".internal"):
+        return False, "internal host name"
+    candidates = []
+    try:
+        candidates.append(ipaddress.ip_address(host))
+    except ValueError:
+        try:
+            infos = resolve(host, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        except OSError:
+            return False, "host does not resolve"
+        for info in infos:
+            candidates.append(ipaddress.ip_address(info[4][0]))
+    for ip in candidates:
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+                or ip.is_reserved or ip.is_unspecified):
+            return False, "address is not public"
+    return True, "ok"
+
+
+class OpenIndexLimiter:
+    """Per-host cooldown plus an hourly cap, so a free server is not overloaded."""
+
+    def __init__(self, per_host_seconds: float = 30.0, per_hour: int = 200):
+        self.per_host_seconds = per_host_seconds
+        self.per_hour = per_hour
+        self._last: dict[str, float] = {}
+        self._hour: list[float] = []
+
+    def allow(self, host: str, now: float | None = None) -> tuple[bool, str]:
+        now = time.monotonic() if now is None else now
+        self._hour = [t for t in self._hour if now - t < 3600]
+        if len(self._hour) >= self.per_hour:
+            return False, "hourly limit reached, try later"
+        last = self._last.get(host)
+        if last is not None and now - last < self.per_host_seconds:
+            return False, "this site was indexed a moment ago"
+        self._last[host] = now
+        self._hour.append(now)
+        return True, "ok"
+
+
+def index_one_page(url: str, index: "Index", session: requests.Session, timeout: float = 10.0,
+                   max_bytes: int = 2_000_000, respect_robots: bool = True, resolve=socket.getaddrinfo) -> dict:
+    """Fetch one page, obey robots.txt, store it. Returns a small status dict for the API."""
+    clean = canonicalize(url)
+    if clean is None:
+        return {"status": "rejected", "reason": "not a valid http(s) URL"}
+    ok, reason = ssrf_guard(clean, resolve)
+    if not ok:
+        return {"status": "rejected", "reason": reason}
+    if respect_robots:
+        robots = RobotsCache(session, timeout)
+        if not robots.allowed(clean):
+            return {"status": "blocked", "reason": "robots.txt disallows this page"}
+    result = fetch_page(session, clean, timeout, max_bytes)
+    if result.error:
+        return {"status": "failed", "reason": result.error}
+    page = parse_page(result.url, result.text, result.status or 200, result.content_type)
+    index.upsert(page, depth=0)
+    index.commit()
+    return {"status": "indexed", "url": page.url, "title": page.title, "words": page.word_count}
+
+
 # ------------------------------------------------------------------------ Server
 
-def make_handler(index: "Index"):
+def make_handler(index: "Index", allow_open_index: bool = False):
+    limiter = OpenIndexLimiter()
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT})
+
     class SearchHandler(BaseHTTPRequestHandler):
+        def do_OPTIONS(self):  # noqa: N802 (CORS preflight for the browser's POST /index)
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.end_headers()
+
+        def do_POST(self):  # noqa: N802
+            url = urlsplit(self.path)
+            if url.path != "/index":
+                return self._send(404, {"error": "use POST /index with JSON {url}"})
+            if not allow_open_index:
+                return self._send(403, {"error": "open-index is disabled on this server"})
+            try:
+                length = min(int(self.headers.get("Content-Length", "0")), 4096)
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, json.JSONDecodeError):
+                return self._send(400, {"error": "send JSON {url}"})
+            target = str(body.get("url", ""))[:2000]
+            host = urlsplit(target).hostname or ""
+            allowed, why = limiter.allow(host)
+            if not allowed:
+                return self._send(429, {"error": why})
+            return self._send(200, index_one_page(target, index, session))
+
         def do_GET(self):  # noqa: N802 (stdlib naming)
             url = urlsplit(self.path)
             if url.path != "/search":
@@ -700,8 +814,8 @@ def make_handler(index: "Index"):
     return SearchHandler
 
 
-def serve(index: "Index", host: str, port: int) -> None:
-    httpd = HTTPServer((host, port), make_handler(index))
+def serve(index: "Index", host: str, port: int, allow_open_index: bool = False) -> None:
+    httpd = HTTPServer((host, port), make_handler(index, allow_open_index))
     log.info("search API on http://%s:%d/search?q=... (Ctrl+C to stop)", host, port)
     try:
         httpd.serve_forever()
@@ -738,6 +852,7 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("serve", help="Run a JSON search API over the index")
     v.add_argument("--host", default="127.0.0.1")
     v.add_argument("--port", type=int, default=8787)
+    v.add_argument("--allow-open-index", action="store_true", help="Let POST /index add a page to the index")
     return p
 
 
@@ -787,7 +902,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "stats":
             print("Index stats:", index.stats())
         elif args.command == "serve":
-            serve(index, args.host, args.port)
+            serve(index, args.host, args.port, allow_open_index=args.allow_open_index)
     finally:
         index.close()
     return 0
