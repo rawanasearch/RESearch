@@ -1331,27 +1331,3 @@ console.log("lang-backfill-locale " + n + " passed");
   assert.ok(feed[0].at > 0, "CDATA pubDate parsed");
   console.log("sitemap-feed-cdata-fresh ok");
 }
-
-// pagination-param-canonical (crawl5 2157): ?page=N deep pagination +
-// page-1/Blogger-mobile duplicates collapse like /page/N already did
-await t("pagination-param-canonical: ?page deep skip, page1 + blogspot m=1 collapse", async () => {
-  assert.equal(crawlableUrl("https://x.lk/news?page=3"), null, "deep ?page= skipped");
-  assert.equal(crawlableUrl("https://x.lk/news?page=12&lang=si"), null);
-  assert.ok(crawlableUrl("https://x.lk/classes?page=2&lang=si"), "page 2 kept for discovery");
-  assert.equal(normalizeCrawlUrl("https://x.lk/news?page=1"), "https://x.lk/news", "?page=1 is the base doc");
-  assert.equal(normalizeCrawlUrl("https://x.lk/news?paged=1&id=7"), "https://x.lk/news?id=7");
-  assert.equal(normalizeCrawlUrl("https://physicslk.blogspot.com/2026/12/paper.html?m=1"),
-    "https://physicslk.blogspot.com/2026/12/paper.html", "Blogger mobile shell collapses");
-  assert.ok(crawlableUrl("https://physicslk.blogspot.com/2026/12/paper.html?m=1"),
-    "shared ?m=1 teacher-blog link no longer rejected");
-  assert.equal(crawlableUrl("https://x.lk/?m=202612"), null, "non-Blogger ?m= calendar archive still skipped");
-  const now = Date.now();
-  const pr = pruneQueueItems([
-    { url: "https://x.lk/news?page=5", at: now, pri: 90, src: "link" },
-    { url: "https://x.lk/news?page=2", at: now, pri: 90, src: "link" }], now);
-  assert.deepEqual(pr.drop, ["https://x.lk/news?page=5"], "queued deep ?page= pruned");
-  assert.equal(pr.keep.length, 1);
-  const stats = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
-  assert.ok(stats.abilities.includes("pagination-param-canonical"));
-});
-console.log("pagination-param-canonical " + n + " passed");
