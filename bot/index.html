@@ -3453,7 +3453,7 @@
     var noDerana = t.replace(/\bada\s+derana\b/g, " adaderana ");
     var today = /\b(ada|today|dan|aluth|aluthma|latest)\b/.test(noDerana);
     var words = cleanSearchQuery(raw).toLowerCase().split(/\s+/).filter(function(w){
-      return w && !/^(today|tomorrow|yesterday|latest|news|breaking|current|now)$/.test(w);
+      return w && !/^(today|tomorrow|yesterday|latest|news|breaking|current|now|pradhana|pradana|predhana|main|top)$/.test(w); /* javescrawl6 */
     });
     var other = words.filter(function(w){
       return w !== "sri" && w !== "lanka" && w !== "ada" && w !== "derana";
@@ -11146,12 +11146,12 @@
     found.sort(function(a, b){ return a.at - b.at; });
     var codes = [];
     found.forEach(function(f){ if (codes.indexOf(f.code) === -1) codes.push(f.code); });
-    if (!amountM || !codes.length) {
+    if (!codes.length) { /* javescrawl7 */
       return moreAsk(raw, opts,
         "💱 Currency convert karanna gananai currency ekai denna" + moreWho() + ".\n\nUd: **“100 USD LKR walata kiyada?”** · **“dollars 50 rupiyal kiyada?”** · **“50000 LKR USD walata harawanna”**",
         "100 USD LKR walata kiyada?");
     }
-    var amount = parseFloat(amountM[1]);
+    var amount = amountM ? parseFloat(amountM[1]) : 1; /* javescrawl7 */
     var from = codes[0];
     var to = codes[1] || (from === "LKR" ? "USD" : "LKR");
     moreClaim(raw);
@@ -12272,7 +12272,7 @@
       return moreChart(raw, opts);
     }
     if (/(usd|lkr|eur|gbp|inr|jpy|aud|cad|sgd|aed|sar|qar|cny|myr|dollars?|rupiyal|euros?|pounds?|yen|dirhams?|riyals?|currency)/.test(t) &&
-        /(kiyada|convert|harawanna|rate|walata)/.test(t) && /\d/.test(raw)) {
+        /(kiyada|convert|harawanna|rate|walata)/.test(t)) { /* javescrawl7 */
       return moreCurrencyFlow(raw, opts);
     }
     if (/(convert|harawanna)/.test(t) &&
