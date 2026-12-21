@@ -2400,7 +2400,7 @@ async function webRes(w,q){
   document.dispatchEvent(new CustomEvent("rs:results",{detail:{q,box:qaBox}}));
   const webBox=document.createElement("div");webBox.className="web-results";webBox.setAttribute("aria-busy","true");webBox.innerHTML='<div class="rs-skel" role="status" aria-label="Searching"><div class="mu" style="margin:8px 0">සොයමින්… Searching…</div>'+'<div class="sk" style="height:74px"></div><div class="sk" style="height:74px;width:92%"></div><div class="sk" style="height:74px;width:84%"></div></div>';w.appendChild(webBox);w.insertBefore(webBox,imgBox);let webDone=null; /*RS_SERP15 results first*/
   if(AI_WORKER_URL&&!AI_WORKER_URL.includes("PASTE_")){
-    const rsT0=performance.now();webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`).then(async d=>{WEB_SECS=(performance.now()-rsT0)/1000;
+    const rsT0=performance.now();webDone=gj(`${AI_WORKER_URL}?type=web&q=${encodeURIComponent(q)}&country=${encodeURIComponent(PF().region)}&safe=${encodeURIComponent(PF().safe)}${window.RS_EXACT===q?"&exact=1":""}${FRESH?"&fresh="+encodeURIComponent(FRESH):""}`,25000).then /*RS_LK15 web timeout: 6s abort lost curated LK cards, Wikipedia junk replaced them*/(async d=>{WEB_SECS=(performance.now()-rsT0)/1000;
       if(k!==Q)return;const rs=(d.results||[]).slice(0,80);await window.rsYield();if(k!==Q)return;webBox.removeAttribute("aria-busy");if(!rs.length){webBox.innerHTML="";const also=w.querySelector(".rs-also");if(also)also.style.display="";} /*RS_SERP15 empty fallback*/
       if(rs.length){WEB_RS=sortWeb(rsDedupeResults(rs),q);WEB_PAGE=1;WEB_HAS_MORE=!!d.hasMore;window.WEB_SUMMARY=d.summary||null;window.WEB_ENTITY=d.entity||null;window.WEB_RELATED=d.related||[];webBox.dataset.k=String(k);renderWebPage(webBox);document.querySelectorAll(".rs-nohits").forEach(el=>el.remove());const also=w.querySelector(".rs-also");if(also){also.style.display="";w.appendChild(also);}} /*RS_SERP15 also-search footer*/
       /* Google spelling banner: results are for the corrected query, with
@@ -2423,7 +2423,9 @@ applySafety();
     const have=new Set((typeof WEB_RS!=="undefined"?WEB_RS:[]).map(x=>rsCanonUrl(x.url)));
     const fresh=out.filter(([lg,h])=>!have.has(rsCanonUrl(`https://${lg}.wikipedia.org/wiki/${h.title.replace(/ /g,"_")}`)));
     const webCards=webBox.querySelectorAll(":scope > .rc").length;
-    const take=fresh.slice(0,webCards?4:PF().cnt);
+    const rsTok=q.toLowerCase().split(/[^a-z0-9\u0D80-\u0DFF\u0B80-\u0BFF]+/).filter(x=>x.length>=3&&!["sri","lanka","teacher","teachers","classes","class","tuition","online","best","the","for","and"].includes(x)); /*RS_LK15 wiki junk gate*/
+    const freshRel=rsTok.length?fresh.filter(([lg,h])=>rsTok.some(x=>(h.title+" "+(h.snippet||"")).toLowerCase().includes(x))):fresh;
+    const take=freshRel.slice(0,webCards?4:PF().cnt);
     if(take.length){
       const html=take.map(([lg,h])=>rcard(h.title,`https://${lg}.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,h.snippet.replace(/<(?!\/?span)[^>]*>/g,"")+"…",`${lg}.wikipedia.org`)).join("");
       if(webCards){

@@ -2199,7 +2199,7 @@ const CRAWL_SEEDS = [
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 2;
+export const CRAWL_SEED_VERSION = 3; /* lk17 teacher-seeds-v3 */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2209,10 +2209,16 @@ export const LK_TEACHER_SEEDS = [
   "https://notes.lk/", "https://govdoc.lk/", "https://www.advancedlevel.lk/",
   "https://studybank.lk/", "https://pastpaper.com.lk/", "https://pastpapers.club/",
   "https://hiroshmendis.com/", "https://academy.idasara.org/", "https://ap.lk/",
+  // teacher-seeds-v3 (lk17, hosts verified 200/301 2026-12-21): subject teachers
+  "https://rchem.lk/", "https://aimaths.lk/", "https://panthi.lk/", "https://esiphala.lk/",
+  "https://mackenzieenglish.lk/", "https://rainbowenglish.lk/", "https://ictworld.lk/",
+  "https://hitict.com/", "https://ictcampus.lk/", "https://tharindukrishantha.lk/", "https://www.mrbs.lk/",
 ];
 export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
   "notes.lk", "govdoc.lk", "advancedlevel.lk", "studybank.lk", "pastpaper.com.lk",
-  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk"];
+  "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk",
+  "rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk", "mackenzieenglish.lk",
+  "rainbowenglish.lk", "ictworld.lk", "hitict.com", "ictcampus.lk", "tharindukrishantha.lk", "mrbs.lk"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
