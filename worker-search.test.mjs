@@ -1618,3 +1618,25 @@ t("entity9 sitelink tracking params cleaned",()=>{
     "https://cmb.ac.lk/?s=admission");
 });
 console.log("entity9 "+n+" passed");
+
+// lk15: economics/business/sinhala/etc teacher (was n=0 / YouTube-only /
+// exam-set live), anuradha login + ap.lk login entity (was n=0)
+t("lk15 commerce+arts teacher lk sites first, login entities, guards",()=>{
+  assert.ok(lkTeacherResults("economics teacher sri lanka")[0].url.includes("panthi.lk"));
+  assert.ok(lkTeacherResults("business studies teacher sri lanka")[0].url.includes("mrbs.lk"));
+  assert.ok(lkTeacherResults("sinhala teacher sri lanka").length>=1);
+  assert.ok(lkTeacherResults("geography teacher sri lanka").length>=1);
+  assert.ok(lkTeacherResults("agriculture teacher sri lanka").length>=1);
+  assert.ok(lkTeacherResults("history teacher sri lanka").length>=1);
+  assert.ok(lkTeacherResults("tamil teacher sri lanka").length>=1);
+  assert.ok(lkTeacherResults("ආර්ථික විද්‍යා ගුරුවරයා").length>=1);
+  assert.ok(lkTeacherResults("physics teacher sinhala medium sri lanka")[0].url.includes("rwphysics.com"));
+  assert.equal(lkTeacherResults("economics teacher india").length,0);
+  assert.equal(lkTeacherResults("economics past papers sri lanka").length,0);
+  assert.equal(entityOfQuery("anuradha login").dom,"ap.lk");
+  assert.equal(entityOfQuery("ap.lk login").dom,"ap.lk");
+  assert.equal(entityOfQuery("echem.lk login").dom,"echem.lk");
+  assert.equal(entityOfQuery("ugc.ac.lk login").dom,"ugc.ac.lk");
+  assert.equal(entityOfQuery("anuradha"),null);
+});
+console.log("lk15 "+n+" passed");
