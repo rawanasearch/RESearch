@@ -1819,3 +1819,12 @@ console.log("lk20 "+n+" passed");
   const ranked = rankResults(junk, q).map((r)=>r.url);
   assert.equal(ranked.length, 0, "all ranking24 junk dropped: "+ranked.join(","));
 }
+
+// ranking25: live stripped title "The English Teacher" (snippet/path carry novel).
+{
+  const { teacherIndexJunk } = await import("./searchEntireWeb.js");
+  const live = {title:"The English Teacher",url:"https://en.wikipedia.org/wiki/The_English_Teacher_(1945_novel)",snippet:"The English Teacher is a 1945 novel by Indian writer R. K. Narayan",source:"wikipedia"};
+  assert.equal(teacherIndexJunk(live, "english teacher sri lanka"), true);
+  assert.equal(teacherIndexJunk(live, "english teacher novel book"), false);
+  assert.equal(teacherIndexJunk({title:"English Classes in Colombo",url:"https://panthi.lk/tuition-classes/Colombo/19-84/o-l-grade-6-11-english",snippet:"english classes, book your seat",source:"research-index"}, "english teacher sri lanka"), false);
+}

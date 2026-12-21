@@ -2182,7 +2182,13 @@ export function teacherIndexJunk(it, query) {
       && !/\b(day|celebration|wish\w*)\b/.test(nq)) return true;
   // ranking24: book/film titles are not teacher/class listings (live
   // 2026-12-21: en.wikipedia "The English Teacher (1945 novel)" #10).
-  if (/\((\d{4} )?(novel|film|book|movie)\)/.test(title)
+  // ranking25: live title is stripped to "The English Teacher" (no
+  // "(1945 novel)" suffix) — check URL path + snippet too, wikipedia only
+  // for the snippet form so real class pages mentioning a book stay.
+  if ((/\((\d{4} )?(novel|film|book|movie)\)/.test(title)
+       || /[_\-/](novel|film|movie)([_\-/.)]|$)/.test(path)
+       || (/wikipedia\.org$/.test(host)
+           && /\b(is a|was a) (\d{4} )?(novel|film|book|movie)\b/.test((it.snippet || "").toLowerCase())))
       && !/\b(novel|book|film|movie|story|author)\b/.test(nq)) return true;
   if (!qSubj.length) return false;
   // ranking24: generic panthi categories (primary grades, London A/L) with
@@ -2723,7 +2729,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v48/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v49/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2746,7 +2752,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v57:lk:${query}`;
+  return `web_search:v58:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
