@@ -531,6 +531,79 @@ async function bankNotify(env, payout) {
   } catch (e) {}
   return "queued";
 }
+/* RS_TRAVEL_BIZ1 (Madusara 2026-12-21 19:34): Travel hotels/restaurants
+   profile-pic listings. Owner-only edit (x-id-token session), pic cloud copy
+   in KV (compressed, size-capped, free guard), report guard hides abuse. */
+const TB_MAX_PER_OWNER = 5, TB_PIC_MAX = 180000, TB_REPORT_HIDE = 5;
+function tbCleanListing(b, su, old) {
+  const type = b.type === "restaurant" ? "restaurant" : b.type === "hotel" ? "hotel" : "";
+  const name = String(b.name || "").trim().slice(0, 80);
+  if (!type || name.length < 2) return null;
+  let pic = old ? old.pic || "" : "";
+  if (typeof b.pic === "string" && b.pic) {
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.pic) || b.pic.length > TB_PIC_MAX) return { error: "Pic eka loku wadi / hari na. Podi pic ekak danna." };
+    pic = b.pic;
+  }
+  if (b.removePic) pic = "";
+  return {
+    id: old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    type, name,
+    town: String(b.town || "").trim().slice(0, 60),
+    phone: String(b.phone || "").replace(/[^0-9+ ]/g, "").trim().slice(0, 20),
+    pic, owner: su.uid, ownerName: su.username || "",
+    reports: old ? old.reports || 0 : 0,
+    at: old ? old.at : Date.now(), updatedAt: Date.now(),
+  };
+}
+async function handleTravelBiz(request, env, url) {
+  const kv = env.POSTS_KV;
+  if (!kv) return pj(503, { error: "Storage is not connected" });
+  const path = url.pathname;
+  const load = async () => (await kv.get("travel:business", "json")) || [];
+  const save = async (list) => kv.put("travel:business", JSON.stringify(list.slice(0, 500)));
+  if (request.method === "GET" && path === "/travel/business") {
+    const type = url.searchParams.get("type") === "restaurant" ? "restaurant" : "hotel";
+    const su = await sessionUser(request, env).catch(() => null);
+    const list = (await load()).filter((x) => x.type === type && (x.reports || 0) < TB_REPORT_HIDE)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 100)
+      .map((x) => ({ id: x.id, type: x.type, name: x.name, town: x.town, phone: x.phone, pic: x.pic, ownerName: x.ownerName, mine: !!(su && su.uid === x.owner) }));
+    return pj(200, { listings: list });
+  }
+  if (request.method !== "POST") return pj(405, { error: "Method not allowed" });
+  const su = await sessionUser(request, env);
+  if (!su) return pj(401, { error: "Mulimma login wenna." });
+  const body = await request.json().catch(() => ({}));
+  const list = await load();
+  if (path === "/travel/business") {
+    const old = body.id ? list.find((x) => x.id === body.id) : null;
+    if (body.id && !old) return pj(404, { error: "Listing eka na." });
+    if (old && old.owner !== su.uid) return pj(403, { error: "Oyage listing eka witharai edit karanna puluwan." });
+    if (!old && list.filter((x) => x.owner === su.uid).length >= TB_MAX_PER_OWNER)
+      return pj(429, { error: "Ekkenekta listings " + TB_MAX_PER_OWNER + "k witharai." });
+    const clean = tbCleanListing(body, su, old);
+    if (!clean) return pj(400, { error: "Nama ha type eka hariyata danna." });
+    if (clean.error) return pj(400, { error: clean.error });
+    const out = old ? list.map((x) => (x.id === old.id ? clean : x)) : [clean, ...list];
+    await save(out);
+    return pj(200, { ok: true, listing: { id: clean.id, pic: clean.pic } });
+  }
+  if (path === "/travel/business/delete") {
+    const old = list.find((x) => x.id === body.id);
+    if (!old) return pj(404, { error: "Listing eka na." });
+    if (old.owner !== su.uid) return pj(403, { error: "Oyage listing eka witharai remove karanna puluwan." });
+    await save(list.filter((x) => x.id !== body.id));
+    return pj(200, { ok: true });
+  }
+  if (path === "/travel/business/report") {
+    const old = list.find((x) => x.id === body.id);
+    if (!old) return pj(404, { error: "Listing eka na." });
+    old.reports = (old.reports || 0) + 1;
+    await save(list);
+    return pj(200, { ok: true, hidden: old.reports >= TB_REPORT_HIDE });
+  }
+  return pj(404, { error: "Not found" });
+}
+
 async function handleBank(request, env, url) {
   const kv = env.POSTS_KV;
   if (!kv) return pj(503, { error: "BANK storage is not connected" });
@@ -4385,6 +4458,11 @@ export default {
     }
     if (reqUrl.pathname.startsWith("/my/")) {
       return handleMy(request, env, reqUrl);
+    }
+
+    /* RS_TRAVEL_BIZ1 hotels/restaurants profile-pic listings */
+    if (reqUrl.pathname.startsWith("/travel/business")) {
+      return handleTravelBiz(request, env, reqUrl);
     }
 
     /* BANK manual payout (login required, admin list athin gewanna) */

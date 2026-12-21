@@ -3500,6 +3500,7 @@ function ttRender(){
         ${isH?`<a class="btn" target="_blank" rel="noopener" href="https://www.booking.com/searchresults.html?ss=Sri+Lanka">Booking.com</a>`:""}
       </div>
       ${isH?ttHotelSearchCard():""}
+      ${tbSection(type)}
       <h4 style="margin:14px 0 6px;font-size:15px">ඔයා සුරැකූ ${isH?"hotels":"restaurants"}</h4>
       ${ttLkSection(type)}${mine.length?mine.map(ttCard).join(""):`<p class="mu" style="font-size:13px">තවම නැහැ. "My places" වලින් එක් කරන්න.</p>`}`;
   }else if(TT_TAB==="transport"){
@@ -3537,7 +3538,113 @@ function ttRender(){
   const mbd=document.getElementById("mbd");
   if(mbd)mbd.innerHTML=ttLocalize(ttTabBar()+body);
   if(TT_TAB==="lk")ttLoadLkNews();
+  if(TT_TAB==="hotels"||TT_TAB==="restaurants")tbLoad(TT_TAB==="hotels"?"hotel":"restaurant"); /* RS_TRAVEL_BIZ1 */
 }
+/* RS_TRAVEL_BIZ1 (Madusara 2026-12-21 19:34): hotels/restaurants profile pic.
+   RS_TRAVEL_BEAUTY_BIZ (21:26 lassana karanna): pretty listing cards only.
+   Owner adds own listing + profile pic; pic copy saves on OWNER phone
+   (IndexedDB) + cloud copy so every user sees it in Travel tab. */
+let TB_EDIT=null,TB_PIC="";
+function tbBase(){return (typeof AI_WORKER_URL==="string"?AI_WORKER_URL.replace(/\/$/,""):"");}
+function tbSection(type){
+  const isH=type==="hotel";
+  return `<h4 style="margin:16px 0 8px;font-size:16px;letter-spacing:.2px">${isH?"🏨 Hotels":"🍽️ Restaurants"} — profile pic ekka</h4>
+  <div id="tb-list-${type}"><p class="mu" style="font-size:13px">Load wenawa…</p></div>
+  <div class="card" style="border-radius:18px;padding:16px;box-shadow:0 4px 18px rgba(0,0,0,.08);border:1px solid rgba(0,0,0,.06)"><b style="font-size:15px">${isH?"🏨 Oyage hotel eka":"🍽️ Oyage restaurant eka"} add karanna</b>
+    <p class="mu" style="font-size:12px;margin:4px 0">Login wela inna ona. Profile pic eka oyage phone eketh save wenawa, anith ayata Travel tab eke pennanawath ekka.</p>
+    <input id="tb-name" class="fi" placeholder="Nama (hotel/restaurant name)" maxlength="80" style="margin:4px 0">
+    <input id="tb-town" class="fi" placeholder="Town / city (udaa: Ella)" maxlength="60" style="margin:4px 0">
+    <input id="tb-phone" class="fi" placeholder="Phone / WhatsApp (optional)" maxlength="20" inputmode="tel" style="margin:4px 0">
+    <label class="mu" style="font-size:12px;display:block;margin:6px 0">📷 Profile pic<input type="file" id="tb-pic" accept="image/*" style="display:block;margin-top:4px"></label>
+    <div id="tb-pic-prev"></div>
+    <div id="tb-status" class="mu" role="status" style="font-size:13px;min-height:18px"></div>
+    <button type="button" class="btn pri" data-tb-save="${type}">💾 Save karanna</button>
+    <button type="button" class="btn" data-tb-clear>Aluth ekak</button>
+  </div>`;
+}
+function tbCardHtml(b){
+  const pic=b.pic?`<img src="${esc(b.pic)}" alt="${esc(b.name)} profile pic" loading="lazy" style="width:84px;height:84px;object-fit:cover;border-radius:50%;flex:none;border:3px solid #fff;box-shadow:0 0 0 3px #f59e0b,0 6px 16px rgba(0,0,0,.18)">`:`<div style="width:84px;height:84px;border-radius:50%;background:linear-gradient(135deg,#fef3c7,#dbeafe);display:flex;align-items:center;justify-content:center;font-size:36px;flex:none;border:3px solid #fff;box-shadow:0 0 0 3px #f59e0b,0 6px 16px rgba(0,0,0,.12)">${b.type==="hotel"?"🏨":"🍽️"}</div>`;
+  const ph=String(b.phone||"").replace(/[^0-9+]/g,"");
+  const wa=ph?ph.replace(/^\+/,"").replace(/^0/,"94"):"";
+  const links=[ph?`<a class="btn" href="tel:${esc(ph)}" style="border-radius:999px;padding:8px 14px;background:#16a34a;color:#fff;font-weight:600;text-decoration:none">📞 Call</a>`:"",wa?`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(wa)}" style="border-radius:999px;padding:8px 14px;background:#25d366;color:#fff;font-weight:600;text-decoration:none">💬 WhatsApp</a>`:"",
+    `<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(b.name+" "+(b.town||"Sri Lanka"))}" style="border-radius:999px;padding:8px 14px;background:#2563eb;color:#fff;font-weight:600;text-decoration:none">📍 Map</a>`].filter(Boolean).join(" ");
+  const own=b.mine?`<div style="margin-top:6px"><button type="button" class="lnk" data-tb-edit="${esc(b.id)}">✏️ Edit / pic change</button> · <button type="button" class="lnk" data-tb-del="${esc(b.id)}">🗑 Remove</button> <span class="mu" style="font-size:11px">📱 pic eka oyage phone eke save wela</span></div>`
+    :`<div style="margin-top:6px"><button type="button" class="lnk" data-tb-report="${esc(b.id)}">⚠️ Report</button></div>`;
+  return `<div class="card" data-tb-card="${esc(b.id)}" style="border-radius:18px;padding:14px;margin:10px 0;box-shadow:0 4px 18px rgba(0,0,0,.08);border:1px solid rgba(0,0,0,.06)"><div style="display:flex;gap:14px;align-items:center">${pic}<div style="min-width:0"><b style="font-size:16px">${esc(b.name)}</b><div class="mu" style="font-size:13px">${b.type==="hotel"?"🏨 Hotel":"🍽️ Restaurant"}${b.town?" · "+esc(b.town):""}</div><div class="mu" style="font-size:12px">Owner: @${esc(b.ownerName||"user")}</div></div></div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${links}</div>${own}</div>`;
+}
+let TB_CACHE=[];
+async function tbLoad(type){
+  const box=document.getElementById("tb-list-"+type);if(!box)return;
+  try{
+    const r=await fetch(tbBase()+"/travel/business?type="+type,{headers:{...authHdr()}});
+    const d=await r.json();TB_CACHE=d.listings||[];
+    box.innerHTML=TB_CACHE.length?TB_CACHE.map(tbCardHtml).join(""):`<p class="mu" style="font-size:13px">Thama listings na. Oyage ${type} eka mulinma add karanna 👇</p>`;
+  }catch(e){box.innerHTML=`<p class="mu" style="font-size:13px">Listings load karanna ba, aye try karanna.</p>`;}
+}
+function tbIdb(){return new Promise((res,rej)=>{const q=indexedDB.open("rs_travel_biz",1);
+  q.onupgradeneeded=()=>q.result.createObjectStore("pics");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}
+async function tbPhoneSave(id,pic){
+  if(!pic)return true;
+  try{const db=await tbIdb();await new Promise((res,rej)=>{const tx=db.transaction("pics","readwrite");
+    tx.objectStore("pics").put({pic,at:Date.now()},id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
+    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+    return true;}catch(e){return false;}
+}
+async function tbPhoneDel(id){try{const db=await tbIdb();db.transaction("pics","readwrite").objectStore("pics").delete(id);}catch(e){}}
+function tbShrink(dataUrl){return new Promise(res=>{const img=new Image();
+  img.onload=()=>{const sc=Math.min(1,512/Math.max(img.width,img.height));const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(img.width*sc));c.height=Math.max(1,Math.round(img.height*sc));
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",0.7));};
+  img.onerror=()=>res(dataUrl);img.src=dataUrl;});}
+document.addEventListener("change",async e=>{
+  if(e.target.id!=="tb-pic")return;
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  const st=document.getElementById("tb-status");
+  try{TB_PIC=await tbShrink(await ttCompress(f));
+    const pv=document.getElementById("tb-pic-prev");
+    if(pv)pv.innerHTML=`<img src="${TB_PIC}" alt="Profile pic preview" style="width:84px;height:84px;object-fit:cover;border-radius:50%;margin:4px 0">`;
+    if(st)st.textContent="Pic eka ready ✅ Save karanna.";
+  }catch(err){if(st)st.textContent="Pic eka ganna ba, wena ekak try karanna.";}
+});
+document.addEventListener("click",async e=>{
+  const save=e.target.closest("[data-tb-save]"),clr=e.target.closest("[data-tb-clear]"),
+    ed=e.target.closest("[data-tb-edit]"),del=e.target.closest("[data-tb-del]"),rep=e.target.closest("[data-tb-report]");
+  const st=document.getElementById("tb-status"),msg=t=>{if(st)st.textContent=t;};
+  if(clr){TB_EDIT=null;TB_PIC="";["tb-name","tb-town","tb-phone"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
+    const pv=document.getElementById("tb-pic-prev");if(pv)pv.innerHTML="";msg("");return;}
+  if(ed){const b=TB_CACHE.find(x=>x.id===ed.dataset.tbEdit);if(!b)return;TB_EDIT=b.id;TB_PIC="";
+    const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v||"";};
+    set("tb-name",b.name);set("tb-town",b.town);set("tb-phone",b.phone);
+    const pv=document.getElementById("tb-pic-prev");
+    if(pv)pv.innerHTML=b.pic?`<img src="${esc(b.pic)}" alt="Profile pic" style="width:84px;height:84px;object-fit:cover;border-radius:50%;margin:4px 0">`:"";
+    msg("Edit karanawa: pic eka change karanna aluth pic ekak thoranna.");window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"});return;}
+  if(del){if(!confirm("Oyage listing eka remove karannada?"))return;
+    const r=await fetch(tbBase()+"/travel/business/delete",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},body:JSON.stringify({id:del.dataset.tbDel})}).catch(()=>null);
+    if(r&&r.ok){tbPhoneDel(del.dataset.tbDel);ttRender();}else msg("Remove karanna ba.");return;}
+  if(rep){if(!confirm("Me listing eka report karannada?"))return;
+    const r=await fetch(tbBase()+"/travel/business/report",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},body:JSON.stringify({id:rep.dataset.tbReport})}).catch(()=>null);
+    alert(r&&r.ok?"Report eka yawwa. Thank you.":"Report karanna ba, login wela try karanna.");return;}
+  if(!save)return;
+  const type=save.dataset.tbSave;
+  const name=(document.getElementById("tb-name").value||"").trim();
+  if(!name){msg("Nama danna.");return;}
+  if(!authHdr()["x-id-token"]){msg("Mulimma login wenna, ethakota oyage listing eka add karanna puluwan.");return;}
+  msg("Save wenawa…");
+  try{
+    const r=await fetch(tbBase()+"/travel/business",{method:"POST",headers:{"Content-Type":"application/json",...authHdr()},
+      body:JSON.stringify({id:TB_EDIT||"",type,name,town:(document.getElementById("tb-town").value||"").trim(),
+        phone:(document.getElementById("tb-phone").value||"").trim(),pic:TB_PIC})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){msg(d.error||"Save karanna ba.");return;}
+    const phoneOk=await tbPhoneSave(d.listing.id,TB_PIC||d.listing.pic);
+    TB_EDIT=null;TB_PIC="";
+    ttRender();
+    setTimeout(()=>{const s2=document.getElementById("tb-status");
+      if(s2)s2.textContent=phoneOk?"✅ Save una! Pic eka oyage phone eketh save una, Travel tab eke seratama pennanawa."
+        :"✅ Save una, seratama pennanawa. Eth phone eke space madi nisa phone copy eka save une na.";},50);
+  }catch(err){msg("Save karanna ba, internet balala aye try karanna.");}
+});
+
 function openTravel(){
   openM("🧭 Travel","",()=>ttRender());
 }
