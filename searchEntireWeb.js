@@ -1121,10 +1121,12 @@ export function brandSpaced(dom) {
 }
 const squash = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const JUNK_PATH = /(cart|checkout|my-account|dashboard|wp-admin|wp-json|wp-content|feed|xmlrpc|login|register|add-to-cart|profile\/|author\/|tag\/|category\/|hello-world|instructor-registration|load-more|sitemap|privacy|terms_and|terms-|gallery|\/images\/|\.(png|jpe?g|jpge|gif|css|js|xml|ico|pdf|webp|mp4)$)/i;
-const slugTitle = (url) => {
+export const slugTitle = (url) => { // entity14: no raw filenames in sitelinks
   try {
-    const parts = new URL(url).pathname.split("/").filter(Boolean);
-    const last = decodeURIComponent(parts[parts.length - 1] || "");
+    const parts = new URL(url).pathname.split("/").filter(Boolean)
+      .map((x) => decodeURIComponent(x).replace(/\.(php|html?|asp|aspx|jsp)$/i, ""));
+    let last = parts[parts.length - 1] || "";
+    if (/^(index|home|default)$/i.test(last)) last = parts[parts.length - 2] || "";
     return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
   } catch { return ""; }
 };
@@ -2663,7 +2665,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v43/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v44/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2686,7 +2688,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v52:lk:${query}`;
+  return `web_search:v53:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
