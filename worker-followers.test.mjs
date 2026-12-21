@@ -76,3 +76,13 @@ test("self-follow rejected by username and by uid", async () => {
   assert.equal((await follow("rs1.alicetok", "u_alice", true)).status, 400);
   assert.equal(await count("alice"), 0);
 });
+
+test("ACC8 legacy follower forms are one person; unfollow removes all forms", async () => {
+  await seed();
+  // Same follower bob stored 4 ways + eve once + self in legacy form.
+  store.set("followers:u_alice", JSON.stringify(["bob", "@Bob", "BOB", "u_bob", "u_eve", "@alice", "U_ALICE"]));
+  assert.equal(await count("alice"), 2);
+  await follow("rs1.bobtok", "alice", false); // unfollow must drop every bob form
+  assert.equal(await count("alice"), 1);
+  assert.equal(await count("u_alice"), 1);
+});

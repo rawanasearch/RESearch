@@ -852,16 +852,36 @@ async function followResolveOwner(kv, raw) {
   return { owner, canonical, username, aliases: [...aliases].filter(Boolean) };
 }
 async function followReadFollowers(kv, resolved) {
+  /* RS_BANK_FOLLOWERS_ACC8: a follower is ONE identity too. Legacy lists
+     can hold the same person as "bob", "@Bob", "BOB" and "u_bob..." —
+     case-sensitive dedupe counted them up to 4x (inflating the count and
+     Rs.1,000 milestones), and unfollow only removed the uid form, so the
+     legacy forms kept counting after unfollow. Canonicalise every entry
+     (username -> uid via auth:user, uid lower-cased, @ stripped) before
+     dedupe/self-check; modern uid entries need no extra KV read. */
   const seen = new Set();
   const out = [];
+  const cache = new Map();
+  const canon = async (raw) => {
+    const id = raw.trim().replace(/^@/, "");
+    if (!id) return "";
+    if (/^u_[0-9a-f]+$/i.test(id)) return id.toLowerCase();
+    const lower = id.toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(lower)) return lower;
+    if (!cache.has(lower)) {
+      const rec = await kv.get("auth:user:" + lower, "json").catch(() => null);
+      cache.set(lower, rec && rec.uid ? String(rec.uid).toLowerCase() : lower);
+    }
+    return cache.get(lower);
+  };
   for (const alias of resolved.aliases) {
     const v = await kv.get(`followers:${alias}`, "json").catch(() => null);
     if (!Array.isArray(v)) continue;
     for (const x of v) {
       if (typeof x !== "string") continue;
-      const id = x.trim();
+      const id = await canon(x);
       if (!id || seen.has(id)) continue;
-      if (id === resolved.canonical || (resolved.username && id.toLowerCase() === resolved.username)) continue; // self never counts
+      if (id === String(resolved.canonical).toLowerCase() || (resolved.username && id === resolved.username)) continue; // self never counts
       seen.add(id);
       out.push(id);
     }
