@@ -3405,7 +3405,7 @@
     [/\bjanadhipathi\b/gi, "president"], [/\bagamatya\b/gi, "prime minister"],
     [/\bmila\b/gi, "price"], [/\bada\b/gi, "today"], [/\bheta\b/gi, "tomorrow"],
     [/\biye\b/gi, "yesterday"], [/\bdinapu\b/gi, "won"], [/\bdinada\b/gi, "won"],
-    [/\bparaduna\b/gi, "lost"], [/\bwahinawada\b/gi, "rain weather"],
+    [/\bparaduna\b/gi, "lost"], [/\bwahinawada\b/gi, "rain weather"], [/\b(kalgunaya|kalagunaya|kaalagunaya)\b/gi, "weather"] /* javescrawl5 */,
     [/\bwassa\b/gi, "rain weather"], [/\bthathwaya\b/gi, "status"],
     [/\bwisaduma\b/gi, "solution"],
     [/\bsaneepa\b/gi, "health"], [/\bneethiya\b/gi, "law Sri Lanka"],
@@ -3874,7 +3874,7 @@
     if (!IS_STARK && /(github|git hub|\brepos?\b|\bissues?\b|\bcommits?\b|pull request)/.test(t)) return true;
     /* local commands (time/date/timer/calc/battery/open; weather JAVES ge tool eken) */
     if (/(welawa|welaawa|what time|timer|alarm|battery|battari|ada dawasa|dawasa mokakda|date eka)/.test(t)) return true;
-    if (!IS_STARK && /(weather|wahinawada)/.test(t)) return true;
+    if (!IS_STARK && /(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada)/.test(t)) return true; /* javescrawl5 */
     if (/(youtube|whatsapp|google|research).*(open|yanna)/.test(t) || /(open karanna|open karannako)/.test(t)) return true;
     if (/^\s*[-+*/().\d\s×÷x=]+(kiyada|kiiyada)?\s*\??\s*$/.test(t) && /\d/.test(t)) return true;
     /* creative writing / translate / idea */
@@ -3897,7 +3897,7 @@
   function isFactualQuestion(text){
     var t = " " + String(text || "").toLowerCase().trim() + " ";
     if (isSearchSkippable(text)) return false;
-    return /\b(dan|ada|heta|iye|aluth|aluthma)\b/.test(t) || /(mokakda|mokadda|monawada|kawda|koheda|kawadada|kiyada|kiiyada|kohomada wenne|ai mehema|aththa da|hari da|what|who|where|when|which|how (much|many|old|far|long|big)|price|mila|news|puwath|latest|current|today|tomorrow|yesterday|score|dinada|dinapu|match|weather|wahinawada|exchange rate|dollar|rupee|president|janadhipathi|agamatya|minister|population|capital|compare|wenas kama|gana wisthara|gana kiyanna|aththa)/.test(t) ||
+    return /\b(dan|ada|heta|iye|aluth|aluthma)\b/.test(t) || /(mokakda|mokadda|monawada|kawda|koheda|kawadada|kiyada|kiiyada|kohomada wenne|ai mehema|aththa da|hari da|what|who|where|when|which|how (much|many|old|far|long|big)|price|mila|news|puwath|latest|current|today|tomorrow|yesterday|score|dinada|dinapu|match|weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|exchange rate|dollar|rupee|president|janadhipathi|agamatya|minister|population|capital|compare|wenas kama|gana wisthara|gana kiyanna|aththa)/.test(t) ||
       /(kohomada (karann|hadann|yann|gann|wenne)|hadanne kohomada|karanne kohomada|how to|hotel|restaurant|cafe|kadaya|pasala|rohala|hospital|university|airport|station|official (site|website)|website eka|site eka mokakda|video (links?|hoyanna|pennanna)|photo (links?|hoyanna|pennanna)|links? (hoyanna|pennanna|denna)|opening hours|address eka|phone number|contact number)/.test(t) ||
       /\b(19|20)\d\d\b/.test(t) || /\?\s*$/.test(t.trim());
   }
@@ -4119,7 +4119,7 @@
 
   function extractPlace(text){
     var t = " " + text.toLowerCase() + " ";
-    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?|denna|pennanna|hoyanna)\b/g, " "); /* javescrawl4 */
+    t = t.replace(/\b(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?|denna|pennanna|hoyanna)\b/g, " "); /* javescrawl4 */
     t = t.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length < 2) return "";
     return t.split(" ").map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
@@ -8023,7 +8023,7 @@
         .replace(/(ude|udasan|hawasa|ra|dahawal|dawal)?\s*\d{1,2}(?:[:.]\d{2})?\s*(am|pm)?\s*ta\b/gi, " "));
       return { type:"reminder", target:rtext || cleanFactoryText(raw) };
     }
-    if (/(weather|wahinawada|wahinawa|wassa)/.test(t)) {
+    if (/(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|wahinawa|wassa)/.test(t)) { /* javescrawl5 */
       var place = extractPlace(raw
         .replace(/\d+/g, " ")
         .replace(/\b(robot|hadanna|winadi|hamadama|ude|udasan|hawasa|ra|ta|check|karanna|balanna)\b/gi, " ")) || "Colombo";
@@ -9254,7 +9254,7 @@
       return true;
     }
     /* v4: weather */
-    if (/(weather|wahinawada|wahinawa da|wassa thiyenawada|temperature eka)/.test(t)) {
+    if (/(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|wahinawa da|wassa thiyenawada|temperature eka)/.test(t)) { /* javescrawl5 */
       claim();
       if (/(mage thana|mage location|methana)/.test(t)) geoWeather(opts);
       else {
