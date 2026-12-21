@@ -1583,3 +1583,19 @@ t("ranking9 by-state/gold-spot/state.gov/wiki-film dropped, LK kept",()=>{
   assert.deepEqual(en.map(x=>x.url),["https://mackenzieenglish.lk/"]);
 });
 console.log("ranking9 "+n+" passed");
+
+// ranking9b: thin-pool extras gate (worker freeWeb path).
+t("ranking9b isRankingJunk gates extras, LK/explicit-foreign kept", async () => {});
+{
+  const { isRankingJunk } = await import("./searchEntireWeb.js");
+  assert.equal(isRankingJunk({title:"The English Teacher",url:"https://en.wikipedia.org/wiki/The_English_Teacher",snippet:"1945 novel",source:"en.wikipedia.org"},"english teacher sri lanka"), true);
+  assert.equal(isRankingJunk({title:"Visas",url:"https://state.gov/visas/",snippet:"visa",source:"bing"},"visa sri lanka"), true);
+  assert.equal(isRankingJunk({title:"Visa policy of Sri Lanka",url:"https://en.wikipedia.org/wiki/Visa_policy_of_Sri_Lanka",snippet:"visa sri lanka",source:"wikipedia"},"visa sri lanka"), false);
+  assert.equal(isRankingJunk({title:"Visas",url:"https://state.gov/visas/",snippet:"us visa",source:"bing"},"us visa sri lanka"), false);
+  assert.equal(isRankingJunk({title:"Pay Your Bill - Golden State Water Company",url:"https://gswater.com/pay-your-bill",snippet:"pay your bill",source:"bing"},"water bill check sri lanka"), true);
+  assert.equal(isRankingJunk({title:"About PASSPort | MOCS - NYC.gov",url:"https://nyc.gov/site/mocs/passport/about-passport.page",snippet:"passport",source:"bing"},"passport sri lanka"), true);
+  assert.equal(isRankingJunk({title:"Department of Immigration",url:"https://immigration.gov.lk/",snippet:"passport sri lanka",source:"curated-lk"},"passport sri lanka"), false);
+  assert.equal(isRankingJunk({title:"About PASSPort",url:"https://nyc.gov/passport",snippet:"passport",source:"bing"},"us passport"), false);
+  assert.equal(isRankingJunk({title:"Mackenzie English",url:"https://mackenzieenglish.lk/",snippet:"english classes",source:"curated-lk"},"english teacher sri lanka"), false);
+  console.log("ranking9b gate ok");
+}
