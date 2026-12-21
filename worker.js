@@ -3038,6 +3038,10 @@ async function discoverLkSites(env, stats) {
 }
 /* Host-diverse batch: first pass 1 page/host (many different LK sites),
    then fill up to the politeness cap of 3/host. */
+const REFRESH_SRCS = new Set(["recrawl", "seed", "teacher"]);
+export function recrawlQuota(perRun) {
+  return Math.max(2, Math.ceil((perRun || 0) * 0.3));
+}
 export function selectBatch(queue, perRun, pausedHosts = null) {
   // Recompute priority at selection time: rows queued under old rules
   // (foreign seed/search ahead of LK links) sink immediately, no DB
@@ -3047,13 +3051,23 @@ export function selectBatch(queue, perRun, pausedHosts = null) {
   queue = [...(queue || [])].sort((a, b) => eff(b) - eff(a) || (a.at || 0) - (b.at || 0));
   const batch = [], perHost = new Map(), taken = new Set();
   const paused = pausedHosts ? new Set([...pausedHosts].map(hostKey)) : null;
-  for (const cap of [1, 3]) {
+  // Discovery quota (crawl1, discovery-quota-batch): recrawl + the daily
+  // seed/teacher requeue carry the highest priorities, so refresh filled
+  // 16/22 slots and indexed 0 new pages while 4319 URLs waited. Known
+  // pages get at most 30% of a batch while discovery work exists; the
+  // final pass backfills with refresh so no slot is ever wasted.
+  const quota = recrawlQuota(perRun);
+  let refreshTaken = 0;
+  for (const [cap, capped] of [[1, true], [3, true], [3, false]]) {
     for (const item of queue) {
       if (batch.length >= perRun) return batch;
       if (taken.has(item.url)) continue;
       const host = hostKey(item.url); // www + apex share one budget
       if (paused?.has(host)) continue; // host paused (429/503): spend budget elsewhere
       if ((perHost.get(host) || 0) >= cap) continue;
+      const refresh = REFRESH_SRCS.has(item.src || "link");
+      if (capped && refresh && refreshTaken >= quota) continue;
+      if (refresh) refreshTaken++;
       perHost.set(host, (perHost.get(host) || 0) + 1);
       taken.add(item.url); batch.push(item);
     }
@@ -3580,7 +3594,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,

@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1060,5 +1060,27 @@ await t("crawl4 freshness3: well-known sitemap/feed fallback, robots honoured", 
     "undeclared /feed/ yields dated post");
   const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
   assert.ok(stt.abilities.includes("sitemap-feed-wellknown-fresh"), "ability marker");
+});
+await t("crawl1 18:43: discovery quota caps refresh, backfills when alone", async () => {
+  assert.equal(recrawlQuota(22), 7, "22-run refresh cap 7");
+  assert.equal(recrawlQuota(25), 8, "25-run refresh cap 8");
+  assert.equal(recrawlQuota(3), 2, "tiny batch still refreshes 2");
+  const q = [];
+  for (let i = 0; i < 20; i++) q.push({ url: `https://seed${i}.lk/`, src: i % 2 ? "seed" : "recrawl", depth: 0, at: i });
+  for (let i = 0; i < 20; i++) q.push({ url: `https://new${i}.lk/page`, src: "link", depth: 1, at: 100 + i });
+  const batch = selectBatch(q, 22);
+  assert.equal(batch.length, 22, "batch full");
+  assert.equal(batch.filter((b) => ["recrawl", "seed", "teacher"].includes(b.src)).length, 7,
+    "refresh capped at quota while discovery waits: " + batch.map((b) => b.src).join(","));
+  assert.equal(batch.filter((b) => b.src === "link").length, 15, "discovery gets the rest");
+  const only = selectBatch(q.slice(0, 20), 10);
+  assert.equal(only.length, 10, "refresh-only queue backfills, no wasted slots");
+  const feed = selectBatch([
+    ...Array.from({ length: 10 }, (_, i) => ({ url: `https://s${i}.lk/`, src: "seed", depth: 0, at: i })),
+    { url: "https://news.lk/story", src: "feed", depth: 1, at: 99 },
+  ], 5);
+  assert.ok(feed.some((b) => b.src === "feed"), "feed freshness never quota-blocked");
+  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stt.abilities.includes("discovery-quota-batch"));
 });
 console.log(n + " passed");
