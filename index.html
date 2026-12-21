@@ -4058,7 +4058,7 @@ async function ttLoadLkNews(){
     const d=await gj("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(NS[0][1]));
     const items=(d.items||[]).slice(0,3);
     if(items.length){ttLkNewsAt=Date.now();
-      el.innerHTML=`<b>ප්‍රධාන පුවත්</b> <span style="font-size:11px">· update වුණා ${esc(ttClock(ttLkNewsAt))} · පැයකට වරක් auto-refresh</span>`+items.map(i=>`<div style="margin:4px 0"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a></div>`).join("");
+      el.innerHTML=`<b>ප්‍රධාන පුවත්</b> <span style="font-size:11px">· source ${esc(NS[0][0])} · update වුණා ${esc(ttClock(ttLkNewsAt))} · පැයකට වරක් auto-refresh</span>`+items.map(i=>{const pd=i.pubDate?Date.parse(String(i.pubDate).replace(" ","T")):0;return `<div style="margin:4px 0"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a>${pd?` <span style="font-size:11px">· ${esc(ttClock(pd))}</span>`:""}</div>`;}).join(""); /* RS_TRAVEL_FRESH12 news source + headline time */
     }else if(!ttLkNewsAt){el.innerHTML=`<span class="mu">පුවත් දැනට නැහැ.</span>`;}
   }catch(e){if(!ttLkNewsAt)el.textContent="පුවත් load වුණේ නැහැ.";}
 }
@@ -9819,7 +9819,7 @@ function ttFreshStripHtml(){
     </div>
     <div style="margin-top:4px">${fxBody}</div>
     <div class="mu" style="font-size:11px;margin-top:4px">🕐 Exchange: ${esc(ttAgeLabel(fx&&fx.at))}${fx&&fx.at?" ("+esc(ttClock(fx.at))+")":""} · source open.er-api.com · පැයකට වරක් auto-refresh වෙනවා</div>
-    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))} · ${ttPriceNote(f)}</div>
+    <div class="mu" style="font-size:11px">🌤️ කාලගුණය: ${esc(ttAgeLabel(f.weather))}${f.weather?" ("+esc(ttClock(f.weather))+")":""} · source Open-Meteo · ${ttPriceNote(f)} /* RS_TRAVEL_FRESH12 */</div>
     <div class="mu" style="font-size:11px">✈️🏨🚆🚌 මිල සහ වේලා partner/official site එකේ live — link එක ඔබන හැම වතාවෙම අලුතින් හැදෙනවා. 🗺️ Map/ස්ථාන Google Maps live, 📷 photo ඔබපුවම load වෙනවා.</div>
   </div>`;
 }
