@@ -21,7 +21,17 @@ window.RS_CONFIG = {
     },
     admob: {           // AdMob app ids ca-app-pub-XXXXXXXXXXXXXXXX~NNNN, banner units ca-app-pub-XXXXXXXXXXXXXXXX/NNNN
       androidAppId: "", iosAppId: "", cricketBanner: "", bankBanner: "", androidRewarded: "", iosRewarded: "" // Watch & Earn rewarded units (native app only)
+    },
+    // AD PLAN (Madusara 2026-12-21): wadi purama ads Watch & Earn ekata.
+    plan: {
+      watchEarnPerDay: 10,       // Watch & Earn: dawasata ads 10k per user
+      watchEarnRewardLkr: 100,   // ad ekakata Rs.100, max Rs.1,000/day
+      slotPerDay: 2,             // Cricket/BANK slot ekakata keti ads 2k/day
+      slotFormat: "short-display" // keti display ads witharai anith than wala
     }
+    // GOOGLE ADS SEPARATION: web AdSense ads kawadawath Rs. reward ekata
+    // bandinna ba (Google policy). Watch & Earn credit eka labenne RESearch
+    // Android app eke AdMob rewarded ad eka iwara kalama witharai.
   },
   // Posts (monthly subscription). postsApi = your Worker route for posts (empty = posts not connected yet)
   postsApi:        "https://research.amindamadusara93.workers.dev",
