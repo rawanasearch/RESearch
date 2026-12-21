@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { parseBingHtml, parseBingImages, decodeBingUrl, rankResults, slugTitle } from "./searchEntireWeb.js";
+import { parseBingHtml, parseBingImages, decodeBingUrl, rankResults, slugTitle, cleanSitelinks } from "./searchEntireWeb.js";
 // reader helpers are exported from worker.js but importing it pulls kb.js only; safe in node
 const { readerUrlAllowed, extractReadable } = await import("./worker.js");
 let n=0; const t=(name,fn)=>{fn();n++;console.log("ok",name)};
@@ -1764,3 +1764,19 @@ t("lk19 curated teacher order kept, university junk sinks",()=>{
   assert.equal(irj19({title:"Economics lecturer",url:"https://pdn.ac.lk/",snippet:"university economics lecturer sri lanka"},"university economics lecturer sri lanka"),false);
 });
 console.log("lk19 "+n+" passed");
+
+// Entity robot run 16: sitelinks never repeat homepage title / same page
+t("entity16 cleanSitelinks dedupes + relabels login",()=>{
+  const top={title:"Echem.lk | Amila Dasanayake - Chemistry",url:"https://echem.lk/"};
+  const links=cleanSitelinks([top,
+    {title:"2026 Revision | Amila Dasanayake",url:"https://echem.lk/2026_revision/"},
+    {title:"2025 Results Web | Amila Dasanayake",url:"https://echem.lk/2025-results-web/"},
+    {title:"2025 Results | Amila Dasanayake",url:"https://echem.lk/2025-results-web/2025_results.php"},
+    {title:"Echem.lk | Amila Dasanayake - Chemistry",url:"https://echem.lk/login"},
+    {title:"Echem.lk | Amila Dasanayake - Chemistry",url:"https://echem.lk/"},
+    {title:"Other",url:"https://youtube.com/watch?v=x"},
+  ]);
+  assert.deepEqual(links.map(x=>x.title),
+    ["2026 Revision | Amila Dasanayake","2025 Results Web | Amila Dasanayake","Login"]);
+});
+console.log("entity16 "+n+" passed");

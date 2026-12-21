@@ -2335,6 +2335,33 @@ export function diversifyHosts(ranked, query = "") {
   // Deferred items go right after the first page, before deeper results.
   return [...head.slice(0, 10), ...deferred, ...head.slice(10)];
 }
+export function cleanSitelinks(ranked) { // entity16: no homepage-title / duplicate sitelinks
+  try {
+    const top = ranked[0];
+    const topHost = new URL(top.url).hostname.replace(/^www\./, "");
+    const norm = (t) => String(t || "").toLowerCase().split("|")[0]
+      .replace(/\bweb\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const topNorm = norm(top.title);
+    const seen = new Set(), links = [];
+    for (const x of ranked.slice(1)) {
+      let u; try { u = new URL(x.url); } catch { continue; }
+      if (u.hostname.replace(/^www\./, "") !== topHost || isTrackingJunkUrl(x.url)) continue; // entity11
+      if (u.pathname === "/" || u.pathname === "") continue;
+      let title = x.title;
+      if (norm(title) === topNorm) { // login page titled as homepage
+        const slug = slugTitle(x.url);
+        if (!slug || norm(slug) === topNorm) continue;
+        title = slug;
+      }
+      const key = norm(title);
+      if (!key || seen.has(key)) continue; // 2025 Results Web == 2025 Results
+      seen.add(key);
+      links.push({ title, url: x.url });
+      if (links.length >= 6) break;
+    }
+    return links;
+  } catch { return []; }
+}
 function dedupeAndRank(items, query = "", brandTerms = []) {
   const seen = new Set();
   const clean = [];
@@ -2379,13 +2406,8 @@ function dedupeAndRank(items, query = "", brandTerms = []) {
   ranked = deferSiblingResults(diversifyHosts(ranked, query), query);
   // Sitelinks: other pages from the top result's host, Google-style.
   if (ranked.length) {
-    try {
-      const topHost = new URL(ranked[0].url).hostname.replace(/^www\./, "");
-      const links = ranked.slice(1).filter((x) => {
-        try { return new URL(x.url).hostname.replace(/^www\./, "") === topHost && !isTrackingJunkUrl(x.url); } catch { return false; } // entity11
-      }).slice(0, 6).map((x) => ({ title: x.title, url: x.url }));
-      if (links.length >= 2) ranked[0] = { ...ranked[0], sitelinks: links };
-    } catch {}
+    const links = cleanSitelinks(ranked); // entity16
+    if (links.length >= 2) ranked[0] = { ...ranked[0], sitelinks: links };
   }
   return ranked.map((item, idx) => ({ ...item, rank: idx + 1 }));
 }
@@ -2670,7 +2692,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v45/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v46/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2693,7 +2715,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v54:lk:${query}`;
+  return `web_search:v55:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {
