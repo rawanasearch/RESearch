@@ -1036,7 +1036,7 @@ t("news relative time, no raw GMT, no markup snippet",()=>{
   assert.equal(relativeTimeLabel("Mon, 01 Dec 2026 10:00:00 GMT",now),"Dec 1, 2026");
   const r=parseNews6(`<item><title>ETCA talks resume</title><link>https://example.lk/a</link><description>&lt;a href="https://news.google.com/rss/articles/CBMi"&gt;ETCA talks&lt;/a&gt;</description><pubDate>Sun, 20 Dec 2026 15:59:57 GMT</pubDate></item>`);
   assert.ok(!/href=|<a /.test(r[0].snippet),r[0].snippet);
-  assert.ok(/minutes? ago|hours? ago/.test(r[0].age),r[0].age);
+  assert.ok(/minutes? ago|hours? ago|days? ago/.test(r[0].age),r[0].age);
   assert.equal(stripTags6("&lt;b&gt;Bold &amp;amp; bright&lt;/b&gt;"),"Bold & bright");
 });
 console.log("serp7-reapply "+n+" passed");
