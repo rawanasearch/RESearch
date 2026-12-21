@@ -2199,7 +2199,7 @@ const CRAWL_SEEDS = [
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 3; /* teacher-seeds-v3 restore (SERP21 fleet-revert fix) */
+export const CRAWL_SEED_VERSION = 4; /* teacher-seeds-v4: commerce/arts teacher sites (crawl3) */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2213,17 +2213,21 @@ export const LK_TEACHER_SEEDS = [
   "https://www.rchem.lk/", "https://aimaths.lk/", "https://panthi.lk/", "https://esiphala.lk/",
   "https://mackenzieenglish.lk/", "https://rainbowenglish.lk/", "https://ictworld.lk/",
   "https://hitict.com/", "https://ictcampus.lk/", "https://tharindukrishantha.lk/",
+  // teacher-seeds-v4: commerce/arts teacher sites, verified live 2026-12-21
+  "https://mrbs.lk/", "https://epasala.org/", "https://sisunet.lk/courses/",
 ];
 export const LK_TEACHER_HOSTS = ["rwphysics.com", "echem.lk", "mytutor.lk", "edumix.lk", "vertexaca.lk",
   "notes.lk", "govdoc.lk", "advancedlevel.lk", "studybank.lk", "pastpaper.com.lk",
   "pastpapers.club", "hiroshmendis.com", "academy.idasara.org", "ap.lk",
   "rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk", "mackenzieenglish.lk",
-  "rainbowenglish.lk", "ictworld.lk", "hitict.com", "ictcampus.lk", "tharindukrishantha.lk"];
+  "rainbowenglish.lk", "ictworld.lk", "hitict.com", "ictcampus.lk", "tharindukrishantha.lk",
+  "mrbs.lk", "epasala.org", "sisunet.lk"];
 export const LK_TEACHER_QUERIES = [
   "Sri Lanka A/L physics tuition teacher website", "Sri Lanka A/L chemistry tuition classes website",
   "Sri Lanka combined maths tuition teacher website", "Sri Lanka A/L biology tuition classes website",
   "Sri Lanka O/L maths science tuition teacher website", "Sri Lanka English tuition classes website",
   "Sri Lanka A/L ICT tuition teacher website", "Sri Lanka tuition institute classes website",
+  "Sri Lanka A/L economics business studies tuition teacher website",
 ];
 export function isLkHost(host) { return /\.lk$/i.test(String(host || "")); }
 export function isTeacherHost(host) {
@@ -3525,7 +3529,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
