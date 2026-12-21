@@ -101,3 +101,20 @@ test("ACC9 uppercase/@ uid owner is the same creator with the same count", async
   await follow("rs1.bobtok", "U_ABC123DEF456", false); // unfollow by uppercase uid
   assert.equal(await count("carol"), 1);
 });
+
+test("ACC10 @@handle is same creator; BANK entitlement unions uid+username lists", async () => {
+  await seed();
+  store.set("followers:u_alice", JSON.stringify(["u_bob", "@@eve", "BOB"]));
+  store.set("followers:alice", JSON.stringify(["u_eve"]));
+  assert.equal(await count("@@alice"), 2); // was 400 Invalid owner live
+  assert.equal(await count("@ alice"), 2);
+  // auth:user lookup misses (stale KV): profile-by-uid still shows 2,
+  // BANK entitlement must not drop to the username list alone.
+  store.delete("auth:user:alice");
+  const r = await worker.fetch(req("/bank/me", "rs1.alicetok"), env, {});
+  assert.equal(r.status, 200);
+  const me = await r.json();
+  assert.equal(me.entitlement.followers, 2);
+  await follow("rs1.bobtok", "@@alice", false); // unfollow via @@handle
+  assert.equal(await count("alice"), 1);
+});
