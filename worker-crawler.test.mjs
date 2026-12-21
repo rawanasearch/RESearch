@@ -344,6 +344,14 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
   assert.equal(detectLang("ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය අද දිනයේදී"), "si");
   assert.equal(detectLang("இலங்கை கிரிக்கெட் போட்டியில் வெற்றி பெற்றது இன்று"), "ta");
   assert.equal(detectLang("Sri Lanka won the cricket match today in Colombo stadium"), "en");
+  // lang-ratio-quality: English body + si/ta nav must stay en; si/ta body
+  // + English nav must stay si/ta; declared html lang lowers the bar.
+  const enBody = "Sri Lanka won the cricket match in Colombo today. ".repeat(30);
+  assert.equal(detectLang(enBody + "ශ්‍රී ලංකාව ක්‍රිකට් පුවත් මුල් පිටුව"), "en", "en page + si nav");
+  assert.equal(detectLang(enBody + "இலங்கை கிரிக்கெட் செய்திகள் முகப்பு"), "en", "en page + ta nav");
+  assert.equal(detectLang("ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය. ".repeat(10) + "Home News Sport Weather"), "si", "si page + en nav");
+  assert.equal(detectLang("இலங்கை கிரிக்கெட் போட்டியில் வெற்றி பெற்றது. ".repeat(10) + "Home News Sport Weather"), "ta", "ta page + en nav");
+  assert.equal(detectLang(enBody.slice(0, 600) + "ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය අද", "si"), "si", "declared si + real si share");
   const feed = parseFeed(`<rss><channel><item><link>https://a.lk/old</link><pubDate>Mon, 01 Dec 2025 00:00:00 GMT</pubDate></item>
     <item><link>https://a.lk/new</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`);
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
