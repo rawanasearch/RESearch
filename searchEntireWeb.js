@@ -1426,7 +1426,7 @@ export function applyOperators(items, query) {
     try { const u = new URL(it.url); host = u.hostname.replace(/^www\./, "").toLowerCase(); path = (u.pathname + u.search).toLowerCase(); } catch {}
     if (op.site && !(hostMatch(host, op.site) || host.endsWith(op.site))) return false;
     if (op.excludeSites.some((dom) => hostMatch(host, dom))) return false;
-    if (op.filetype && !new RegExp("\\." + op.filetype + "($|[?#&])").test(path) && it.kind !== op.filetype) return false; /* lk16 */
+    if (op.filetype && it.source !== "curated-lk" /* lk16b hubs hold the files */ && !new RegExp("\\." + op.filetype + "($|[?#&])").test(path) && it.kind !== op.filetype) return false; /* lk16 */
     if (op.intitle && !String(it.title || "").toLowerCase().includes(op.intitle)) return false;
     const titleLc = String(it.title || "").toLowerCase();
     if (op.allin.title.some((w) => !titleLc.includes(w))) return false;
@@ -2242,6 +2242,9 @@ export function rankResults(items, query, brandTerms = []) {
       const lkSignal = /sri lanka|\blk\b|ceylon|colombo|sinhala|dialog|mobitel|ceb\b/i.test(hay)
         || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
       if (!lkSignal && !/\.lk$/i.test(host) && !/wikipedia\.org$/i.test(host)) score -= 90;
+      if (lkOfficialResults(query).length > 0 /* lk16b */
+          && (/(^|\.)youtube\.com$/i.test(host) || /wikipedia\.org$/i.test(host))
+          && !/\b(teachers?|classes|tuition|video|song|music)\b/.test(nq)) score -= 130;
       // "lottery results" is not an exam: exam-results pages are junk here.
       if (/lotter/i.test(query) && /exam|a\/l|o\/l|scholarship/i.test(hay)) score -= 180;
       if (/gold price|gold rate/i.test(query) && /(goldprice\.org|tradingview\.com)/i.test(host)) score -= 120;
@@ -2463,7 +2466,7 @@ async function fetchOwnIndex(query, env) {
         `SELECT p.title, p.url, p.desc, p.snippet, p.host, p.at, p.kind, p.image, p.lang, p.published, p.authority, SUM(po.score) AS s
          FROM postings po JOIN pages p ON p.id = po.page_id
          WHERE po.term IN (${terms.map(() => "?").join(",")})
-         GROUP BY p.id ORDER BY s DESC LIMIT 30`).bind(...terms).all();
+         GROUP BY p.id ORDER BY (CASE WHEN p.kind = ? THEN 1 ELSE 0 END) DESC, s DESC LIMIT 30`).bind(...terms, ftM ? ftM[1].toLowerCase() : "").all(); /* lk16b */
       const qLang = /[\u0D80-\u0DFF]/.test(query) ? "si" : /[\u0B80-\u0BFF]/.test(query) ? "ta" : "en";
       const ownScore = (pg) => (pg.s || 0) + (ftM && pg.kind === ftM[1].toLowerCase() ? 60 : 0) /* lk16 file kind first */
         + (/\.lk$/i.test(pg.host || "") ? 15 : 0)
@@ -2615,7 +2618,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v40/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v41/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2638,7 +2641,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v49:lk:${query}`;
+  return `web_search:v50:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

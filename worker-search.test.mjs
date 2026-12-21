@@ -1679,3 +1679,13 @@ t("entity11 pvid/params tracking junk + clean",()=>{
   assert.ok(!out.slice(0,10).some(x=>/classical/.test(x.url)));
 });
 console.log("entity11 "+n+" passed");
+
+t("lk16b curated hubs survive filetype, official yt/wiki sink",()=>{
+  assert.equal(applyOperators([{title:"P",url:"https://pastpaper.lk/",source:"curated-lk"}],"filetype:pdf physics").length,1);
+  const r=rankResults([{title:"Railway timetable video",url:"https://youtube.com/watch?v=x",snippet:"railway timetable sri lanka",source:"youtube"},
+    {title:"Sri Lanka Railways",url:"https://railway.gov.lk/",snippet:"train timetable",source:"curated-lk"},
+    {title:"Railway news",url:"https://notes.lk/railway",snippet:"railway timetable sri lanka"}],"railway timetable");
+  assert.equal(r[0].url,"https://railway.gov.lk/");
+  assert.ok(r.findIndex(x=>x.url.includes("youtube"))>r.findIndex(x=>x.url.includes("notes.lk")));
+});
+console.log("lk16b "+n+" passed");
