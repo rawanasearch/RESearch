@@ -223,6 +223,15 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
     assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
   }
   assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
+  // teacher-seeds-v3: curated subject-teacher sites are crawler seeds too
+  for (const h of ["rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk",
+    "mackenzieenglish.lk", "rainbowenglish.lk", "ictworld.lk", "hitict.com",
+    "ictcampus.lk", "tharindukrishantha.lk"]) {
+    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded");
+    assert.ok(isTeacherHost("www." + h), h + " teacher host");
+    assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
+  }
+  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
