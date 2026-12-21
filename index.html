@@ -9509,7 +9509,7 @@ function ttTransportTab(){
       <button type="button" class="btn" data-tr-save>⭐ ගමන save කරන්න</button>
     </div>
     <div id="tr-out" role="status" style="margin-top:10px"></div>
-  </div>`+ttFreshStripHtml()+ttStationsHtml()+ttSavedHtml();
+  </div>`+ttFreshStripHtml()+ttStationsHtml()+ttBusHtml()+ttSavedHtml();
 }
 function ttTransportGo(mode){
   const v=id=>((document.getElementById(id)||{}).value||"").trim();
@@ -9584,7 +9584,7 @@ function ttFxRows(rates){
 }
 function ttFreshStripHtml(){
   const fx=ttFxCache(),f=ttFreshGet();
-  if((!fx||ttIsStale(fx.at))&&typeof setTimeout!=="undefined")setTimeout(()=>ttAutoFresh(),0);
+  const wx0=ttWxCache();if((!fx||ttIsStale(fx.at)||(wx0&&ttIsStale(wx0.at)))&&typeof setTimeout!=="undefined")setTimeout(()=>ttAutoFresh(),0); /* RS_TRAVEL_BUS7 weather stale triggers refresh even when FX fresh */
   const fxBody=fx&&fx.rates?ttFxRows(fx.rates):'<span class="mu" style="font-size:13px">මුදල් අනුපාත load වෙමින්…</span>';
   return `<div class="card" data-tt-fresh style="margin-top:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -9629,19 +9629,20 @@ function ttRenderWx(c,dy,at,out,head){
   }).join("");
   out.innerHTML=head+`<div style="margin-top:6px"><b>🌤️ ${esc(c.name)} — දින 7 කාලගුණය</b>${rows}<div class="mu" style="font-size:11px;margin-top:4px">🕐 ${esc(ttAgeLabel(at))} (${esc(ttClock(at))}) · Open-Meteo දත්ත · පැයකට වරක් auto-refresh වෙනවා</div></div>`;
 }
-async function ttWeather7(c,out,head,force){
+let ttWxTriedAt=0;
+async function ttWeather7(c,out,head,force){const show=!!out;
   const cache=ttWxCache();
-  if(!force&&cache&&cache.place===c.name&&cache.daily&&!ttIsStale(cache.at)){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
-  out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
+  if(!force&&cache&&cache.place===c.name&&cache.daily&&!ttIsStale(cache.at)){if(show)ttRenderWx(c,cache.daily,cache.at,out,head);return;}
+  if(show)out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වෙමින්…</p>';
   try{
     const d=await gj(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`,9000);
     const dy=d&&d.daily;if(!dy||!dy.time)throw new Error("no daily");
     const rec={place:c.name,at:Date.now(),daily:dy};
     try{localStorage.setItem("rs_travel_wx",JSON.stringify(rec));}catch(e){}
-    ttStamp("weather");ttRenderWx(c,dy,rec.at,out,head);
-  }catch(e){
-    if(cache&&cache.place===c.name&&cache.daily){ttRenderWx(c,cache.daily,cache.at,out,head);return;}
-    out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';
+    ttStamp("weather");if(show)ttRenderWx(c,dy,rec.at,out,head);else ttUpdateFresh();
+  }catch(e){ttWxTriedAt=Date.now();
+    if(cache&&cache.place===c.name&&cache.daily){if(show)ttRenderWx(c,cache.daily,cache.at,out,head);return;}
+    if(show)out.innerHTML=head+'<p class="mu" style="font-size:13px">කාලගුණය load වුණේ නැහැ (internet එක බලන්න).</p>';
   }
 }
 function ttAutoFresh(){
@@ -9649,9 +9650,9 @@ function ttAutoFresh(){
   if(!document.querySelector("[data-tt-fresh]"))return;
   const fx=ttFxCache();if(!fx||ttIsStale(fx.at))ttLoadFx(false);
   const wx=ttWxCache();
-  if(window.__ttLastMode==="weather"&&wx&&ttIsStale(wx.at)){
-    const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
-    if(c&&out)ttWeather7(c,out,"",true);
+  if(wx&&ttIsStale(wx.at)&&Date.now()-ttWxTriedAt>=300000){
+    const c=ttPlaceCoord(wx.place);
+    if(c)ttWeather7(c,window.__ttLastMode==="weather"?document.getElementById("tr-out"):null,"",true);
   }
 }
 if(typeof document!=="undefined"){
@@ -9659,10 +9660,8 @@ if(typeof document!=="undefined"){
     if(!e.target.closest||!e.target.closest("[data-tt-refresh]"))return;
     ttLoadFx(true);
     const wx=ttWxCache();
-    if(window.__ttLastMode==="weather"&&wx){
-      const c=ttPlaceCoord(wx.place),out=document.getElementById("tr-out");
-      if(c&&out)ttWeather7(c,out,"",true);
-    }
+    if(wx){const c=ttPlaceCoord(wx.place);
+      if(c)ttWeather7(c,window.__ttLastMode==="weather"?document.getElementById("tr-out"):null,"",true);}
   });
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)ttAutoFresh();});
   setInterval(ttAutoFresh,15000); /* checks every 15s; only fetches when data is over an hour old */
@@ -9814,8 +9813,47 @@ document.addEventListener("input",e=>{
   list.innerHTML=rows.length?rows.map(x=>`<button type="button" class="pill pill-btn" data-tt-station="${esc(x[0])}" style="margin:2px;font-size:12px">🚉 ${esc(x[1])} <span class="mu">${esc(x[0])}</span></button>`).join(""):'<span class="mu" style="font-size:12px">ස්ථානය හම්බවුණේ නැහැ.</span>';
 });
 /*RS_TRAVEL_STATIONS_END*/
+/*RS_TRAVEL_BUS7_START LK bus routes quick-pick. Route numbers are static
+   reference; bus times/fares stay live on SLTB + Google Maps transit,
+   rebuilt and stamped on every tap so stale times are never shown. */
+const TT_BUS_ROUTES=[
+  ["1","Colombo","Kandy","මහනුවර"],["2","Colombo","Matara","ගාල්ල හරහා මාතර"],
+  ["15","Colombo","Anuradhapura","අනුරාධපුරය"],["32","Colombo","Kataragama","කතරගම"],
+  ["48","Colombo","Kaduruwela","පොළොන්නරුවට කදුරුවෙල"],["49","Colombo","Trincomalee","ත්‍රිකුණාමලය"],
+  ["87","Colombo","Jaffna","යාපනය"],["98","Colombo","Ampara","අම්පාර"],
+  ["99","Colombo","Badulla","බණ්ඩාරවෙල හරහා බදුල්ල"],["122","Colombo","Ratnapura","රත්නපුරය"]
+];
+function ttBusFilter(q){
+  q=String(q||"").trim().toLowerCase();
+  if(!q)return TT_BUS_ROUTES;
+  return TT_BUS_ROUTES.filter(x=>x[0]===q||x[1].toLowerCase().includes(q)||x[2].toLowerCase().includes(q)||x[3].includes(q));
+}
+function ttBusChips(rows){
+  return rows.map(x=>`<button type="button" class="pill pill-btn" data-tt-bus="${esc(x[1])}|${esc(x[2])}" style="margin:2px;font-size:12px">🚌 ${esc(x[0])} ${esc(x[1])} → ${esc(x[2])} <span class="mu">${esc(x[3])}</span></button>`).join("");
+}
+function ttBusHtml(){
+  return `<div class="card" style="margin-top:10px"><b>🚌 බස් මාර්ග (Sri Lanka)</b>
+    <div class="mu" style="font-size:12px;margin:2px 0 6px">මාර්ගය ඔබන්න — වේලා සහ ගාස්තු SLTB / Google Maps එකේ live, පැයකට වරක් නැවත බලන්න.</div>
+    <input id="tt-bus-q" class="fi" placeholder="මාර්ගය සොයන්න (උදා: 87 / Jaffna / යාපනය)" aria-label="Search bus route" style="width:100%">
+    <div id="tt-bus-list" style="margin-top:6px">${ttBusChips(TT_BUS_ROUTES)}</div></div>`;
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("[data-tt-bus]");
+  if(!b)return;
+  const [f,t]=b.dataset.ttBus.split("|");
+  const a=document.getElementById("tr-from"),c=document.getElementById("tr-to");
+  if(a)a.value=f;if(c)c.value=t;ttTransportGo("bus");
+});
+document.addEventListener("input",e=>{
+  if(!e.target||e.target.id!=="tt-bus-q")return;
+  const list=document.getElementById("tt-bus-list");if(!list)return;
+  const rows=ttBusFilter(e.target.value);
+  list.innerHTML=rows.length?ttBusChips(rows):'<span class="mu" style="font-size:12px">මාර්ගය හම්බවුණේ නැහැ.</span>';
+});
+/*RS_TRAVEL_BUS7_END*/
 
-if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS,TT_STATIONS,ttStationFilter,ttSavedAdd,ttSavedRestore,ttFlightCalUrl};/*RS_HOTEL_SEARCH*/
+
+if(typeof window!=="undefined")window.RS_TRANSPORT={ttFlightUrl,ttHotelUrl,ttGoogleHotelUrl,ttHotelState,ttHotelCardUrl,ttIsoAdd,ttMapsUrl,ttPlaceCoord,ttWxLabel,ttAgeLabel,ttIsStale,ttAgeMin,ttFxRows,ttFreshStripHtml,TT_FRESH_MS,TT_STATIONS,ttStationFilter,TT_BUS_ROUTES,ttBusFilter,ttBusHtml,ttSavedAdd,ttSavedRestore,ttFlightCalUrl};/*RS_HOTEL_SEARCH*/
 /*RS_TRANSPORT_END*/
 
 /* ===== BANK monetization (Discover wenuwata): wallet points, earnings, payout request.
