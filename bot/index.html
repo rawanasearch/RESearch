@@ -3406,7 +3406,8 @@
     [/\bpuwatha\b/gi, "news"], [/\bpuwath\b/gi, "news"],
     [/\baluthma\b/gi, "latest"], [/\baluth\b/gi, "latest"],
     [/\bjanadhipathi\b/gi, "president"], [/\bagamatya\b/gi, "prime minister"],
-    [/\bmila\b/gi, "price"], [/\bada\b/gi, "today"], [/\bheta\b/gi, "tomorrow"],
+    [/\bmila\b/gi, "price"], [/\braththaran\b/gi, "gold"], /* RS_STARK_CRAWL4 */
+    [/\brathran\b/gi, "gold"], [/\bada\b/gi, "today"], [/\bheta\b/gi, "tomorrow"],
     [/\biye\b/gi, "yesterday"], [/\bdinapu\b/gi, "won"], [/\bdinada\b/gi, "won"],
     [/\bparaduna\b/gi, "lost"], [/\bwahinawada\b/gi, "rain weather"], [/\b(kalgunaya|kalagunaya|kaalagunaya)\b/gi, "weather"] /* javescrawl5 */,
     [/\bwassa\b/gi, "rain weather"], [/\bthathwaya\b/gi, "status"],
@@ -3416,7 +3417,7 @@
     [/\bvyapara\b/gi, "business"], [/\bpadam\b/gi, "study notes"]
   ];
   /* Singlish filler ain karala keywords witharak search ekata yawanna */
-  var SEARCH_FILLER = /\b(mokakda|mokadda|monawada|monawa|kiyada|kiyadda|kawda|koheda|kawadada|kohomada|kohoma|karanne|karanna|karala|karannako|puluwanda|puluwan|mata|apita|oyata|kiyanna|kiyannako|kiyanne|kiyala|denna|balanna|balannako|pennanna|hoyanna|hoyannako|hoyala|wisthara|thorathuru|gana|me|meka|meeka|mehema|ehenam|ethakota|wage|widihata|saha|eka|ekak|eke|wala|walin|internet|online|web|eken|search|please|karunakarala|thiyenawada|thiyenne|wenawada|wenne|hadanne|liyanne|dan|ne|neda|da|dawasa|dinaya|sources|source|ekka|ekkama|samaga|links|link|references|reference|citations|citation|cite|headlines|headline|summarize|summary|saranshaya|translate|parivarthanaya|essay|rachana|letter|lipiya|caption|captions|hashtags|recipe|recipes|quiz|notes|note|study|exam|business|travel|trip|itinerary|plan|idea|ideas|health|legal|law|doctor|hadanna|liyanna|hadala|liyala|dennako|step|steps|the|a|an|is|are|was|were|what|who|where|when|why|how|much|many|tell|me|about|please|with)\b/gi;
+  var SEARCH_FILLER = /\b(pradhana|mokakda|mokadda|monawada|monawa|kiyada|kiyadda|kawda|kauda|kiyane|eyage|eyaa|website|koheda|kawadada|kohomada|kohoma|karanne|karanna|karala|karannako|puluwanda|puluwan|mata|apita|oyata|kiyanna|kiyannako|kiyanne|kiyala|denna|balanna|balannako|pennanna|hoyanna|hoyannako|hoyala|wisthara|thorathuru|gana|me|meka|meeka|mehema|ehenam|ethakota|wage|widihata|saha|eka|ekak|eke|wala|walin|internet|online|web|eken|search|please|karunakarala|thiyenawada|thiyenne|wenawada|wenne|hadanne|liyanne|dan|ne|neda|da|dawasa|dinaya|sources|source|ekka|ekkama|samaga|links|link|references|reference|citations|citation|cite|headlines|headline|summarize|summary|saranshaya|translate|parivarthanaya|essay|rachana|letter|lipiya|caption|captions|hashtags|recipe|recipes|quiz|notes|note|study|exam|business|travel|trip|itinerary|plan|idea|ideas|health|legal|law|doctor|hadanna|liyanna|hadala|liyala|dennako|step|steps|the|a|an|is|are|was|were|what|who|where|when|why|how|much|many|tell|me|about|please|with)\b/gi;
   function cleanSearchQuery(text){
     var q = String(text || "").replace(/https?:\/\/\S+/g, " ");
     /* "Ada Derana" kiyanne channel eke nama — "ada" (today) widiyata ganne na */
@@ -3666,7 +3667,7 @@
     });
   }
   function isCurrentQuestion(text){
-    return /\b(dan|aluth|aluthma|ada|heta|iye|news|puwath|latest|current|today|tomorrow|yesterday|score|mila|price|exchange|dollar|rupee|rate eka|dinada|dinapu|match)\b/i
+    return /\b(dan|aluth|aluthma|ada|heta|iye|news|puwath|latest|current|today|tomorrow|yesterday|score|mila|price|exchange|dollar|rupee|gold|raththaran|rathran|petrol|diesel|rate eka|dinada|dinapu|match)\b/i
       .test(String(text || ""));
   }
   /* Complex prashna walata sub-queries: compare / kallak dekak / current */
@@ -3867,7 +3868,7 @@
     if (t.trim().length < 3) return true;
     if (isExplicitInternetSearch(text)) return false;
     /* greetings / small talk (kuda wachana witharak nam) */
-    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oya kawda|oba kawda|oyage nama mokakda|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
+    if (t.trim().length <= 42 && /^\s*(ayubowan|hello|hi+|hey|kohomada( oyata)?|kohoma da|suba (udasanak|dawasak|raathriyak)|good (morning|afternoon|evening|night)|sthuthi|bohoma sthuthi|thank(s| you)|hari|ow|na|ok|okay|bye|hondai|niyamai|supiri|ela|kohomada madusara|oya kawda|oyaa kauda|oyaa kawda|oba kawda|oyage nama mokakda|who are you|mage nama mokakda)[\s!.?]*$/.test(t)) return true;
     /* kalin uththara gana follow-up */
     if (/^\s*(thawa|aye|saralawa|pahadili karanna|explain( karanna)?|example ekak|udaharanayak|eeka|eka) (kiyanna|denna|karanna)?[\s!.?]*$/.test(t)) return true;
     /* personal memory / todo / reminder (JAVES ta witharai) */
@@ -3954,7 +3955,7 @@
     var daily = data.daily || {};
     var place = data.place || "Colombo";
     var lines = [];
-    lines.push("**" + place + "** weather eka, Madusara:");
+    lines.push("**" + place + "** weather eka" + (IS_STARK ? (STARK_USER ? ", " + STARK_USER : "") : ", Madusara") + ":"); /* RS_STARK_RESTORE1 */
     lines.push("- Dan temperature eka **" + Math.round(cur.temperature_2m) + "°C**, " + weatherCondition(cur.weather_code));
     if (cur.relative_humidity_2m != null) lines.push("- Humidity eka " + Math.round(cur.relative_humidity_2m) + "%");
     if (cur.wind_speed_10m != null) lines.push("- Sulanga " + Math.round(cur.wind_speed_10m) + " km/h");
@@ -3962,7 +3963,7 @@
     var maxs = daily.temperature_2m_max || [], mins = daily.temperature_2m_min || [];
     if (rain.length) lines.push("- Ada wassa chance eka **" + rain[0] + "%**" + (maxs.length ? " (max " + Math.round(maxs[0]) + "°C / min " + Math.round(mins[0]) + "°C)" : ""));
     if (rain.length > 1) lines.push("- Heta wassa chance eka **" + rain[1] + "%**" + (maxs.length > 1 ? " (max " + Math.round(maxs[1]) + "°C / min " + Math.round(mins[1]) + "°C)" : ""));
-    if (rain.length && rain[0] >= 50) lines.push("Kudayak aran yanna, Madusara.");
+    if (rain.length && rain[0] >= 50) lines.push("Kudayak aran yanna" + (IS_STARK ? "." : ", Madusara.")); /* RS_STARK_RESTORE1 */
         /* javescrawl4: weather figure eke source eka hamawelawema pennanna */
     lines.push("- Source: " + (data.source ? String(data.source) : "[Open-Meteo](https://open-meteo.com/)") +
       (data.url ? " (" + String(data.url) + ")" : "") + " — RESearch weather service eken gaththa live data.");
@@ -4122,7 +4123,7 @@
 
   function extractPlace(text){
     var t = " " + text.toLowerCase() + " ";
-    t = t.replace(/\b(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?|denna|pennanna|hoyanna)\b/g, " "); /* javescrawl4 */
+    t = t.replace(/\b(weather|kalgunaya|kalagunaya|kaalagunaya|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details|links?|denna|pennanna|hoyanna)\b/g, " "); /* RS_STARK_RESTORE1 */
     t = t.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length < 2) return "";
     return t.split(" ").map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
@@ -4139,7 +4140,7 @@
       afterReply(reply, opts);
     }).catch(function(){
       removeTyping();
-      var text2 = "Samawenna Madusara, weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather).";
+      var text2 = "Samawenna" + (IS_STARK ? "" : " Madusara") + ", weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather). Danne na kiyala boru figure ekak denne na."; /* RS_STARK_RESTORE1 */
       addMessageEl({ role:"assistant", content:text2 }, true);
       setStatus("Ready — prashnayak ahanna");
       if (opts && opts.voice) afterReply(text2, opts);
@@ -12185,6 +12186,36 @@
     if (!IS_STARK && !attached && !attachedFile && !imageMode && text && agentOn) {
       var accPlan = localAccountPlan(text);
       if (accPlan) { runAccountCommand(text, opts, accPlan); return; }
+    }
+    /* RS_STARK_RESTORE1: STARK identity + personal/GitHub trap deterministic.
+       Live guest 19:15: "oyaa kauda" -> no identity; "mage GitHub repos
+       pennanna" -> public search microsoft/Mage (refusal na). ID15 restore. */
+    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
+        /^\s*(oyaa?|oba|oya)\s+(kauda|kawda)\b/i.test(text) ||
+        IS_STARK && !attached && !attachedFile && !imageMode && text &&
+        /^\s*who are you\b/i.test(text)) {
+      var iMsg = { role:"user", content:text };
+      pushMessage(iMsg); addMessageEl(iMsg);
+      localReply(text, "Mama **STARK** — RESearch eke public AI assistant eka. Internet eke hoyala sources ekka uththara denawa, prashnayak ahanna. Personal accounts/GitHub wada mage nemei — ewa JAVES ge wada.", opts);
+      return;
+    }
+    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
+        (/\b(mage|my|obage)\b[^.?!]{0,40}\b(github|repos?|accounts?|gmail|drive|calendar|files?|memory|documents?)\b/i.test(text) ||
+         /\b(github\s+repos?|repos?)\s+pennanna\b/i.test(text))) {
+      var pMsg = { role:"user", content:text };
+      pushMessage(pMsg); addMessageEl(pMsg);
+      localReply(text, "Samawenna, personal accounts/GitHub wada mata karanna ba — mama STARK, RESearch eke public AI eka witharai. E wada walata **JAVES** use karanna: https://rawanasearch.github.io/RESearch/bot/ — JAVES ta witharai account access thiyenne.", opts);
+      return;
+    }
+    /* RS_STARK_RESTORE1: STARK weather deterministic (Open-Meteo /weather),
+       search/model ekata yanne na; personal/local commands STARK ta na. */
+    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
+        /(weather|kalgunaya|kalagunaya|wahinawada|wahinawa da|wassa thiyenawada|temperature eka)/i.test(text)) {
+      var wMsg = { role:"user", content:text };
+      pushMessage(wMsg); addMessageEl(wMsg);
+      if (/(mage thana|mage location|methana)/i.test(text)) geoWeather(opts);
+      else doWeather({ place: extractPlace(text) || "Colombo" }, opts);
+      return;
     }
     if (!IS_STARK && !attached && !attachedFile && !imageMode && text && tryLocalCommand(text, opts)) return;
     /* Agent mode ON nam, greeting nathnam serama message planner ekata yanawa:
