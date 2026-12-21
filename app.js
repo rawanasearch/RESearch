@@ -1422,7 +1422,11 @@ function renderWebPage(box){
   social.forEach(x=>used.add(x.url));
   if(ent.channel)used.add(ent.channel.url);
   const sm=window.WEB_SUMMARY;
-  const bullets=sm?String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).slice(0,4):[];
+  /*RS_SERP18 summary-dedupe: drop Summary bullets already shown as the official snippet / panel description; hide Summary if nothing new remains (rwphysics.com duplicated first snippet)*/
+  const rsNorm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9\u0d80-\u0dff]+/g," ").trim();
+  const rsSeen=[rsNorm(official&&official.snippet),rsNorm(ent.description)].filter(x=>x.length>25);
+  const bullets=sm?String(sm.text||"").split(/(?<=[.!?])\s+/).filter(x=>x.length>30).filter(x=>{const n=rsNorm(x);return !rsSeen.some(s=>s.includes(n.slice(0,60))||n.includes(s.slice(0,60)));}).slice(0,4):[];
+  const smShow=!!(sm&&(bullets.length||(sm.text&&!rsSeen.some(s=>s.includes(rsNorm(sm.text).slice(0,60))))));
   /* Knowledge panel (Google-style): brand, person + subject, description and
      official site/social links, all sourced from the official site. */
   const panel=ent.brand?`<div class="card rs-kpanel" style="padding:14px 16px;margin:10px 0">
@@ -1442,8 +1446,8 @@ function renderWebPage(box){
     +pages.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
     +((ent.channel||vids.length)?`<div class="rs-ent"><div class="img-h">▶️ YouTube${ent.channel?` · <a href="${esc(ent.channel.url)}" target="_blank" rel="noopener">${esc(ent.brand||"Channel")}</a>`:""}</div>`
       +(vids.length?`<div class="vid-row">${vids.map(v=>`<a class="vid-card" href="${esc(v.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="" src="${esc(v.thumb)}"><span>${esc(v.title||"")}</span><span class="vid-meta">${esc(ent.brand||"YouTube")}${v.date?" · "+esc(rsResultDate(v.date)):""}</span></a>`).join("")}</div>`:"")+`</div>`:"")
-    +((ent.images||[]).length?`<div class="rs-ent"><div class="img-h">🖼️ Images</div><div class="img-row">${ent.images.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"></a>`).join("")}</div></div>`:"")
-    +(sm?`<div class="rs-summary"><h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
+    +((ent.images||[]).length?`<div class="rs-ent"><div class="img-h">🖼️ Images</div><div class="img-row">${ent.images.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}" onerror="this.closest('a').style.display='none'"></a>`).join("")}</div></div>`:"")
+    +(smShow?`<div class="rs-summary"><h3>✨ Summary</h3>${sm.image?`<img loading="lazy" decoding="async" alt="" src="${esc(sm.image)}">`:""}`
       +(bullets.length>1?`<ul style="margin:0;padding-left:20px">${bullets.map(b=>`<li style="margin:6px 0;line-height:1.55">${esc(b)}</li>`).join("")}</ul>`:`<p>${esc(sm.text||"")}</p>`)
       +`<div class="rs-src">Source: <a href="${esc(sm.url||"#")}">${esc(sm.source||sm.title||"")}</a></div></div>`:"")
     +social.map(x=>rcard(x.title||x.url,x.url,esc(x.snippet||""),null,x)).join("")
@@ -1894,7 +1898,7 @@ function paintImgs(f){
     return true;
   });
   const bar=`<div class="fresh">${[["all","All"],["wide","Wide"],["tall","Tall"],["large","Large"]].map(([v,l])=>`<button type="button" class="pill-btn${v===f?" on":""}" data-imgf="${v}">${l}</button>`).join("")}</div>`;
-  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}"><span>${esc(x.title||"")}</span><span class="mu">${esc(hostOf(x.url))}</span></a>`).join("")}</div>`;
+  $("#rb").innerHTML=bar+`<div class="img-grid">${keep.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="${esc(x.title||"")}" src="${esc(x.thumb)}" onerror="this.closest('a').style.display='none'/*RS_SERP18 broken-thumb*/"><span>${esc(x.title||"")}</span><span class="mu">${esc(hostOf(x.url))}</span></a>`).join("")}</div>`;
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-imgf]");if(b){paintImgs(b.dataset.imgf);}});
 /* Lazy images everywhere (news, shorts, posts, results) so the page loads faster */
@@ -1936,7 +1940,7 @@ $("#tabs").onclick=e=>{const b=e.target.closest("button");if(b){TAB=b.dataset.t;
 
 async function renderVideos(q){
   const b=$("#rb"),my=Q+TAB;
-  b.innerHTML='<div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';
+  b.innerHTML='<div class="mu" role="status" style="padding:14px 2px">Loading videos…</div><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';
   checkDidYouMean(q);
   const items=await fetchLiveVideos(q);
   if(my!==Q+TAB)return;
@@ -2097,6 +2101,7 @@ async function render(){
   const c=/[\d)]\s*[+\-*/^%]\s*[\d(]|^[\d.]+\s*[*/^]\s*[\d.]+/.test(q)?calc(q):null;
   if(c!==null)b.insertAdjacentHTML("beforeend",`<div class="card"><div class="mu">Calculator</div><div style="font-size:30px;font-weight:700">${esc(q)} = ${c}</div></div>`);
 
+  if(TAB==="img"||TAB==="news")b.innerHTML='<div class="mu" role="status" style="padding:14px 2px">Loading…</div><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div>';/*RS_SERP18 visible-loading*/
   if(TAB==="ai"){renderAIMode(q);return;}
   if(TAB==="vid"){renderVideos(q);return;}
   if(TAB==="shorts"){renderShorts(q);return;}
