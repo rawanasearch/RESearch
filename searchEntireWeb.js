@@ -957,9 +957,13 @@ export function lkTeacherResults(query) {
     accounting: [
       { title: "Tharindu Krishantha | A/L Accounting Classes Sri Lanka", url: "https://www.tharindukrishantha.lk/",
         snippet: "A/L Accounting theory, revision and paper classes by Tharindu Krishantha, Galle, Ambalangoda, Elpitiya and online, Sri Lanka.", source: "curated-lk", date: "" },
+      { title: "Accounting With Faizan Jiffry | O/L & A/L Accounting Sri Lanka", url: "https://faizanjiffry.lk/",
+        snippet: "O/L and A/L Accounting theory and paper classes by Faizan Jiffry, live classes with LMS recordings, Sri Lanka — faizanjiffry.lk.", source: "curated-lk", date: "" },
       { title: "A/L Accounting Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Accounting tuition classes and teachers in Sri Lanka, Sinhala and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
-    economics: [{ title: "A/L Economics Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+    economics: [{ title: "EconLanka | A/L Economics Classes Sri Lanka - Kasun Thiwanka Rathnayaka", url: "https://econlanka.com/",
+        snippet: "A/L Economics online and physical classes by Kasun Thiwanka Rathnayaka, past papers and study resources, Sri Lanka - econlanka.com.", source: "curated-lk", date: "" },
+      { title: "A/L Economics Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Economics tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
     business: [
       { title: "MRBS | A/L Business Studies Classes Sri Lanka", url: "https://mrbs.lk/",
