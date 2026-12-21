@@ -2614,7 +2614,14 @@ const SRC_KINDS=[
   [/arxiv|openalex|crossref|pubmed|doi\.org/i,"Research"],
   [/adaderana|hirunews|newsfirst|dailymirror|bbc\.|reuters|cnn\.|aljazeera|news\./i,"News"],
 ];
-function srcKind(url){let h="";try{h=new URL(url).hostname}catch(e){return ""}for(const [re,label] of SRC_KINDS)if(re.test(h))return label;return "";}
+/*RS_SERP16_START*/
+function srcKind(url){let h="",path="";try{const u=new URL(url);h=u.hostname;path=u.pathname}catch(e){return ""}
+  if(/bitesize|\/learning|khanacademy|\.edu\.|\.ac\./i.test(h+path))return "Education";
+  if(/britannica/i.test(h))return "Encyclopedia";
+  if(/bbc\./i.test(h))return /\/news\//i.test(path)?"News":"";
+  if(/cnn\.|reuters|aljazeera/i.test(h))return /\/(news|world|politics|business)\//i.test(path)||path.length<3?"News":"";
+  for(const [re,label] of SRC_KINDS)if(re.test(h))return label;return "";}
+/*RS_SERP16_END*/
 /* quick answer: directions. Example: "route colombo to kandy" (OpenStreetMap geocoding + OSRM routing, no key) */
 function routeQuery(q){const m=q.trim().match(/^(?:route|directions?)\s+(.+?)\s+to\s+(.+)$/i);return m?{from:m[1],to:m[2]}:null;}
 async function geocode(place){
@@ -3111,6 +3118,7 @@ function aiCard(q){
 
 async function webRes(w,q){
   const k=Q,l=detect(q);
+  window.WEB_SUMMARY=null;window.WEB_ENTITY=null;window.WEB_RELATED=[]; /*RS_SERP16 stale-clear*/
   const safeParam=SEC.safeSearch?"&safe=active":"";
   w.innerHTML=`<div class="card rs-also" style="display:none"><h3>Also search on</h3><div class="mu"><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(q)}${safeParam}">Google</a> · <a target="_blank" rel="noopener" href="https://duckduckgo.com/?q=${encodeURIComponent(q)}">DuckDuckGo</a> · <a target="_blank" rel="noopener" href="https://www.bing.com/search?q=${encodeURIComponent(q)}">Bing</a></div></div>`;
   const updBox=document.createElement("div");updBox.className="upd";
@@ -9137,9 +9145,10 @@ td,th{overflow-wrap:anywhere}
     wb.classList.toggle("rs-pg2",cur>1);
     const lm=wb.querySelector(".rsr-loadmore");
     if(lm)lm.style.display=cards.length>PER?"none":"";
-    let bar=wb.querySelector(".rs-pages");
+    const host=wb.parentElement||wb; /*RS_SERP16 pagination-bottom*/
+    let bar=host.querySelector(":scope > .rs-pages")||wb.querySelector(".rs-pages");
     if(cards.length>PER){
-      if(!bar){bar=document.createElement("nav");bar.className="rs-pages";bar.setAttribute("aria-label","Result pages");wb.appendChild(bar);}
+      if(!bar){bar=document.createElement("nav");bar.className="rs-pages";bar.setAttribute("aria-label","Result pages");}
       const hasMore=(typeof WEB_HAS_MORE!=="undefined"&&WEB_HAS_MORE);
       const sig=cards.length+"|"+cur+"|"+(hasMore?"1":"0");
       if(bar.dataset.sig!==sig){
@@ -9149,7 +9158,9 @@ td,th{overflow-wrap:anywhere}
           +Array.from({length:pages},(_,i)=>`<button type="button" data-rspage="${i+1}" class="${i+1===cur?"on":""}"${i+1===cur?' aria-current="page"':""}>${i+1}</button>`).join("")
           +((cur<pages||hasMore)?`<button type="button" data-rsnext="1">Next ›</button>`:"");
       }
-      if(bar!==wb.lastElementChild)wb.appendChild(bar);
+      const also=host.querySelector(":scope > .rs-also"); /*RS_SERP16 pagination-bottom*/
+      if(also){if(bar.nextElementSibling!==also)host.insertBefore(bar,also);}
+      else if(bar!==host.lastElementChild)host.appendChild(bar);
     }else if(bar)bar.remove();
     return{pages,cur};
   }
@@ -9209,7 +9220,11 @@ td,th{overflow-wrap:anywhere}
     const wb=document.querySelector(".web-results");if(!wb)return;
     if(wb.dataset.k&&wb.dataset.k!==lastK){lastK=wb.dataset.k;curPage=1;pending=0;}
     if(wb.querySelector(".rs-ent"))document.querySelectorAll(".img-strip,.vid-strip,.news-strip").forEach(el=>{el.style.display="none";});
-    if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")){
+    const aio=document.querySelector(".aio .thread"); /*RS_SERP16 one-summary*/
+    const aioText=aio?aio.textContent.trim():"";
+    const aioLive=aioText.length>120&&!/no reliable sources|no direct answer/i.test(aioText);
+    if(aioLive)wb.querySelectorAll(".rs-summary").forEach(el=>{if(el.dataset.kind!=="steps"&&el.dataset.kind!=="howto-sources")el.style.display="none";});
+    if(window.WEB_SUMMARY&&!wb.querySelector(".rs-summary")&&!aioLive){
       const sm=window.WEB_SUMMARY;
       const f=rsFeatured((typeof Q==="string"&&Q)||"",sm,(typeof WEB_RS!=="undefined"&&WEB_RS)||[]);
       const box=document.createElement("div");box.className="rs-summary";box.dataset.kind=f.kind;
