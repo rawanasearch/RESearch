@@ -4779,7 +4779,7 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== RS_CRICKET_LIVE3: cricket tab — real live world matches inside RESearch =====
+/* ===== RS_CRICKET_LIVE4: cricket tab — real live world matches inside RESearch =====
    Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
    no key). Sri Lanka matches first in every section; auto-refresh 60s while
    the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
@@ -4821,8 +4821,11 @@ function rsCricketMatches(data){
         summary:String(e.summary||""),
         venue:String(e.location||""),
         title:String(e.title||e.eventType||""),
-        toss:String(((e.notes||[]).find(n=>n&&n.type==="toss")||{}).text||""),
+        toss:String(((e.notes||[]).find(n=>n&&n.type==="toss")||{}).text||"").replace(/\s+,/g,","),
         seriesNote:String(((e.notes||[]).find(n=>n&&n.type==="seriesnote")||{}).text||""),
+        format:String((e.class&&(e.class.eventType||e.class.generalClassCard))||e.eventType||""),
+        matchdays:String(((e.notes||[]).find(n=>n&&n.type==="matchdays")||{}).text||""),
+        points:String(((e.notes||[]).find(n=>n&&n.type==="points")||{}).text||""),
         note:String((e.fullStatus&&e.fullStatus.longSummary)||(e.fullStatus&&e.fullStatus.summary)||""),
         date:String(e.date||""),
         link:/^https:\/\/(www\.)?(espn|cricinfo)/.test(e.link||"")?e.link:"https://www.espncricinfo.com/live-cricket-score",
@@ -4853,21 +4856,24 @@ function rsCricketIn(iso){
 }
 let rsCricketData=null,rsCricketFilter="all",rsCricketTimer=null;const rsCricketExpanded={};
 function rsCricketCard(m){
-  const pill=m.status==="in"?'<span style="color:#e11;font-weight:800">🔴 LIVE</span>'
+  const hasScore=m.teams.some(t=>t.score);const pill=m.status==="in"?'<span style="color:#e11;font-weight:800">🔴 LIVE'+(hasScore?"":" · score thama na")+'</span>'
     :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date)+rsCricketIn(m.date))+"</span>"
     :'<span class="mu" style="font-weight:700">✅ Result</span>';
   const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
       <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" onerror="this.remove()" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
-  const note=m.note&&m.note!==m.summary?m.note:"";
+  const note=m.note&&m.note!==m.summary&&!(m.status==="in"&&/scheduled to begin/i.test(m.note))?m.note:"";
   return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
     <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="mu">${esc(m.series)}</span>${pill}</div>
     <div style="font-size:14px;margin-top:4px">${rows}</div>
     ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
+    ${(m.status==="in"&&!hasScore)?`<div class="mu" style="font-size:12px">Score eka feed ekata thama awith na — Live balanna tap karanna.</div>`:""}
     ${m.desc?`<div class="mu" style="font-size:12px">${esc(m.desc)}</div>`:""}
     ${(m.venue||m.title)?`<div class="mu" style="font-size:12px">📍 ${esc([m.title,m.venue].filter(Boolean).join(" · "))}</div>`:""}
     ${m.toss?`<div class="mu" style="font-size:12px">🪙 ${esc(m.toss)}</div>`:""}
     ${m.seriesNote?`<div class="mu" style="font-size:12px">🏆 ${esc(m.seriesNote)}</div>`:""}
+    ${(m.format||m.matchdays)?`<div class="mu" style="font-size:12px">🏏 ${esc([m.format,m.matchdays].filter(Boolean).join(" · "))}</div>`:""}
+    ${m.points?`<div class="mu" style="font-size:12px">⭐ Points: ${esc(m.points)}</div>`:""}
     <div style="font-size:13px;font-weight:800;margin-top:6px;color:var(--ac,#2563eb)">${m.status==="in"?"🔴 Live balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</div>
   </a>`;
 }
@@ -10165,6 +10171,83 @@ document.addEventListener("click",e=>{
     q.count++;try{localStorage.setItem("rs_upload_quota",JSON.stringify(q));}catch(e){}
   },true);
 }catch(e){}})();
+
+
+/* ===== RS_TRAVEL_CRICKET_DESIGN1 (Madusara 2026-12-21 18:12: Travel + Cricket
+   tab design only; anith ewayi design nawaththanna) =====
+   Scoped strictly inside the Travel/Cricket modal body (#mbd.rs-travel /
+   #mbd.rs-cricket). Main screen, BANK, Shorts, search, JAVES, STARK untouched.
+   Phone-first clean cards like Google Travel / Google cricket scores. */
+(function(){
+try{
+  var st=document.createElement("style");st.id="rs-tc-design1";
+  st.textContent=[
+  /* shared */
+  "#mbd.rs-travel,#mbd.rs-cricket{--tc-r:16px;--tc-sh:0 1px 3px rgba(0,0,0,.08),0 4px 14px rgba(0,0,0,.06)}",
+  "#mbd.rs-travel .rs-tc-hero,#mbd.rs-cricket .rs-tc-hero{border-radius:18px;padding:16px;margin:0 0 12px;color:#fff}",
+  "#mbd.rs-travel .rs-tc-hero{background:linear-gradient(135deg,#0b57d0,#0e7c86)}",
+  "#mbd.rs-cricket .rs-tc-hero{background:linear-gradient(135deg,#137333,#0b57d0)}",
+  "#mbd .rs-tc-hero b{font-size:19px;display:block;line-height:1.25}",
+  "#mbd .rs-tc-hero span{font-size:13px;opacity:.92;display:block;margin-top:3px;line-height:1.4}",
+  "#mbd.rs-travel h4,#mbd.rs-cricket h4{font-size:16px!important;margin:18px 0 8px!important;letter-spacing:.1px}",
+  "#mbd.rs-travel .btn,#mbd.rs-cricket .btn{min-height:44px;border-radius:12px;padding:10px 14px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}",
+  "#mbd.rs-travel a.btn,#mbd.rs-cricket a.btn{text-decoration:none}",
+  /* Travel */
+  "#mbd.rs-travel [role=tablist]{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;gap:8px;padding:2px 2px 8px;margin-bottom:6px!important;scrollbar-width:none}",
+  "#mbd.rs-travel [role=tablist]::-webkit-scrollbar{display:none}",
+  "#mbd.rs-travel .pill-btn{flex:0 0 auto;min-height:44px;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600}",
+  "#mbd.rs-travel .pill-btn.on{background:var(--ac,#0b57d0);color:#fff;border-color:transparent}",
+  "#mbd.rs-travel .card{border-radius:var(--tc-r);padding:14px;margin:10px 0;box-shadow:var(--tc-sh)}",
+  "#mbd.rs-travel .card img{border-radius:14px!important;object-fit:cover}",
+  "#mbd.rs-travel .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}",
+  "#mbd.rs-travel .grid .btn{width:100%;text-align:center}",
+  "#mbd.rs-travel .fi,#mbd.rs-travel .ctl,#mbd.rs-travel select{min-height:44px;border-radius:12px;font-size:15px}",
+  "#mbd.rs-travel .row{gap:8px}",
+  "#mbd.rs-travel table{font-size:14px}",
+  /* Cricket */
+  "#mbd.rs-cricket [data-ck-filter],#mbd.rs-cricket #ck-refresh{min-height:44px;border-radius:999px;padding:10px 16px;font-weight:600}",
+  "#mbd.rs-cricket #ck-status{font-size:12px;margin:8px 2px 0!important}",
+  "#mbd.rs-cricket #ck-matches>a{border-radius:var(--tc-r)!important;padding:14px!important;margin:10px 0!important;box-shadow:var(--tc-sh)}",
+  "#mbd.rs-cricket #ck-matches>a>div:nth-child(2){font-size:16px!important;margin-top:8px!important;line-height:1.45}",
+  "#mbd.rs-cricket #ck-matches>a img{width:32px!important;height:32px!important;vertical-align:-10px!important}",
+  "#mbd.rs-cricket #ck-matches h4{display:flex;align-items:center;gap:6px}",
+  "#mbd.rs-cricket [data-ck-more]{min-height:44px;border-radius:12px;width:100%}",
+  "#mbd.rs-cricket table td{padding:10px 6px!important}",
+  "@media(max-width:480px){#mbd.rs-travel .grid{grid-template-columns:1fr 1fr}#mbd .rs-tc-hero b{font-size:18px}}"
+  ].join("\n");
+  document.head.appendChild(st);
+  function hero(kind){
+    var mbd=document.getElementById("mbd");if(!mbd||mbd.querySelector(".rs-tc-hero"))return;
+    var d=document.createElement("div");d.className="rs-tc-hero";
+    d.innerHTML=kind==="travel"
+      ?"<b>🧭 Travel</b><span>Hotels · flights · trains · buses · weather · salli maru — serama ekama thana</span>"
+      :"<b>🏏 Live cricket</b><span>World live matches · scores · Sri Lanka matches mulin</span>";
+    mbd.insertBefore(d,mbd.firstChild);
+  }
+  if(typeof openM==="function"){
+    var _openM=openM;
+    openM=function(title,html,init){
+      var r=_openM(title,html,init);
+      var mbd=document.getElementById("mbd");
+      if(mbd){
+        mbd.classList.toggle("rs-travel",/Travel/.test(title||""));
+        mbd.classList.toggle("rs-cricket",/cricket/i.test(title||""));
+        if(mbd.classList.contains("rs-cricket"))hero("cricket");
+      }
+      return r;
+    };
+  }
+  if(typeof ttRender==="function"){
+    var _ttRender=ttRender;
+    ttRender=function(){
+      var r=_ttRender();
+      var mbd=document.getElementById("mbd");
+      if(mbd){mbd.classList.add("rs-travel");mbd.classList.remove("rs-cricket");hero("travel");}
+      return r;
+    };
+  }
+}catch(e){}
+})();
 
 </script>
 <script>
