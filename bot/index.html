@@ -3266,9 +3266,6 @@
     yesterday:1, latest:1, news:1, puwath:1, puwatha:1, headline:1,
     headlines:1, source:1, sources:1, ekka:1, monawada:1, mokakda:1,
     kiyada:1, kohomada:1, kiyanna:1, denna:1, balanna:1, hoyanna:1,
-    /* RS_STARK_ENT1: entity prashna scaffolding topic nemei */
-    kiyanne:1, kiyane:1, kauda:1, kawda:1, mokadda:1, eyage:1, eyaa:1,
-    website:1, site:1, page:1, kiyala:1, gana:1, wisthara:1, details:1,
     search:1, please:1, mata:1, gana:1, eka:1, eke:1, wala:1, the:1,
     what:1, who:1, where:1, when:1, how:1, much:1, many:1, tell:1,
     about:1, sri:1, lanka:1, lankan:1, january:1, february:1, march:1,
@@ -3298,7 +3295,7 @@
   function crawlQuery(query){
     var q = String(query || "")
       .replace(/\bada\b/gi, function(m){ return m === "ADA" ? m : " "; })
-      .replace(/\b(sources?|ekka|monawada|mokakda|mokadda|kiyanna|kiyannako|kiyane|kiyala|kauda|kawda|eyage|eyaa|website|denna|balanna|hoyanna|hoyala|please|mata|gana|wisthara)\b/gi, " ") /* RS_STARK_ENT1 */
+      .replace(/\b(sources?|ekka|monawada|mokakda|kiyanna|kiyannako|denna|balanna|hoyanna|hoyala|please|mata|gana)\b/gi, " ")
       .replace(/\s+/g, " ").trim();
     if (/\b(news|puwath|puwatha|headlines?)\b/i.test(q) &&
         !/\b(hadanna|liyanna|create|write|design)\b/i.test(q)) {
@@ -4005,7 +4002,7 @@
 
   function extractPlace(text){
     var t = " " + text.toLowerCase() + " ";
-    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now)\b/g, " ");
+    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?|denna|pennanna)\b/g, " "); /* RS_STARK_CRAWL3 */
     t = t.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length < 2) return "";
     return t.split(" ").map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
@@ -4015,14 +4012,17 @@
     addTyping();
     askWeather(payload).then(function(data){
       removeTyping();
-      var reply = formatWeather(data);
+      var reply = formatWeather(data) +
+        "\n\n🌐 Source: Open-Meteo live weather data [1]"; /* RS_STARK_CRAWL3 */
       var botMsg = { role:"assistant", content:reply };
       pushMessage(botMsg); addMessageEl(botMsg);
       setStatus("Ready — prashnayak ahanna");
       afterReply(reply, opts);
     }).catch(function(){
       removeTyping();
-      var text2 = "Samawenna Madusara, weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather).";
+      var text2 = IS_STARK
+        ? "Samawenna, weather eka ganna bari una. Thana nama hariyata liyala aye try karanna (udaharana: Kandy weather). Boru forecast ekak danna ba — danne na kiyala honest widiyata kiyanawa."
+        : "Samawenna Madusara, weather eka ganna bari una. Thanin nama hariyata liyala aye try karanna (udaharana: Kandy weather)."; /* RS_STARK_CRAWL3 */
       addMessageEl({ role:"assistant", content:text2 }, true);
       setStatus("Ready — prashnayak ahanna");
       if (opts && opts.voice) afterReply(text2, opts);
@@ -9575,6 +9575,19 @@
     if (!attached && !attachedFile && !imageMode && text) {
       var intent = newsIntent(text);
       if (intent) { answerNewsHeadlines(text, opts, intent); return; }
+    }
+    /* RS_STARK_CRAWL3: STARK weather — search snippet walin figure na,
+       /weather live data eken deterministic uththara + source note.
+       Personal account na, key na. */
+    if (IS_STARK && !attached && !attachedFile && !imageMode && text &&
+        /(weather|wahinawada|wahinawa da|wassa thiyenawada|temperature eka)/i.test(text) &&
+        !/(hadanna|create|code|app ekak|website|liyanna|github|account)/i.test(text)) {
+      var starkWxMsg = { role:"user", content:text };
+      pushMessage(starkWxMsg);
+      addMessageEl(starkWxMsg);
+      if (/(mage thana|mage location|methana)/i.test(text)) geoWeather(opts);
+      else doWeather({ place: extractPlace(text) || "Colombo" }, opts);
+      return;
     }
     /* ✨ AI hakiyawan: JAVES + STARK dekema command eken wada karanawa */
     if (!attached && !attachedFile && !imageMode && text && tryAbilityCommand(text, opts)) return;
