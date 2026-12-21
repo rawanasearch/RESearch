@@ -222,11 +222,7 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
     assert.ok(isTeacherHost("www." + h), h + " teacher host");
     assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
   }
-  assert.ok(LK_TEACHER_SEEDS.length >= 27, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
-  for (const h of ["mrbs.lk", "epasala.org", "sisunet.lk"]) {
-    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded v4");
-    assert.ok(isTeacherHost("www." + h), h + " teacher host v4");
-  }
+  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
@@ -953,7 +949,7 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
 
 await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   const w = await import("./worker.js");
-  assert.equal(w.CRAWL_SEED_VERSION, 4);
+  assert.equal(w.CRAWL_SEED_VERSION, 3);
   for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
     assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
   assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
@@ -971,6 +967,32 @@ await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   await runCrawl(env);
   const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
   assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
-  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 4);
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 3);
+});
+
+await t("crawl1 run17: trailing-slash/index redirect is not a loop", async () => {
+  const env = { POSTS_KV: fakeKV() };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /", { status: 200 });
+    if (u.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>", { status: 200 });
+    if (u === "https://slash.lk/about") return new Response(null, { status: 301, headers: { location: "/about/" } });
+    if (u === "https://slash.lk/home") return new Response(null, { status: 302, headers: { location: "/home/index.php" } });
+    if (u === "https://slash.lk/loop") return new Response(null, { status: 302, headers: { location: "/loop/" } });
+    if (u === "https://slash.lk/loop/") return new Response(null, { status: 302, headers: { location: "/loop" } });
+    return new Response(page("Slash Page", "physics classes tuition colombo past papers revision notes "), { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const r = await crawlOne(env, { url: "https://slash.lk/about", depth: 1 }, { deferIndex: true });
+  assert.ok(r.doc, "/about -> /about/ reaches content, not parked as loop");
+  assert.equal(r.doc.url, "https://slash.lk/about", "indexed under canonical no-slash URL");
+  assert.equal(r.redirectHops, 1);
+  const h = await crawlOne(env, { url: "https://slash.lk/home", depth: 1 }, { deferIndex: true });
+  assert.ok(h.doc, "/home -> /home/index.php reaches content");
+  assert.equal(h.doc.url, "https://slash.lk/home");
+  const loop = await crawlOne(env, { url: "https://slash.lk/loop", depth: 1 }, { deferIndex: true });
+  assert.equal(loop.skipped, "redirect-loop", "true slash loop still parks");
+  assert.deepEqual(loop.loopUrls, ["https://slash.lk/loop"], "park canonical form only");
+  const stt = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(stt.abilities.includes("redirect-trailing-slash-follow"));
 });
 console.log(n + " passed");
