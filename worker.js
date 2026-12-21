@@ -3288,7 +3288,16 @@ export async function crawlOne(env, item, opts = {}) {
     // after a 301 is the same document as queued /about, one index slot.
     let docUrl = normalizeCrawlUrl(u.toString()) || u.toString();
     if (st.canonical && st.canonical !== docUrl) { const c = crawlableUrl(st.canonical);
-      if (c && (new URL(c).hostname === u.hostname || isLkHost(new URL(c).hostname))) docUrl = c; }
+      // Canonical is a hint, not an order (canonical-hint-guard): accept
+      // only a same-site target (www/apex twin ok). A cross-host .lk
+      // canonical would let one site overwrite another site's index doc
+      // with its own content, unverified. And a homepage canonical on
+      // an inner page is the classic broken-theme stamp: trusting it
+      // made every inner page overwrite the homepage doc and never earn
+      // its own slot. Slug-change canonicals on the same site still win.
+      if (c && hostKey(c) === hostKey(u.hostname)
+          && !(new URL(c).pathname === "/" && u.pathname !== "/" && u.pathname !== ""))
+        docUrl = c; }
     let text = data.blocks.filter((b) => b.text).map((b) => b.text).join(" ").slice(0, 20000);
     // JS-heavy homepages: index title/description/nav text instead of
     // dropping the site entirely (many LK homepages are like this).
@@ -3538,7 +3547,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "teacher-seeds-v4", "canonical-hint-guard"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
