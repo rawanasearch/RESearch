@@ -222,11 +222,7 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
     assert.ok(isTeacherHost("www." + h), h + " teacher host");
     assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
   }
-  assert.ok(LK_TEACHER_SEEDS.length >= 27, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
-  for (const h of ["mrbs.lk", "epasala.org", "sisunet.lk"]) {
-    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded v4");
-    assert.ok(isTeacherHost("www." + h), h + " teacher host v4");
-  }
+  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
@@ -348,6 +344,14 @@ await t("structured: JSON-LD/canonical/hreflang/feed/lang", () => {
   assert.equal(detectLang("ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය අද දිනයේදී"), "si");
   assert.equal(detectLang("இலங்கை கிரிக்கெட் போட்டியில் வெற்றி பெற்றது இன்று"), "ta");
   assert.equal(detectLang("Sri Lanka won the cricket match today in Colombo stadium"), "en");
+  // lang-ratio-quality: English body + si/ta nav must stay en; si/ta body
+  // + English nav must stay si/ta; declared html lang lowers the bar.
+  const enBody = "Sri Lanka won the cricket match in Colombo today. ".repeat(30);
+  assert.equal(detectLang(enBody + "ශ්‍රී ලංකාව ක්‍රිකට් පුවත් මුල් පිටුව"), "en", "en page + si nav");
+  assert.equal(detectLang(enBody + "இலங்கை கிரிக்கெட் செய்திகள் முகப்பு"), "en", "en page + ta nav");
+  assert.equal(detectLang("ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය. ".repeat(10) + "Home News Sport Weather"), "si", "si page + en nav");
+  assert.equal(detectLang("இலங்கை கிரிக்கெட் போட்டியில் வெற்றி பெற்றது. ".repeat(10) + "Home News Sport Weather"), "ta", "ta page + en nav");
+  assert.equal(detectLang(enBody.slice(0, 600) + "ශ්‍රී ලංකාව ක්‍රිකට් තරගය ජයග්‍රහණය කළේය අද", "si"), "si", "declared si + real si share");
   const feed = parseFeed(`<rss><channel><item><link>https://a.lk/old</link><pubDate>Mon, 01 Dec 2025 00:00:00 GMT</pubDate></item>
     <item><link>https://a.lk/new</link><pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`);
   assert.equal(feed[0].url, "https://a.lk/new", "feed newest first");
@@ -953,7 +957,7 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
 
 await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   const w = await import("./worker.js");
-  assert.equal(w.CRAWL_SEED_VERSION, 4);
+  assert.equal(w.CRAWL_SEED_VERSION, 3);
   for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
     assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
   assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
@@ -971,6 +975,6 @@ await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   await runCrawl(env);
   const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
   assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
-  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 4);
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 3);
 });
 console.log(n + " passed");

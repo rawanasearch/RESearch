@@ -334,7 +334,9 @@ export function filterOfficialSocial(social, brand = "", dom = "", person = []) 
 const SUBJECT_WORDS = new Set("chemistry physics maths math biology english science tuition classes class teacher academy institute sri lanka lk".split(" "));
 export function entityOfQuery(query) {
   const q = normalizeQuery(query);
-  const dom = domainOfQuery(q);
+  const domTok = q.split(" ").find((w) => /^[a-z0-9][a-z0-9-]*(\.[a-z]{2,})+$/.test(w));
+  const dom = domainOfQuery(q) || (domTok && q.split(" ").every((w) => w === domTok
+    || "login sign in signin register contact official site website".split(" ").includes(w)) ? domTok : null); /* lk15-restore */
   if (dom) {
     const reg = TEACHER_ENTITIES.find((e) => e.dom === dom);
     const named = NAME_ENTITIES.find((e) => e.dom === dom);
@@ -342,22 +344,6 @@ export function entityOfQuery(query) {
       name: named?.name || reg?.name || "", type: named?.type || reg?.type || "", candidate: false };
   }
   const words = q.split(" ").filter(Boolean);
-  // lk15 restore: "<domain> login" / "<first name> login" navigational
-  // entity (was n=0 live); bare first name alone stays topical (null).
-  const LOGIN_CTX = new Set("login signin sign in register registration contact official site website".split(" "));
-  const domTok = words.find((w) => domainOfQuery(w));
-  if (domTok && words.every((w) => w === domTok || LOGIN_CTX.has(w))) {
-    const reg = TEACHER_ENTITIES.find((e) => e.dom === domTok);
-    const named = NAME_ENTITIES.find((e) => e.dom === domTok);
-    return { dom: domTok, person: reg?.person || [], subject: reg?.subject || named?.type || "",
-      name: named?.name || reg?.name || "", type: named?.type || reg?.type || "", candidate: false };
-  }
-  if (words.some((w) => LOGIN_CTX.has(w))) {
-    const byFirst = TEACHER_ENTITIES.find((e) => e.person[0] && words.includes(e.person[0])
-      && words.every((w) => w === e.person[0] || LOGIN_CTX.has(w)));
-    if (byFirst) return { dom: byFirst.dom, person: byFirst.person, subject: byFirst.subject,
-      name: byFirst.name, type: byFirst.type, candidate: false };
-  }
   /* Google's knowledge panel triggers on the entity's NAME, not only its
      domain: "RW Physics" (spaced brand), "e chem", "rw physics classes",
      or a distinctive surname alone must resolve to the same entity as
@@ -373,6 +359,8 @@ export function entityOfQuery(query) {
       || core.join("") === base || words.join("") === base
       || (spaced.includes(" ") && ` ${q} `.includes(` ${spaced} `))
       || (e.person[0] && e.subject && words.includes(e.person[0]) && words.includes(e.subject))
+      || (e.person[0] && e.person[0].length >= 5 && core.length === 1 && core[0] === e.person[0]
+          && words.some((w) => CONTEXT.has(w)))
       || (surname && surname.length >= 7 && words.includes(surname)))
       return { dom: e.dom, person: e.person, subject: e.subject, name: e.name, type: e.type, candidate: false };
   }
@@ -903,13 +891,13 @@ export function lkTeacherResults(query) {
     : /english|ඉංග්‍රීසි|ஆங்கிலம்/.test(q) ? "english"
     : /\bict\b|information (and )?communication technology|තොරතුරු තාක්ෂණ|தகவல் தொழில்நுட்ப/.test(q) ? "ict"
     : /accounting|ගිණුම්කරණ|கணக்கியல்/.test(q) ? "accounting"
-    : /economics|ආර්ථික/.test(q) ? "economics"
-    : /business studies/.test(q) ? "business"
-    : /agriculture/.test(q) ? "agriculture"
-    : /geography/.test(q) ? "geography"
-    : /history/.test(q) ? "history"
-    : /\btamil\b/.test(q) ? "tamil"
-    : /\bsinhala\b/.test(q) ? "sinhala"
+    : /economics|ආර්ථික|பொருளாதார/.test(q) ? "economics" /* lk15-restore */
+    : /business studies|business|ව්‍යාපාර|வணிக/.test(q) ? "business"
+    : /geography|භූගෝල|புவியியல்/.test(q) ? "geography"
+    : /agriculture|කෘෂි|விவசாய/.test(q) ? "agriculture"
+    : /history|ඉතිහාස|வரலாறு/.test(q) ? "history"
+    : /sinhala|සිංහල/.test(q) ? "sinhala"
+    : /tamil|දෙමළ|தமிழ்/.test(q) ? "tamil"
     : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : "";
   if (!subject) return [];
   const lkSignal = /sri lanka|\blk\b|\.lk\b|a\/l|o\/l|advanced level|ordinary level/.test(q)
@@ -960,46 +948,41 @@ export function lkTeacherResults(query) {
         snippet: "A/L Accounting theory, revision and paper classes by Tharindu Krishantha, Galle, Ambalangoda, Elpitiya and online, Sri Lanka.", source: "curated-lk", date: "" },
       { title: "A/L Accounting Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Accounting tuition classes and teachers in Sri Lanka, Sinhala and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
-    // lk15 restore + teacher-seeds-v4: commerce/arts subjects were n=0 /
-    // YouTube-only live; sites verified live 2026-12-21 (mrbs.lk A/L
-    // Business Studies, epasala.org A/L notes, sisunet.lk commerce).
     economics: [
       { title: "A/L Economics Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Economics tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "A/L Economics Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "G.C.E. Advanced Level Economics study notes for Sri Lanka students — ePasala.", source: "curated-lk", date: "" },
-      { title: "A/L Commerce Economics Classes | SISUNET", url: "https://sisunet.lk/courses/",
-        snippet: "A/L Commerce Economics live classes, recordings, notes and tests in Sri Lanka — SISUNET.", source: "curated-lk", date: "" }],
-    business: [
-      { title: "MRBS | A/L Business Studies Classes Sri Lanka", url: "https://mrbs.lk/",
-        snippet: "A/L Business Studies theory, revision and paper classes, Sinhala medium, Sri Lanka — MRBS (mrbs.lk).", source: "curated-lk", date: "" },
-      { title: "A/L Business Studies Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "A/L Business Studies tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" }],
-    agriculture: [
-      { title: "A/L Agriculture Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "A/L Agricultural Science tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "A/L Agriculture Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "G.C.E. Advanced Level Agricultural Science study notes for Sri Lanka students — ePasala.", source: "curated-lk", date: "" }],
+      { title: "A/L Economics Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Economics theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
     geography: [
       { title: "A/L Geography Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "A/L Geography tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "A/L Geography Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "G.C.E. Advanced Level Geography study notes for Sri Lanka students — ePasala.", source: "curated-lk", date: "" }],
+        snippet: "A/L Geography tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Geography Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Geography theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
+    agriculture: [
+      { title: "A/L Agriculture Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Agriculture tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Agriculture Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Agriculture theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
     history: [
       { title: "A/L History Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "A/L History tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "A/L History Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "G.C.E. Advanced Level History study notes for Sri Lanka students — ePasala.", source: "curated-lk", date: "" }],
+        snippet: "A/L History tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L History Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L History theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
     sinhala: [
-      { title: "Sinhala Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "O/L and A/L Sinhala language and literature tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "Sinhala Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "Sinhala study notes for Sri Lanka O/L and A/L students — ePasala.", source: "curated-lk", date: "" }],
+      { title: "A/L Sinhala Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Sinhala tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Sinhala Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Sinhala theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
     tamil: [
-      { title: "Tamil Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
-        snippet: "O/L and A/L Tamil language tuition classes and teachers in Sri Lanka — Panthi.lk.", source: "curated-lk", date: "" },
-      { title: "Tamil Study Notes | ePasala", url: "https://epasala.org/",
-        snippet: "Tamil medium study notes for Sri Lanka O/L and A/L students — ePasala.", source: "curated-lk", date: "" }],
+      { title: "A/L Tamil Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Tamil tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Tamil Classes Online | eSiphala.lk", url: "https://www.esiphala.lk/",
+        snippet: "Online A/L Tamil theory, revision and paper classes in Sri Lanka — eSiphala.lk.", source: "curated-lk", date: "" }],
+    business: [
+      { title: "MRBS | A/L Business Studies Classes Sri Lanka", url: "https://mrbs.lk/",
+        snippet: "A/L Business Studies theory, revision and paper classes in Sri Lanka — MRBS.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Business Studies Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Business Studies tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
   };
   return bySubject[subject] || [];
 }
