@@ -4019,7 +4019,7 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== RS_CRICKET_LIVE5: cricket tab — real live world matches inside RESearch =====
+/* ===== RS_CRICKET_LIVE6: cricket tab — real live world matches inside RESearch =====
    Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
    no key). Sri Lanka matches first in every section; auto-refresh 60s while
    the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
@@ -4100,7 +4100,7 @@ function rsCricketCard(m){
     :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date)+rsCricketIn(m.date))+"</span>"
     :'<span class="mu" style="font-weight:700">✅ Result</span>';
   const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
-      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" onerror="this.remove()" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:`<span aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;vertical-align:-8px;margin-right:4px;font-size:10px;font-weight:800;color:#fff;background:hsl(${[...t.name].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 55% 38%)">${esc((t.abbr||t.name.split(/\s+/).map(w=>w[0]).join("")).slice(0,3).toUpperCase())}</span>`}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
+      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex'" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:""}<span aria-hidden="true" style="display:${t.logo?"none":"inline-flex"};align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;vertical-align:-8px;margin-right:4px;font-size:10px;font-weight:800;color:#fff;background:hsl(${[...t.name].reduce((a,c)=>a+c.charCodeAt(0),0)%360} 55% 38%)">${esc((t.abbr||t.name.split(/\s+/).map(w=>w[0]).join("")).slice(0,3).toUpperCase())}</span>${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
   const ov=(m.matchdays.match(/(\d+)-over/)||[])[1];const fmt=ov?(+ov<=10?"T10":+ov<=20?"T20":+ov<=50?"ODI":m.format):m.format;
   const note=m.note&&m.note!==m.summary&&!(m.status==="in"&&/scheduled to begin/i.test(m.note))?m.note:"";
