@@ -4772,7 +4772,7 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== RS_CRICKET_LIVE2: cricket tab — real live world matches inside RESearch =====
+/* ===== RS_CRICKET_LIVE1: cricket tab — real live world matches inside RESearch =====
    Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
    no key). Sri Lanka matches first in every section; auto-refresh 60s while
    the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
@@ -4812,11 +4812,7 @@ function rsCricketMatches(data){
         name:String(e.name||teams.map(t=>t.name).join(" v ")),
         desc:String(e.description||""),status:st,
         summary:String(e.summary||""),
-        venue:String(e.location||""),
-        title:String(e.title||e.eventType||""),
-        toss:String(((e.notes||[]).find(n=>n&&n.type==="toss")||{}).text||""),
-        seriesNote:String(((e.notes||[]).find(n=>n&&n.type==="seriesnote")||{}).text||""),
-        note:String((e.fullStatus&&e.fullStatus.longSummary)||(e.fullStatus&&e.fullStatus.summary)||""),
+        note:String((e.fullStatus&&e.fullStatus.summary)||""),
         date:String(e.date||""),
         link:/^https:\/\/(www\.)?(espn|cricinfo)/.test(e.link||"")?e.link:"https://www.espncricinfo.com/live-cricket-score",
         teams,sl:teams.some(t=>t.sl)
@@ -4841,7 +4837,7 @@ function rsCricketCard(m){
     :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date))+"</span>"
     :'<span class="mu" style="font-weight:700">✅ Result</span>';
   const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
-      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
+      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="18" height="18" loading="lazy" style="vertical-align:-3px;border-radius:50%"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
   const note=m.note&&m.note!==m.summary?m.note:"";
   return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
@@ -4849,10 +4845,6 @@ function rsCricketCard(m){
     <div style="font-size:14px;margin-top:4px">${rows}</div>
     ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
     ${m.desc?`<div class="mu" style="font-size:12px">${esc(m.desc)}</div>`:""}
-    ${(m.venue||m.title)?`<div class="mu" style="font-size:12px">📍 ${esc([m.title,m.venue].filter(Boolean).join(" · "))}</div>`:""}
-    ${m.toss?`<div class="mu" style="font-size:12px">🪙 ${esc(m.toss)}</div>`:""}
-    ${m.seriesNote?`<div class="mu" style="font-size:12px">🏆 ${esc(m.seriesNote)}</div>`:""}
-    <div style="font-size:13px;font-weight:800;margin-top:6px;color:var(--ac,#2563eb)">${m.status==="in"?"🔴 Live balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</div>
   </a>`;
 }
 function rsCricketRender(){
@@ -10058,6 +10050,56 @@ document.addEventListener("click",e=>{
   var sync=function(){document.body.classList.toggle("rs-searching",res.style.display==="block");};
   new MutationObserver(sync).observe(res,{attributes:true,attributeFilter:["style"]});
   sync();
+}catch(e){}})();
+
+/* RS_SHORTS_GUARD1 (Madusara 2026-12-21, storage plan): broken-link fallback
+   + per-user daily upload quota. Drive file eka delete/revoke unoth Shorts
+   eke kalu screen / "Unable to play" wenuwata pahadili message ekak pennanawa.
+   Upload quota: dawasata 10k (spam + storage rakaganna). */
+(function(){try{
+  var st=document.createElement("style");
+  st.textContent=".rs-broken{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.82);color:#fff;text-align:center;padding:24px}.rs-broken p{font-size:15px;line-height:1.6;margin:0;max-width:320px}.rs-broken button{background:#fe2c55;color:#fff;border:0;border-radius:999px;padding:12px 26px;font-size:15px;font-weight:700;cursor:pointer}";
+  document.head.appendChild(st);
+  function showBroken(sl){
+    if(!sl||sl.querySelector(".rs-broken"))return;
+    var d=document.createElement("div");d.className="rs-broken";
+    d.innerHTML="<div style='font-size:44px'>🎬</div><p>Me video eka dan play karanna ba.<br>File eka delete wela hari link eka wada nathuwa athi.</p>";
+    var b=document.createElement("button");b.type="button";b.textContent="Ilanga video eka ↓";
+    b.addEventListener("click",function(ev){ev.stopPropagation();var n=sl.nextElementSibling;if(n)n.scrollIntoView({behavior:"smooth",block:"start"});});
+    d.appendChild(b);sl.appendChild(d);
+    var ld=sl.querySelector("[data-tt-load]");if(ld)ld.style.display="none";
+  }
+  function bind(m){
+    if(m.dataset.rsGuard)return;m.dataset.rsGuard="1";
+    m.addEventListener("error",function(){showBroken(m.closest(".tt-slide"));},true);
+    if(m.tagName==="VIDEO"){
+      var t=setTimeout(function(){if(m.error||m.networkState===3)showBroken(m.closest(".tt-slide"));},12000);
+      m.addEventListener("canplay",function(){clearTimeout(t);});
+      m.addEventListener("playing",function(){clearTimeout(t);var s=m.closest(".tt-slide");var x=s&&s.querySelector(".rs-broken");if(x)x.remove();});
+    }
+    if(m.complete&&m.naturalWidth===0&&m.getAttribute("src"))showBroken(m.closest(".tt-slide"));
+  }
+  function scan(){document.querySelectorAll(".tt-slide video[data-tt-media],.tt-slide img[data-tt-media]").forEach(bind);}
+  new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
+  scan();
+  var MAXDAY=10;
+  function quota(){
+    var day=new Date().toISOString().slice(0,10),q={day:day,count:0};
+    try{var s=JSON.parse(localStorage.getItem("rs_upload_quota")||"null");if(s&&s.day===day)q=s;}catch(e){}
+    return q;
+  }
+  document.addEventListener("click",function(ev){
+    var b=ev.target.closest&&ev.target.closest('[data-full="upload-post"],[data-full="upload-drive"]');
+    if(!b)return;
+    var q=quota();
+    if(q.count>=MAXDAY){
+      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+      var msg="Ada upload limit eka iwara yi (dawasata "+MAXDAY+"). Heta aye upload karanna puluwan.";
+      if(typeof toast==="function")toast(msg);else alert(msg);
+      return;
+    }
+    q.count++;try{localStorage.setItem("rs_upload_quota",JSON.stringify(q));}catch(e){}
+  },true);
 }catch(e){}})();
 
 </script>
