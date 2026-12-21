@@ -5110,13 +5110,15 @@ svUploadFile=async function(f){
   if(f.size>SV_UP_MAX)return renderSV("File එක 50MB ට වැඩියි.");
   const base=svWorkerBase();if(!base)return renderSV("Upload දැනට ලබාගත නොහැකියි.");
   const path=myLoggedIn()?"/my/upload":"/shorts/upload";
+  const _ph=window.rsPhoneSave?rsPhoneSave(f,""):null;/* RS_SHORTS_PHONE1 */
   renderSV("Upload වෙමින්… කරුණාකර රැඳී සිටින්න.");
   try{
     const r=await fetch(base+path,{method:"POST",headers:{"Content-Type":f.type,...(myLoggedIn()?authHdr():{})},body:f});
     const d=await r.json().catch(()=>({}));
     if(r.status===429)return renderSV("විනාඩියකට upload ගොඩක්. ටික වෙලාවකින් උත්සාහ කරන්න.");
-    if(r.status===401)return renderSV("Upload කරන්න login වෙන්න.");
-    if(!r.ok)return renderSV(d.error||"Upload වුණේ නැහැ.");
+    if(r.status===401){if(window.rsPhoneCloud)rsPhoneCloud(_ph,null,false);return renderSV("Upload කරන්න login වෙන්න.");}
+    if(!r.ok){if(window.rsPhoneCloud)rsPhoneCloud(_ph,null,false);return renderSV(d.error||"Upload වුණේ නැහැ.");}
+    if(window.rsPhoneCloud)rsPhoneCloud(_ph,d,true);
     window.SV_SHARED_LOADED=false;renderSV("Upload කළා ✓ දැන් හැමෝටම පෙනේ.");
   }catch(e){renderSV("Upload වුණේ නැහැ (internet).");}
 };
@@ -6652,7 +6654,7 @@ td,th{overflow-wrap:anywhere}
     };
     const ov=showOverlay("Profile",`
       <div class="tt-profile-head">
-        <div class="tt-ava">${esc((prof.name||name).slice(0,1).toUpperCase())}</div>
+        <div class="tt-ava">${prof.avatar?`<img src="${esc(prof.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((prof.name||name).slice(0,1).toUpperCase())}</div><!-- RS_SHORTS_PROFILE1 -->
         <h3>${esc(prof.name||name)}</h3>
         <div style="color:#aaa">@${esc(name)}</div>
         ${prof.bio?`<div class="tt-bio">${esc(prof.bio)}</div>`:""}
@@ -6743,6 +6745,7 @@ td,th{overflow-wrap:anywhere}
     const base=svWorkerBase();
     if(!base){toast("Upload දැනට ලබාගත නොහැකියි.");return;}
     const cap=(document.getElementById("ttCaption")||{}).value||"";
+    const _ph=window.rsPhoneSave?rsPhoneSave(f,cap):null;/* RS_SHORTS_PHONE1 */
     const prog=document.getElementById("ttUpProg");
     if(prog)prog.style.display="";
     const path=(typeof myLoggedIn==="function"&&myLoggedIn())?"/my/upload":"/shorts/upload";
@@ -6761,12 +6764,12 @@ td,th{overflow-wrap:anywhere}
         window.SV_SHARED_LOADED=false;
         if(window.TT_SIDE)window.TT_SIDE.mode="foryou";
         window.TT_TAB="foryou";
-        activity("Your video was uploaded and is now visible to everyone");
+        if(window.rsPhoneCloud)rsPhoneCloud(_ph,d,true);activity("Your video was uploaded and is now visible to everyone");
         closeOverlay();
         renderSV("Upload කළා ✓ දැන් හැමෝටම පෙනේ.");
-      }else toast(d.error||"Upload වුණේ නැහැ.");
+      }else{if(window.rsPhoneCloud)rsPhoneCloud(_ph,null,false);toast(d.error||"Upload වුණේ නැහැ.");}
     };
-    xhr.onerror=()=>toast("Upload වුණේ නැහැ (internet).");
+    xhr.onerror=()=>{if(window.rsPhoneCloud)rsPhoneCloud(_ph,null,false);toast("Upload වුණේ නැහැ (internet).");};
     xhr.send(f);
   }
   // ---- Gmail Drive upload (RS_DRIVE1): file eka user ge OWN Google Drive
@@ -6822,6 +6825,7 @@ td,th{overflow-wrap:anywhere}
     const bar=prog?prog.querySelector("i"):null;
     if(prog)prog.style.display="";
     const setBar=p=>{if(bar)bar.style.width=Math.round(p)+"%";};
+    const _ph=window.rsPhoneSave?rsPhoneSave(f,cap):null;/* RS_SHORTS_PHONE1 */
     try{
       setBar(2);toast("Gmail eken login wenna…");
       const tok=await driveAccessToken();
@@ -6882,12 +6886,12 @@ td,th{overflow-wrap:anywhere}
       window.SV_SHARED_LOADED=false;
       if(window.TT_SIDE)window.TT_SIDE.mode="foryou";
       window.TT_TAB="foryou";
-      activity("Your video was uploaded to your Google Drive and is now visible to everyone");
+      if(window.rsPhoneCloud)rsPhoneCloud(_ph,{id:file.id},true);activity("Your video was uploaded to your Google Drive and is now visible to everyone");
       closeOverlay();
       renderSV("Upload කළා ✓ Oyge Drive eke save wela, dan hamotama pene.");
     }catch(e){
       if(prog)prog.style.display="none";
-      toast(e&&e.message?e.message:"Drive upload eka wada kale na.");
+      if(window.rsPhoneCloud)rsPhoneCloud(_ph,null,false);toast(e&&e.message?e.message:"Drive upload eka wada kale na.");
     }
   }
   // ---- Video options / music ----
@@ -7007,8 +7011,8 @@ td,th{overflow-wrap:anywhere}
       if(act==="upload-choose"){pickUploadFile();return;}
       if(act==="upload-drive-first"){toast("Mulin video eka thoranna, ita passe Gmail Drive button eka obanna.");pickUploadFile();return;}
       if(act==="profile-save"){
-        const prof={name:(document.getElementById("ttProfName")||{}).value||"",bio:(document.getElementById("ttProfBio")||{}).value||""};
-        lsSet("rs_profile",prof);toast("Profile එක save කළා ✓");openProfile();return;
+        const prof=Object.assign(lsGet("rs_profile",{}),{name:(document.getElementById("ttProfName")||{}).value||"",bio:(document.getElementById("ttProfBio")||{}).value||""});
+        lsSet("rs_profile",prof);if(window.rsProfSync)rsProfSync(false);toast("Profile එක save කළා ✓");openProfile();return;/* RS_SHORTS_PROFILE1 */
       }
       if(act==="profile-login"){closeOverlay();if(typeof openAuthModal==="function")openAuthModal("login");return;}
       if(act==="inbox-messages"){toast("Messages දැනට නැහැ.");return;}
@@ -8236,6 +8240,10 @@ td,th{overflow-wrap:anywhere}
           <input id="ttProfName2" placeholder="Display name" value="${esc(prof.name||"")}" aria-label="Display name">
           <input id="ttProfBio2" placeholder="Bio" value="${esc(prof.bio||"")}" aria-label="Bio">
           <label class="tt-greybtn" style="cursor:pointer">📷 Photo<input id="ttProfPhoto" type="file" accept="image/*" style="display:none"></label>
+          ${prof.avatar?`<button type="button" class="tt-greybtn" data-rsprof="remove">Pic ain karanna</button>`:""}
+          <button type="button" class="tt-greybtn" data-rsprof="backup">📁 Gmail backup</button>
+          <button type="button" class="tt-greybtn" data-rsprof="restore">Gmail eken restore</button>
+          <p style="color:#aaa;font-size:12px;line-height:1.5;margin:4px 2px">Profile pic eka oyage phone eketh save wenawa. Username gahala login unama pic/name/bio nawatha enawa. Gmail backup eka oyage ma Google Drive ekata yanawa.</p><!-- RS_SHORTS_PROFILE1 -->
           <button type="button" class="tt-redbtn" data-v169="prof-save">Save</button>
         </div>`:""}
       </div>
@@ -8253,7 +8261,7 @@ td,th{overflow-wrap:anywhere}
           const s=Math.min(img.width,img.height);
           x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);
           const prof2=lsGet("rs_profile",{});prof2.avatar=c.toDataURL("image/jpeg",0.85);
-          lsSet("rs_profile",prof2);if(typeof refreshAccountUI==="function")refreshAccountUI();openOwnProfile();
+          lsSet("rs_profile",prof2);if(window.rsProfSync)rsProfSync(false);if(typeof refreshAccountUI==="function")refreshAccountUI();openOwnProfile();/* RS_SHORTS_PROFILE1 */
         }catch(e){}
         URL.revokeObjectURL(img.src);
       };
@@ -8275,7 +8283,7 @@ td,th{overflow-wrap:anywhere}
     const following=(lsGet("rs_follows",[])||[]).some(x=>String(x).trim().replace(/^@/,"").toLowerCase()===String(owner).trim().replace(/^@/,"").toLowerCase()); /* RS_BANK_FOLLOWERS_ACC4 */
     const ov=showOverlay("@"+owner,`
       <div class="tt-profile-head">
-        <div class="tt-prof-ava">${esc(owner.slice(0,1).toUpperCase())}</div>
+        <div class="tt-prof-ava" id="ttOtherAva">${esc(owner.slice(0,1).toUpperCase())}</div><!-- RS_SHORTS_PROFILE1 -->
         <h3>@${esc(owner)}</h3>
         <div class="tt-stats">
           <div><b>${mine.length}</b><span>Videos</span></div>
@@ -8292,6 +8300,7 @@ td,th{overflow-wrap:anywhere}
     if(base){
       try{
         const r=await fetch(base+"/followers?owner="+encodeURIComponent(owner),{cache:"no-cache"}); /* RS_BANK_FOLLOWERS_ACC5 stale-response guard: a slow count for the previous profile must not land on the profile now open */
+        try{const pr=await fetch(base+"/profile?owner="+encodeURIComponent(owner),{cache:"no-cache"});if(pr.ok){const pd=await pr.json();const av=ov.querySelector("#ttOtherAva");if(av&&pd.profile&&pd.profile.avatar)av.innerHTML=`<img src="${esc(pd.profile.avatar)}" alt="">`;}}catch(e){}/* RS_SHORTS_PROFILE1 */
         if(r.ok){const d=await r.json();const el=ov.querySelector("#ttFollowersCount2");const h=ov.querySelector("h3");const n=Math.floor(+d.count);if(el&&(!h||h.textContent==="@"+owner)&&Number.isFinite(n)&&n>=0)el.textContent=n.toLocaleString(); /* RS_BANK_FOLLOWERS_ACC7 */}
       }catch(e){}
     }
@@ -8315,7 +8324,7 @@ td,th{overflow-wrap:anywhere}
         const prof=lsGet("rs_profile",{});
         prof.name=(document.getElementById("ttProfName2")||{}).value||"";
         prof.bio=(document.getElementById("ttProfBio2")||{}).value||"";
-        lsSet("rs_profile",prof);profEditing=false;openOwnProfile();return;
+        lsSet("rs_profile",prof);if(window.rsProfSync)rsProfSync(false);profEditing=false;openOwnProfile();return;/* RS_SHORTS_PROFILE1 */
       }
       if(act==="prof-upload"){e.preventDefault();e.stopPropagation();closeOverlay();if(typeof svPickFile==="function")svPickFile();return;}
     }
@@ -9660,4 +9669,335 @@ try{
     var sl=x.closest(".tt-slide"),v=sl&&sl.querySelector("video[data-tt-media]");
     if(v&&(!v.getAttribute("src")||v.readyState>=3))x.remove();});}
   new MutationObserver(clean).observe(document.body,{childList:true,subtree:true});clean();
+}catch(e){}})();
+
+/* ===== RS_SHORTS_PROFILE1 (Madusara 2026-12-21 19:37): Shorts profile pic
+   add/change/remove; pic copy eka user ge phone eke IndexedDB save wenawa
+   (username ekata); cloud copy server eke, username gahala login unama
+   pic/name/bio nawatha restore wenawa; Gmail (Google Drive) backup +
+   restore. Design wenas na, main screen allanne na. ===== */
+(function(){
+  "use strict";
+  var DBN="rs-profile-phone",STORE="profile";
+  function uname(){try{var u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return String(u.username||"").toLowerCase();}catch(e){return "";}}
+  function prof(){try{return JSON.parse(localStorage.getItem("rs_profile")||"{}")||{};}catch(e){return {};}}
+  function setProf(p){try{localStorage.setItem("rs_profile",JSON.stringify(p));}catch(e){}}
+  function base(){try{return (typeof svWorkerBase==="function"&&svWorkerBase())||"";}catch(e){return "";}}
+  function hdr(){try{return (typeof authHdr==="function"&&authHdr())||{};}catch(e){return {};}}
+  function logged(){try{return typeof myLoggedIn==="function"&&myLoggedIn();}catch(e){return false;}}
+  function toast2(m){try{if(typeof toast==="function")toast(m);}catch(e){}}
+  function idb(){return new Promise(function(res,rej){
+    if(!window.indexedDB)return rej(new Error("no-idb"));
+    var r=indexedDB.open(DBN,1);
+    r.onupgradeneeded=function(){r.result.createObjectStore(STORE,{keyPath:"user"});};
+    r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};
+  });}
+  function idbPut(rec){return idb().then(function(db){return new Promise(function(res,rej){
+    var tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).put(rec);
+    tx.oncomplete=function(){res(true);};tx.onerror=function(){rej(tx.error);};
+  });});}
+  function idbGet(user){return idb().then(function(db){return new Promise(function(res,rej){
+    var q=db.transaction(STORE).objectStore(STORE).get(user);
+    q.onsuccess=function(){res(q.result||null);};q.onerror=function(){rej(q.error);};
+  });});}
+  function idbDel(user){return idb().then(function(db){return new Promise(function(res){
+    var tx=db.transaction(STORE,"readwrite");tx.objectStore(STORE).delete(user);
+    tx.oncomplete=function(){res(true);};tx.onerror=function(){res(false);};
+  });}).catch(function(){return false;});}
+  /* Phone copy: username ekata save; space madi nam aththa kiyala false */
+  window.rsProfPhoneSave=function(p){
+    var u=uname();if(!u)return Promise.resolve(false);
+    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+    return idbPut({user:u,name:p.name||"",bio:p.bio||"",avatar:p.avatar||"",at:Date.now()})
+      .then(function(){return true;})
+      .catch(function(){toast2("Phone eke space madi, profile pic eka phone eke save une na. Cloud eke thiyanawa.");return false;});
+  };
+  /* Server sync: owner witharai (x-id-token server check) */
+  window.rsProfSync=function(removePic){
+    var p=prof();
+    if(removePic){p.avatar="";setProf(p);idbDel(uname());}
+    else rsProfPhoneSave(p);
+    if(!logged()||!base()){if(!removePic)toast2("Profile pic eka phone eke save una. Login unama cloud ekata yanawa.");return Promise.resolve(false);}
+    return fetch(base()+"/my/profile",{method:"POST",headers:{"Content-Type":"application/json",...hdr()},
+      body:JSON.stringify({name:p.name||"",bio:p.bio||"",avatar:removePic?"":(p.avatar||""),removeAvatar:!!removePic})})
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(d){
+        if(r.ok){toast2(removePic?"Profile pic eka ain kala ✓":"Profile pic eka phone eketh cloud eketh save una ✓");return true;}
+        toast2(d.error||"Profile eka cloud ekata giye na.");return false;});})
+      .catch(function(){toast2("Internet na, profile pic eka phone eke witharai save une.");return false;});
+  };
+  /* Restore: username login unama server eken pic/name/bio aye enawa */
+  var restoredFor="";
+  window.rsProfRestore=function(force){
+    var u=uname();
+    if(!logged()||!base()||!u)return Promise.resolve(false);
+    if(!force&&restoredFor===u)return Promise.resolve(false);
+    restoredFor=u;
+    return fetch(base()+"/my/profile",{headers:{...hdr()},cache:"no-cache"})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(d){
+        if(!d||!d.profile)return false;
+        var p=prof(),s=d.profile,changed=false;
+        if(s.avatar&&s.avatar!==p.avatar){p.avatar=s.avatar;changed=true;}
+        if(s.name&&!p.name){p.name=s.name;changed=true;}
+        if(s.bio&&!p.bio){p.bio=s.bio;changed=true;}
+        if(changed){setProf(p);rsProfPhoneSave(p);
+          try{if(typeof refreshAccountUI==="function")refreshAccountUI();}catch(e){}
+          toast2("Profile eka restore una ✓");}
+        return changed;
+      }).catch(function(){return false;});
+  };
+  setInterval(function(){if(logged())rsProfRestore(false);else restoredFor="";},2500);
+  /* ---- Gmail (Google Drive) backup / restore ---- */
+  var dTok=null,dExp=0;
+  function loadGis(){return new Promise(function(res,rej){
+    if(window.google&&google.accounts&&google.accounts.oauth2)return res();
+    var s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";s.async=true;s.defer=true;
+    s.onload=function(){res();};s.onerror=function(){rej(new Error("Google load une na."));};
+    document.head.appendChild(s);});}
+  function driveToken(){
+    if(dTok&&Date.now()<dExp-60000)return Promise.resolve(dTok);
+    var cid=(window.RS_CONFIG||{}).googleClientId||"";
+    if(!cid)return Promise.reject(new Error("Google setup karala na, Gmail backup thama ba."));
+    return loadGis().then(function(){return new Promise(function(res,rej){
+      var tc=google.accounts.oauth2.initTokenClient({client_id:cid,
+        scope:"openid email profile https://www.googleapis.com/auth/drive.file",
+        callback:function(r){if(r&&r.access_token){dTok=r.access_token;dExp=Date.now()+(Number(r.expires_in)||3600)*1000;res(dTok);}
+          else rej(new Error("Google login eka cancel una."));},
+        error_callback:function(){rej(new Error("Google login eka wada kale na."));}});
+      tc.requestAccessToken({prompt:dTok?"":"consent"});});});
+  }
+  function driveApi(tok,path,opts){
+    return fetch("https://www.googleapis.com"+path,Object.assign({},opts||{},{headers:Object.assign({Authorization:"Bearer "+tok},(opts&&opts.headers)||{})}))
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(d){
+        if(!r.ok){var m=(d.error&&d.error.message)||"";
+          if(/has not been used|is disabled|SERVICE_DISABLED/i.test(m))throw new Error("Google Drive API eka thama enable karala na. Admin ta kiyanna, backup eka thama wada na.");
+          throw new Error(m||"Google Drive error ekak awa.");}
+        return d;});});
+  }
+  function backupName(){return "research-profile-backup-"+(uname()||"user")+".json";}
+  window.rsProfDriveBackup=function(){
+    var p=prof();
+    var phoneList=[];try{phoneList=JSON.parse(localStorage.getItem("rs_phone_library_index")||"[]");}catch(e){}
+    var payload={app:"RESearch",kind:"profile-backup",version:1,username:uname(),at:new Date().toISOString(),
+      profile:{name:p.name||"",bio:p.bio||"",avatar:p.avatar||""},phoneLibrary:phoneList};
+    return driveToken().then(function(tok){
+      var q=encodeURIComponent("name='"+backupName()+"' and trashed=false");
+      return driveApi(tok,"/drive/v3/files?q="+q+"&spaces=drive&fields=files(id,name)").then(function(found){
+        var meta={name:backupName(),mimeType:"application/json"};
+        var boundary="rsprof"+Date.now();
+        var body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(meta)+
+          "\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+JSON.stringify(payload)+"\r\n--"+boundary+"--";
+        var id=found.files&&found.files[0]&&found.files[0].id;
+        var url=id?"/upload/drive/v3/files/"+encodeURIComponent(id)+"?uploadType=multipart"
+                  :"/upload/drive/v3/files?uploadType=multipart";
+        return driveApi(tok,url,{method:id?"PATCH":"POST",
+          headers:{"Content-Type":"multipart/related; boundary="+boundary},body:body});
+      });
+    }).then(function(){toast2("Gmail Drive ekata profile backup una ✓");return true;})
+      .catch(function(e){toast2(e&&e.message?e.message:"Gmail backup eka wada kale na.");return false;});
+  };
+  window.rsProfDriveRestore=function(){
+    return driveToken().then(function(tok){
+      var q=encodeURIComponent("name='"+backupName()+"' and trashed=false");
+      return driveApi(tok,"/drive/v3/files?q="+q+"&spaces=drive&fields=files(id,name,modifiedTime)").then(function(found){
+        var id=found.files&&found.files[0]&&found.files[0].id;
+        if(!id)throw new Error("Gmail Drive eke backup ekak na. Mulima backup karanna.");
+        return fetch("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+"?alt=media",
+          {headers:{Authorization:"Bearer "+tok}}).then(function(r){
+            if(!r.ok)throw new Error("Backup eka ganna ba una.");return r.json();});
+      });
+    }).then(function(d){
+      if(!d||d.kind!=="profile-backup"||!d.profile)throw new Error("Backup file eka hari na.");
+      var p=prof();
+      if(d.profile.avatar)p.avatar=d.profile.avatar;
+      if(d.profile.name)p.name=d.profile.name;
+      if(d.profile.bio)p.bio=d.profile.bio;
+      setProf(p);rsProfPhoneSave(p);
+      return rsProfSync(false).then(function(){toast2("Gmail backup eken profile eka restore una ✓");return true;});
+    }).catch(function(e){toast2(e&&e.message?e.message:"Gmail restore eka wada kale na.");return false;});
+  };
+  /* Edit-row buttons (remove pic / Gmail backup / restore) + other-user pic */
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("[data-rsprof]");
+    if(b){var a=b.dataset.rsprof;
+      if(a==="remove"){rsProfSync(true).then(function(){try{openOwnProfile();}catch(err){}});}
+      if(a==="backup")rsProfDriveBackup();
+      if(a==="restore")rsProfDriveRestore().then(function(ok){if(ok)try{openOwnProfile();}catch(err){}});
+    }
+  },true);
+})();
+
+
+/* ===== RS_SHORTS_PHONE1 (Madusara 2026-12-21 18:58): Shorts upload karana
+   videos/photos 20k (wissak) dakwa e user ge ma phone eke save wenawa (IndexedDB).
+   Cloud copy eka (R2/Gmail Drive) anith ayata balanna thiyanawa; phone copy
+   eka user ge witharai, offline play karanna puluwan. Phone space/quota madi
+   nam boru save karanne na: metadata + cloud copy witharai, "space madi"
+   kiyala pennanawa. Main screen/design wenas na; Shorts athule panel witharai. */
+(function(){try{
+var RS_PHONE_MAX=20,RS_PHONE_DB="rs_shorts_phone",RS_PHONE_ST="items";
+function rsPhoneOwner(){try{var u=JSON.parse(localStorage.getItem("rs_user")||"null")||{};return String(u.username||u.id||u.uid||"guest").toLowerCase()||"guest";}catch(e){return "guest";}}
+function rsPhoneEsc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function rsPhoneFmt(n){n=+n||0;if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";if(n<1073741824)return (n/1048576).toFixed(1)+" MB";return (n/1073741824).toFixed(2)+" GB";}
+function rsPhoneDedupe(owner,f){return owner+"|"+(f.name||"")+"|"+f.size+"|"+(f.lastModified||0)+"|"+f.type;}
+function rsPhoneDb(){return new Promise(function(res,rej){
+  if(!window.indexedDB)return rej(new Error("IndexedDB na"));
+  var r=indexedDB.open(RS_PHONE_DB,1);
+  r.onupgradeneeded=function(){var db=r.result;if(!db.objectStoreNames.contains(RS_PHONE_ST)){var s=db.createObjectStore(RS_PHONE_ST,{keyPath:"id"});s.createIndex("owner","owner",{unique:false});s.createIndex("dedupe","dedupe",{unique:false});}};
+  r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};
+});}
+function rsPhoneReq(make){return rsPhoneDb().then(function(db){return new Promise(function(res,rej){
+  var t=db.transaction(RS_PHONE_ST,make.mode||"readonly"),s=t.objectStore(RS_PHONE_ST),rq;
+  try{rq=make.fn(s);}catch(e){rej(e);return;}
+  if(rq){rq.onsuccess=function(){res(rq.result);};rq.onerror=function(){rej(rq.error);};}
+  else t.oncomplete=function(){res(true);};
+  t.onerror=function(){rej(t.error);};
+});});}
+function rsPhoneAll(owner){return rsPhoneReq({fn:function(s){return s.index("owner").getAll(owner);}}).then(function(a){return (a||[]).sort(function(x,y){return y.at-x.at;});});}
+function rsPhoneCount(owner){return rsPhoneReq({fn:function(s){return s.index("owner").count(owner);}});}
+function rsPhonePut(item){return rsPhoneReq({mode:"readwrite",fn:function(s){return s.put(item);}});}
+function rsPhoneGet(id){return rsPhoneReq({fn:function(s){return s.get(id);}});}
+function rsPhoneDel(id){return rsPhoneReq({mode:"readwrite",fn:function(s){return s.delete(id);}});}
+function rsPhoneToast(msg){try{if(typeof toast==="function"){toast(msg);return;}}catch(e){}try{alert(msg);}catch(e){}}
+async function rsPhoneEstimate(){try{if(navigator.storage&&navigator.storage.estimate){var e=await navigator.storage.estimate();return {usage:e.usage||0,quota:e.quota||0};}}catch(e){}return {usage:0,quota:0};}
+/* Upload ekedi phone copy eka save karanawa. Return: item id (promise). */
+window.rsPhoneSave=async function(f,caption){
+  try{
+    if(!f)return null;
+    var owner=rsPhoneOwner(),dedupe=rsPhoneDedupe(owner,f);
+    var existing=await rsPhoneReq({fn:function(s){return s.index("dedupe").getAll(dedupe);}});
+    if(existing&&existing.length){
+      var old=existing[0];
+      if(caption&&!old.caption){old.caption=String(caption).slice(0,300);await rsPhonePut(old);}
+      rsPhoneToast("📱 Me file eka phone eke kalin save wela thiyanawa.");
+      return old.id;
+    }
+    var count=await rsPhoneCount(owner);
+    if(count>=RS_PHONE_MAX){rsPhoneToast("📱 Phone library eka full ("+RS_PHONE_MAX.toLocaleString()+" / "+RS_PHONE_MAX.toLocaleString()+"). Cloud copy eka witharai save wenne.");return null;}
+    try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist();}catch(e){}
+    var est=await rsPhoneEstimate();
+    var spaceMadi=!!(est.quota&&est.usage+f.size>est.quota*0.95);
+    var item={id:"ph_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9),
+      owner:owner,dedupe:dedupe,name:String(f.name||"RESearch Short").slice(0,160),type:f.type,
+      kind:String(f.type).indexOf("video/")===0?"video":"image",size:f.size,
+      caption:String(caption||"").slice(0,300),at:Date.now(),
+      blob:spaceMadi?null:f,localState:spaceMadi?"space-madi":"saved",
+      cloudState:"upload wenawa",cloudId:"",cloudUrl:""};
+    try{await rsPhonePut(item);}
+    catch(e){
+      /* Quota iwara nam metadata witharak thiyagannawa, boru save na */
+      item.blob=null;item.localState="space-madi";await rsPhonePut(item);spaceMadi=true;
+    }
+    if(spaceMadi)rsPhoneToast("📱 Phone eke space madi — file eka phone eke save une na. Cloud copy eka thiyanawa.");
+    else rsPhoneToast("📱 Phone eke save una ("+(count+1).toLocaleString()+" / "+RS_PHONE_MAX.toLocaleString()+")");
+    return item.id;
+  }catch(e){return null;}
+};
+window.rsPhoneCloud=async function(idP,info,ok){
+  try{
+    var id=await idP;if(!id)return;
+    var item=await rsPhoneGet(id);if(!item)return;
+    item.cloudState=ok===false?"cloud upload une na":"cloud eke thiyanawa";
+    if(info){item.cloudId=String(info.id||info.key||info.fileId||item.cloudId||"");item.cloudUrl=String(info.src||info.url||item.cloudUrl||"");}
+    await rsPhonePut(item);
+  }catch(e){}
+};
+/* ---- Library panel: "Mage phone eke save una" ---- */
+var rsPhoneUrls=[];
+function rsPhoneClose(){var o=document.getElementById("rsPhoneLib");if(o)o.remove();rsPhoneUrls.forEach(function(u){try{URL.revokeObjectURL(u);}catch(e){}});rsPhoneUrls=[];}
+async function rsPhoneOpen(){
+  rsPhoneClose();
+  var owner=rsPhoneOwner();
+  var ov=document.createElement("div");ov.id="rsPhoneLib";
+  ov.style.cssText="position:fixed;inset:0;z-index:99999;background:#000;color:#fff;overflow:auto;padding:16px;font-family:inherit";
+  ov.innerHTML="<div style='display:flex;align-items:center;gap:12px'><button type='button' id='rsPhoneBack' style='background:none;border:0;color:#fff;font-size:24px;cursor:pointer'>‹</button><h3 style='margin:0;font-size:18px'>📱 Mage phone eke save una</h3></div><p id='rsPhoneMeta' style='color:#aaa;font-size:13px;line-height:1.6'>Balamin…</p><div id='rsPhoneGrid'></div>";
+  document.body.appendChild(ov);
+  ov.querySelector("#rsPhoneBack").onclick=rsPhoneClose;
+  var items=[],est=await rsPhoneEstimate();
+  try{items=await rsPhoneAll(owner);}catch(e){}
+  var total=items.reduce(function(a,x){return a+(x.blob?x.size:0);},0);
+  var meta=ov.querySelector("#rsPhoneMeta");
+  meta.innerHTML="<b style='color:#fff'>"+items.length.toLocaleString()+" / "+RS_PHONE_MAX.toLocaleString()+"</b> items · phone eke "+rsPhoneFmt(total)
+    +(est.quota?" · browser storage "+rsPhoneFmt(est.usage)+" / "+rsPhoneFmt(est.quota):"")
+    +"<br>Me copy eka oyage phone eke witharai — internet nathuwath play karanna puluwan. Anith aya balanne cloud copy eka (RESearch storage / oyage Gmail Drive)."
+    +"<br>iPhone eke: app eka godak kal use kale nathnam Safari eken me data makanna puluwan. Cloud copy eka nathi wenne na.";
+  var grid=ov.querySelector("#rsPhoneGrid");
+  if(!items.length){grid.innerHTML="<p style='color:#aaa;text-align:center;padding:50px 10px'>Thama mukuth na.<br>Shorts upload kalama copy ekak me phone eketh save wenawa.</p>";return;}
+  var show=items.slice(0,20);
+  grid.innerHTML=show.map(function(x){
+    var state=x.localState==="space-madi"?"⚠️ phone eke space madi (cloud copy witharai)":"📱 phone eke thiyanawa";
+    return "<div data-ph='"+rsPhoneEsc(x.id)+"' style='border:1px solid #333;border-radius:14px;padding:12px;margin:10px 0'>"
+      +"<div class='rs-ph-thumb' style='background:#111;border-radius:10px;min-height:120px;display:flex;align-items:center;justify-content:center;font-size:40px'>"+(x.kind==="video"?"🎬":"🖼️")+"</div>"
+      +"<div style='font-size:14px;margin-top:8px;word-break:break-word'>"+rsPhoneEsc(x.caption||x.name)+"</div>"
+      +"<div style='color:#aaa;font-size:12px;margin-top:4px'>"+new Date(x.at).toLocaleString()+" · "+rsPhoneFmt(x.size)+"<br>"+state+" · ☁️ "+rsPhoneEsc(x.cloudState||"")+"</div>"
+      +"<div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:10px'>"
+      +(x.blob?"<button type='button' data-ph-act='play' style='background:#fe2c55;color:#fff;border:0;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer'>▶ Play / balanna</button>":"")
+      +(x.blob?"<button type='button' data-ph-act='share' style='background:#222;color:#fff;border:1px solid #444;border-radius:999px;padding:10px 16px;cursor:pointer'>Share</button>":"")
+      +(x.blob?"<button type='button' data-ph-act='reup' style='background:#222;color:#fff;border:1px solid #444;border-radius:999px;padding:10px 16px;cursor:pointer'>Aye upload</button>":"")
+      +"<button type='button' data-ph-act='del' style='background:#222;color:#ff8fa3;border:1px solid #444;border-radius:999px;padding:10px 16px;cursor:pointer'>Phone copy eka makanna</button>"
+      +"</div><div class='rs-ph-view'></div></div>";
+  }).join("")+(items.length>show.length?"<p style='color:#aaa;text-align:center'>Thawa "+(items.length-show.length).toLocaleString()+"k thiyanawa (palaweni 20 pennanne).</p>":"");
+  show.forEach(function(x){
+    if(!x.blob||x.kind!=="image")return;
+    var card=grid.querySelector("[data-ph='"+x.id+"'] .rs-ph-thumb");if(!card)return;
+    var u=URL.createObjectURL(x.blob);rsPhoneUrls.push(u);
+    card.innerHTML="<img src='"+u+"' alt='' style='max-width:100%;max-height:220px;border-radius:10px'>";
+  });
+  grid.onclick=async function(ev){
+    var b=ev.target.closest("[data-ph-act]");if(!b)return;
+    var card=b.closest("[data-ph]"),id=card&&card.getAttribute("data-ph");
+    var item=show.filter(function(x){return x.id===id;})[0];if(!item)return;
+    var act=b.getAttribute("data-ph-act");
+    if(act==="del"){
+      if(!confirm("Phone copy eka makannada? Cloud copy eka nathi wenne na."))return;
+      await rsPhoneDel(id);rsPhoneOpen();return;
+    }
+    if(!item.blob)return;
+    if(act==="play"){
+      var u=URL.createObjectURL(item.blob);rsPhoneUrls.push(u);
+      card.querySelector(".rs-ph-view").innerHTML=item.kind==="video"
+        ?"<video src='"+u+"' controls playsinline autoplay style='width:100%;margin-top:10px;border-radius:10px;background:#000'></video>"
+        :"<img src='"+u+"' alt='' style='width:100%;margin-top:10px;border-radius:10px'>";
+      return;
+    }
+    if(act==="share"){
+      try{
+        var file=new File([item.blob],item.name,{type:item.type});
+        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:item.caption||item.name});return;}
+      }catch(e){}
+      rsPhoneToast("Me phone eke share karanna ba. Play karala balanna puluwan.");
+      return;
+    }
+    if(act==="reup"){
+      if(typeof svUploadFile==="function"){rsPhoneClose();svUploadFile(new File([item.blob],item.name,{type:item.type}));}
+      else rsPhoneToast("Aye upload karanna ba dan.");
+    }
+  };
+}
+window.rsPhoneOpen=rsPhoneOpen;
+/* Upload panel + Profile ekata library button eka (functional witharai) */
+function rsPhoneInject(){
+  var choose=document.querySelector('[data-full="upload-choose"]');
+  if(choose&&!document.querySelector("[data-rs-phone-lib]")){
+    var b=document.createElement("button");b.type="button";b.className="tt-greybtn";
+    b.setAttribute("data-rs-phone-lib","1");b.textContent="📱 Mage phone eke save una (20 dakwa)";
+    choose.parentNode.appendChild(b);
+    var note=document.createElement("p");
+    note.style.cssText="color:#aaa;font-size:12px;line-height:1.5;margin:8px 2px";
+    note.textContent="Upload karana video/photo eke copy ekak oyage phone eketh save wenawa (20 dakwa, phone space thiyana tharam). Anith aya balanne cloud copy eka.";
+    choose.parentNode.appendChild(note);
+  }
+  var head=document.querySelector(".tt-profile-head");
+  if(head&&!head.querySelector("[data-rs-phone-lib]")){
+    var pb=document.createElement("button");pb.type="button";pb.className="tt-greybtn";
+    pb.setAttribute("data-rs-phone-lib","1");pb.textContent="📱 Mage phone eke save una";
+    head.appendChild(pb);
+  }
+}
+document.addEventListener("click",function(ev){
+  var b=ev.target.closest&&ev.target.closest("[data-rs-phone-lib]");
+  if(b){ev.preventDefault();rsPhoneOpen();}
+},true);
+try{new MutationObserver(rsPhoneInject).observe(document.body,{childList:true,subtree:true});rsPhoneInject();}catch(e){}
+window.rsPhoneTest={MAX:RS_PHONE_MAX,fmt:rsPhoneFmt,dedupe:rsPhoneDedupe,owner:rsPhoneOwner,all:rsPhoneAll,count:rsPhoneCount,setMax:function(n){RS_PHONE_MAX=n;}};
 }catch(e){}})();

@@ -678,6 +678,60 @@ async function handleAuth(request, env, url) {
   return pj(200, { uid: existing.uid, username, token: s.token, exp: s.exp });
 }
 
+
+/* ===== RS_SHORTS_PROFILE1 (Madusara 2026-12-21 19:37): Shorts profile pic
+   cloud copy. Owner POST /my/profile (x-id-token, own profile witharai),
+   GET /my/profile restore after username login, GET /profile?owner= public
+   pic/name/bio anith users lata. Avatar dataURL size-capped (free guard). */
+export function cleanProfile(body) {
+  const name = String((body && body.name) || "").trim().slice(0, 60);
+  const bio = String((body && body.bio) || "").trim().slice(0, 200);
+  let avatar = String((body && body.avatar) || "");
+  if (body && body.removeAvatar) avatar = "";
+  if (avatar) {
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(avatar)) return null;
+    if (avatar.length > 200000) return null;
+  }
+  return { name, bio, avatar };
+}
+async function handleProfile(request, env, url) {
+  const kv = env.POSTS_KV;
+  if (!kv) return pj(503, { error: "Profile storage is not connected" });
+  if (url.pathname === "/profile" && request.method === "GET") {
+    const owner = String(url.searchParams.get("owner") || "").trim().replace(/^@/, "");
+    if (!owner) return pj(400, { error: "owner ona" });
+    let uid = owner;
+    const mapped = await kv.get("profile-name:" + owner.toLowerCase()).catch(() => null);
+    if (mapped) uid = mapped;
+    const p = await kv.get("profile:" + uid, "json").catch(() => null);
+    if (!p) return pj(200, { profile: null });
+    return pj(200, { profile: { username: p.username || "", name: p.name || "", bio: p.bio || "", avatar: p.avatar || "" } });
+  }
+  const su = await sessionUser(request, env);
+  if (!su) return pj(401, { error: "Login required" });
+  if (url.pathname === "/my/profile" && request.method === "GET") {
+    const p = await kv.get("profile:" + su.uid, "json").catch(() => null);
+    return pj(200, { profile: p ? { username: p.username || su.username || "", name: p.name || "", bio: p.bio || "", avatar: p.avatar || "" } : null });
+  }
+  if (url.pathname === "/my/profile" && request.method === "POST") {
+    const raw = await request.text();
+    if (raw.length > 260000) return pj(413, { error: "Profile pic eka loku wadi." });
+    let body = null;
+    try { body = JSON.parse(raw); } catch { return pj(400, { error: "Send JSON" }); }
+    const clean = cleanProfile(body);
+    if (!clean) return pj(400, { error: "Profile pic eka hari na (jpg/png/webp, podi pic ekak danna)." });
+    const prev = (await kv.get("profile:" + su.uid, "json").catch(() => null)) || {};
+    const rec = { uid: su.uid, username: su.username || prev.username || "",
+      name: clean.name, bio: clean.bio,
+      avatar: body && body.removeAvatar ? "" : (clean.avatar || prev.avatar || ""),
+      at: new Date().toISOString() };
+    await kv.put("profile:" + su.uid, JSON.stringify(rec));
+    if (rec.username) await kv.put("profile-name:" + rec.username.toLowerCase(), su.uid);
+    return pj(200, { status: "saved", profile: { username: rec.username, name: rec.name, bio: rec.bio, avatar: rec.avatar } });
+  }
+  return pj(404, { error: "Not found" });
+}
+
 /* ---------- Per-user data and uploads (login required) ---------- */
 const MY_DATA_MAX = 300 * 1024;
 const MY_RATE = new Map();
@@ -4227,6 +4281,9 @@ export default {
     }
 
     /* Per-user data and uploads. Every call needs a verified Google login (x-id-token). */
+    if (reqUrl.pathname === "/profile" || reqUrl.pathname === "/my/profile") {
+      return handleProfile(request, env, reqUrl);
+    }
     if (reqUrl.pathname.startsWith("/my/")) {
       return handleMy(request, env, reqUrl);
     }
