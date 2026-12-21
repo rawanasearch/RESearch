@@ -289,12 +289,12 @@ export function isGibberishShop(url) {
 export function cleanTrackingParams(url) {
   let u; try { u = new URL(url); } catch { return url; }
   for (const k of [...u.searchParams.keys()])
-    if (/^(scm|spm|spm_id|clickTrackInfo|up_id|item_id|pvid|params|utm_.*|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k);
+    if (/^(scm|spm|clickTrackInfo|up_id|item_id|utm_.*|fbclid|gclid)$/i.test(k)) u.searchParams.delete(k);
   return u.toString();
 }
 export function isTrackingJunkUrl(url) {
   let u; try { u = new URL(url); } catch { return false; }
-  return /clickTrackInfo|up_id|item_id|spm_id|scm=|pvid=|params=%7B|from=hp_/.test(u.search) && u.search.length > 60; // entity10: daraz hp_categories pvid/params junk
+  return /clickTrackInfo|up_id|item_id|spm_id|scm=/.test(u.search) && u.search.length > 80;
 }
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
@@ -2118,7 +2118,7 @@ export async function fetchYouTubeVideos(query) {
    lottery -> Pennsylvania/Powerball + exam-results page; train -> Amtrak;
    gold -> US spot-price dealers). Explicit foreign queries never trigger
    lkOfficialResults, so they are untouched. */
-const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com/i;
+const FOREIGN_UTILITY_JUNK = /\b(pakistan|pakistani|pesco|fesco|lesco|bijli|wasa|saudi|riyadh|qatar|kuwait|oman|bahrain|texas|dallas|durham|carolina|fort worth|west des moines|nyc311|new york city|pennsylvania|powerball|mega millions|amtrak|apmex|kitco|monex|powerwizard|lotterypost|lotteryusa|nylottery|national-lottery|india|indian|odisha|uppcl|bescom|msedcl|tneb|kseb|apspdcl|tsspdcl|bangladesh|dubai|london|wbsedcl|west bengal|k-electric|kelectric|michiganlottery|jmbullion|xauusd|at&t|energyfactbook|saveonenergy|bullionvault|tradingeconomics|by state)\b|lottery\.(net|co\.uk)|goldprice\.(org|com)|tradingview\.com|att\.com|gold\.co\.uk|state\.gov|usa\.gov|usps\.com|america\.gov|ustraveldocs\.com|usvisa-info\.com|golden state|gswater\.com|nyc\.gov|city of new york/i; /* ranking13b */
 /* ranking9b restore (SERP21): worker.js imports isRankingJunk for thin-pool
    extras, but a fleet merge dropped the export — main failed to load.
    Mirrors the rankResults drop gate below. */
@@ -2132,7 +2132,7 @@ export function isRankingJunk(it, query) {
   const explicitForeign = /\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq);
   const lkHay = /sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
   if (explicitForeign || lkHay || /\.lk$/i.test(host)) return false;
-  return FOREIGN_UTILITY_JUNK.test(hay)
+  return FOREIGN_UTILITY_JUNK.test(hay) || /\.gov(\.[a-z]{2})?$/i.test(host) /* ranking13b foreign gov */
     || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
         && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host))
     || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
@@ -2226,6 +2226,7 @@ export function rankResults(items, query, brandTerms = []) {
               || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
                   && /(^|\.)visa\.[a-z.]+$|(^|\.)visaonline\.com$/i.test(host)) /* ranking8 */
               || (/\bvisa\b/.test(nq) && /wikipedia\.org\/wiki\/Visa_Inc/i.test(it.url || ""))
+              || /\.gov(\.[a-z]{2})?$/i.test(host) /* ranking13b */
               || (/\b(teachers?|classes|tuition)\b/.test(nq) && /wikipedia\.org$/i.test(host)))) /* ranking9 */
         drop = true;
       // General LK localisation (Google LK): on an LK utility lookup a
@@ -2587,7 +2588,7 @@ async function runUpstream(query, env, page = 1) {
   if (dom && page === 1 && site?.home) {
     const socialAll = results.filter((x) => x.source === "official-social" ||
       /(facebook|instagram|tiktok)\.com/.test(x.url || ""));
-    const channel = socialAll.find((x) => /youtube\.com\/(@|channel\/|c\/|user\/)/.test(x.url || "")) || null; // entity10
+    const channel = socialAll.find((x) => /youtube\.com\/@|youtube\.com\/channel\//.test(x.url || "")) || null;
     const seenS = new Set();
     entity = {
       dom, brand: ent.name || site.brand || dom, person: (ent.person || []).join(" "),
@@ -2600,7 +2601,7 @@ async function runUpstream(query, env, page = 1) {
       channel: channel ? { title: channel.title, url: channel.url } : null,
       videos: (site.videos || []).slice(0, 6),
       images: (site.images || []).slice(0, 12),
-      social: socialAll.filter((x) => x !== channel && !/youtu\.be\/|youtube\.com\/watch/.test(x.url || "") && !seenS.has(x.url) && seenS.add(x.url)).slice(0, 6), // entity10
+      social: socialAll.filter((x) => x !== channel && !seenS.has(x.url) && seenS.add(x.url)).slice(0, 6),
     };
   }
   return { results, errors, hasMore, entity, transient: results.length === 0 && transient };
