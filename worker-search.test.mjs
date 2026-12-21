@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { parseBingHtml, parseBingImages, decodeBingUrl, rankResults } from "./searchEntireWeb.js";
+import { parseBingHtml, parseBingImages, decodeBingUrl, rankResults, slugTitle } from "./searchEntireWeb.js";
 // reader helpers are exported from worker.js but importing it pulls kb.js only; safe in node
 const { readerUrlAllowed, extractReadable } = await import("./worker.js");
 let n=0; const t=(name,fn)=>{fn();n++;console.log("ok",name)};
@@ -1739,3 +1739,13 @@ console.log("entity12 "+n+" passed");
   assert.ok(ranked.includes("https://mackenzieenglish.lk/"), "mackenzie kept");
   assert.ok(!ranked.some((u) => /island\.lk|hirunews|tamilguru|rchem|ictcampus|accounting|french/.test(u)), "junk dropped in rankResults: " + ranked.join(","));
 }
+
+// Entity robot run 14: sitelink titles must not be raw filenames
+t("entity14 slugTitle strips extensions + index fallback",()=>{
+  assert.equal(slugTitle("https://echem.lk/2025_results.php"),"2025 Results");
+  assert.equal(slugTitle("https://rwphysics.com/classes/index.php"),"Classes");
+  assert.equal(slugTitle("https://echem.lk/2026_revision/"),"2026 Revision");
+  assert.equal(slugTitle("https://cmb.ac.lk/admission.html"),"Admission");
+  assert.equal(slugTitle("https://daraz.lk/"),"");
+});
+console.log("entity14 "+n+" passed");
