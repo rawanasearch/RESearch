@@ -2179,6 +2179,8 @@ export function isRankingJunk(it, query) {
   const nq = normalizeQuery(query);
   const explicitForeign = /\b(us|usa|america|american|india|indian|pakistan|pakistani|uk|london|england|saudi|dubai|australia|canada|singapore|malaysia)\b/.test(nq);
   const lkHay = /sri lanka|\blk\b|ceylon|colombo|sinhala/i.test(hay) || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
+  if (/\b(teachers?|classes|tuition)\b/.test(nq) && /\.ac\.lk$/i.test(host) /* lk19 */
+      && !/university|lecturer|professor/.test(nq)) return true;
   if (explicitForeign || lkHay || /\.lk$/i.test(host)) return false;
   return FOREIGN_UTILITY_JUNK.test(hay) || /\.gov(\.[a-z]{2})?$/i.test(host) /* ranking13b foreign gov */
     || (/\bvisa\b/.test(nq) && !/card|payment|credit|debit/.test(nq)
@@ -2197,6 +2199,7 @@ export function rankResults(items, query, brandTerms = []) {
   const distinctive = (panelEnt?.name || "").toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3 && !["university", "sri", "lanka", "news", "super", "official"].includes(w));
   const terms = [...new Set(normalizeQuery(query).split(" ").filter((t) => t.length > 1 && !STOP_WORDS.has(t)))];
+  const curatedOrder = new Map(); /* lk19 curated order is the ranking */ items.forEach((it) => { if (it.source === "curated-lk" && !curatedOrder.has(normalizeUrl(it.url))) curatedOrder.set(normalizeUrl(it.url), curatedOrder.size); });
   const counts = new Map();
   for (const it of items) { const k = normalizeUrl(it.url); if (k) counts.set(k, (counts.get(k) || 0) + 1); }
   const scored = items.map((it, i) => {
@@ -2232,7 +2235,7 @@ export function rankResults(items, query, brandTerms = []) {
       // second (live: a55/iphone 15 price had YouTube 1st/2nd above Daraz).
       let shop = false;
       try { shop = /(^|\.)(daraz\.lk|ikman\.lk|singersl\.com|abansgroup\.com)$/i.test(new URL(it.url).hostname); } catch {}
-      score += official ? 150 : (priceIntent && shop) ? 135 : 60;
+      score += official ? 150 - (curatedOrder.get(normalizeUrl(it.url)) || 0) * 45 /* lk19 */ : (priceIntent && shop) ? 135 : 60;
     }
     if (it.source === "official-site") score += 500; // exact domain homepage always first
     if (it.source === "official-page") score += 140;
@@ -2288,6 +2291,8 @@ export function rankResults(items, query, brandTerms = []) {
       const lkSignal = /sri lanka|\blk\b|ceylon|colombo|sinhala|dialog|mobitel|ceb\b/i.test(hay)
         || /[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(hay);
       if (!lkSignal && !/\.lk$/i.test(host) && !/wikipedia\.org$/i.test(host)) score -= 90;
+      if (/\b(teachers?|classes|tuition)\b/.test(nq) && /\.ac\.lk$/i.test(host) /* lk19 university junk on teacher query */
+          && !/university|lecturer|professor/.test(nq)) score -= 120;
       if (lkOfficialResults(query).length > 0 /* lk16b */
           && (/(^|\.)youtube\.com$/i.test(host) || /wikipedia\.org$/i.test(host))
           && !/\b(teachers?|classes|tuition|video|song|music)\b/.test(nq)) score -= 130;
@@ -2665,7 +2670,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v44/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v45/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2688,7 +2693,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v53:lk:${query}`;
+  return `web_search:v54:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

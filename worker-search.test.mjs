@@ -1749,3 +1749,18 @@ t("entity14 slugTitle strips extensions + index fallback",()=>{
   assert.equal(slugTitle("https://daraz.lk/"),"");
 });
 console.log("entity14 "+n+" passed");
+
+const { isRankingJunk: irj19 } = await import("./searchEntireWeb.js");
+t("lk19 curated teacher order kept, university junk sinks",()=>{
+  const r=rankResults([
+    {title:"RW PHYSICS | Roshan Wickramaarachchi — A/L Physics Classes",url:"https://rwphysics.com/",snippet:"A/L Physics theory and revision classes by Roshan Wickramaarachchi, Sri Lanka — RW PHYSICS (rwphysics.com).",source:"curated-lk"},
+    {title:"Physics, Chemistry & Maths Tuition in Wattala | Vertex Academy",url:"https://vertexaca.lk/",snippet:"A/L Physics, Chemistry and Maths tuition classes in Wattala, Sri Lanka — Vertex Academy.",source:"curated-lk"},
+    {title:"Montessori Teacher Training Workshop | VAU",url:"https://vau.ac.lk/workshop",snippet:"teacher training sri lanka"}],
+    "best physics teacher in sri lanka");
+  assert.equal(r[0].url,"https://rwphysics.com/");
+  assert.equal(r[1].url,"https://vertexaca.lk/");
+  assert.equal(r[r.length-1].url,"https://vau.ac.lk/workshop");
+  assert.equal(irj19({title:"Graduate studies",url:"https://grad.jfn.ac.lk/",snippet:"economics teacher sri lanka"},"best economics teacher in sri lanka"),true);
+  assert.equal(irj19({title:"Economics lecturer",url:"https://pdn.ac.lk/",snippet:"university economics lecturer sri lanka"},"university economics lecturer sri lanka"),false);
+});
+console.log("lk19 "+n+" passed");
