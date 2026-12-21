@@ -3221,9 +3221,109 @@
     });
     return out.slice(0, limit || 6);
   }
-  function askSearch(query){
-    return postJson("/search", { query:query }, 60000).then(function(data){
-      return normalizeSearchResults((data && data.results) || [], 6);
+  /* RS_STARK_CRAWL1: STARK crawl pipeline — RESearch index eken mulin
+     relevant + fresh sources, bot search eken aduwa purawanawa.
+     "ada" = today, Ada Derana nemei: weather/gold prashna walata news
+     headlines sources widiyata denne na. */
+  var CRAWL_STOP = { ada:1, heta:1, iye:1, dan:1, today:1, tomorrow:1,
+    yesterday:1, latest:1, news:1, puwath:1, puwatha:1, headline:1,
+    headlines:1, source:1, sources:1, ekka:1, monawada:1, mokakda:1,
+    kiyada:1, kohomada:1, kiyanna:1, denna:1, balanna:1, hoyanna:1,
+    search:1, please:1, mata:1, gana:1, eka:1, eke:1, wala:1, the:1,
+    what:1, who:1, where:1, when:1, how:1, much:1, many:1, tell:1,
+    about:1, sri:1, lanka:1, lankan:1, january:1, february:1, march:1,
+    april:1, may:1, june:1, july:1, august:1, september:1, october:1,
+    november:1, december:1 };
+  function crawlIsDateTerm(w){ return /^\d+$/.test(w); }
+  function crawlTopicTerms(query){
+    var seen = {}, out = [];
+    String(query || "").toLowerCase().replace(/[^a-z0-9\s-]/g, " ")
+      .split(/\s+/).forEach(function(w){
+        if (w.length >= 3 && !CRAWL_STOP[w] && !crawlIsDateTerm(w) && !seen[w]) { seen[w] = 1; out.push(w); }
+      });
+    return out;
+  }
+  function crawlAgeDays(r){
+    var age = String((r && r.age) || "").toLowerCase();
+    var m = age.match(/(\d+)\s*(minute|hour|day|week|month|year)/);
+    if (m) { var n = parseInt(m[1], 10);
+      return m[2] === "minute" ? n / 1440 : m[2] === "hour" ? n / 24 :
+        m[2] === "day" ? n : m[2] === "week" ? n * 7 :
+        m[2] === "month" ? n * 30 : n * 365; }
+    var mo = age.match(/(\d+)\s*mo\b/);
+    if (mo) return parseInt(mo[1], 10) * 30;
+    var d = Date.parse((r && r.date) || "");
+    return isNaN(d) ? null : (Date.now() - d) / 86400000;
+  }
+  function crawlQuery(query){
+    var q = String(query || "")
+      .replace(/\bada\b/gi, function(m){ return m === "ADA" ? m : " "; })
+      .replace(/\b(sources?|ekka|monawada|mokakda|kiyanna|kiyannako|denna|balanna|hoyanna|hoyala|please|mata|gana)\b/gi, " ")
+      .replace(/\s+/g, " ").trim();
+    if (/\b(news|puwath|puwatha|headlines?)\b/i.test(q) &&
+        !/\b(hadanna|liyanna|create|write|design)\b/i.test(q)) {
+      var topic = q.replace(/\b(heta|iye|dan|aluth|latest|news|puwath|puwatha|headlines?|today|january|february|march|april|may|june|july|august|september|october|november|december|\d+)\b/gi, " ")
+        .replace(/\s+/g, " ").trim();
+      if (!topic || /^(sri\s*)?lanka$/i.test(topic)) return "Sri Lanka latest news today";
+      return topic + " latest news today";
+    }
+    return q || query;
+  }
+  function crawlRelevant(query, results){
+    var terms = crawlTopicTerms(query);
+    var newsIntent = /\b(news|puwath|puwatha|headlines?)\b/i.test(query || "");
+    var lkNews = /\b(sri\s*lanka|lanka)\b/i.test(query || "");
+    var freshIntent = newsIntent || /\b(today|ada|dan|latest|aluth)\b/i.test(query || "");
+    var seenUrl = {}, perHost = {}, out = [];
+    (results || []).forEach(function(r){
+      if (!r || !r.url || !/^https?:\/\//i.test(r.url)) return;
+      var url = String(r.url).replace(/\/$/, "");
+      if (seenUrl[url]) return;
+      var host = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase()
+        .replace(/^www\./, "");
+      if ((perHost[host] || 0) >= 2) return;
+      var hay = (String(r.title || "") + " " + String(r.snippet || "") + " " + url)
+        .toLowerCase();
+      var hits = terms.filter(function(t){ return hay.indexOf(t) >= 0; }).length;
+      var need = terms.length ? Math.min(2, terms.length) : 0;
+      if (terms.length && hits < need) return;
+      if (!terms.length && !newsIntent) return;
+      var ageDays = crawlAgeDays(r);
+      if (newsIntent && ageDays != null && ageDays > 2) return;
+      if (freshIntent && ageDays != null && ageDays > 7) return;
+      if (lkNews && !/\.lk$/.test(host) && hay.indexOf("sri lanka") < 0 &&
+          hay.indexOf("lanka") < 0) return;
+      seenUrl[url] = 1; perHost[host] = (perHost[host] || 0) + 1;
+      var when = r.age || r.date || "";
+      out.push({ title:String(r.title || url).slice(0, 160), url:url,
+        source:String(r.source || host).slice(0, 60),
+        snippet:((when ? when + " · " : "") + String(r.snippet || "")).slice(0, 600) });
+    });
+    return out.slice(0, 6);
+  }
+  function askSearch(rawQuery){
+    var query = crawlQuery(rawQuery);
+    var newsIntent = /\b(news|puwath|puwatha|headlines?)\b/i.test(query || "");
+    var rsUrl = "https://research.amindamadusara93.workers.dev/search?q=" +
+      encodeURIComponent(query) + "&type=" + (newsIntent ? "news" : "web");
+    var fromIndex = fetch(rsUrl).then(function(r){
+      return r.ok ? r.json() : null;
+    }).then(function(data){
+      return crawlRelevant(query, (data && data.results) || []);
+    }).catch(function(){ return []; });
+    return fromIndex.then(function(indexResults){
+      if (indexResults.length >= 4) return indexResults;
+      return postJson("/search", { query:query }, 60000).then(function(data){
+        var extra = crawlRelevant(query,
+          (typeof normalizeSearchResults === "function")
+            ? normalizeSearchResults((data && data.results) || [], 12)
+            : ((data && data.results) || []));
+        var seen = {};
+        indexResults.forEach(function(r){ seen[r.url] = 1; });
+        return indexResults.concat(extra.filter(function(r){
+          return !seen[r.url];
+        })).slice(0, 6);
+      }).catch(function(){ return indexResults; });
     });
   }
   /* Singlish wachana search ekata hoda English keywords karanawa */
@@ -3676,7 +3776,7 @@
     var daily = data.daily || {};
     var place = data.place || "Colombo";
     var lines = [];
-    lines.push("**" + place + "** weather eka, Madusara:");
+    lines.push("**" + place + "** weather eka" + (IS_STARK ? ":" : ", Madusara:")); /* RS_STARK_CRAWL1 */
     lines.push("- Dan temperature eka **" + Math.round(cur.temperature_2m) + "°C**, " + weatherCondition(cur.weather_code));
     if (cur.relative_humidity_2m != null) lines.push("- Humidity eka " + Math.round(cur.relative_humidity_2m) + "%");
     if (cur.wind_speed_10m != null) lines.push("- Sulanga " + Math.round(cur.wind_speed_10m) + " km/h");
@@ -3684,7 +3784,7 @@
     var maxs = daily.temperature_2m_max || [], mins = daily.temperature_2m_min || [];
     if (rain.length) lines.push("- Ada wassa chance eka **" + rain[0] + "%**" + (maxs.length ? " (max " + Math.round(maxs[0]) + "°C / min " + Math.round(mins[0]) + "°C)" : ""));
     if (rain.length > 1) lines.push("- Heta wassa chance eka **" + rain[1] + "%**" + (maxs.length > 1 ? " (max " + Math.round(maxs[1]) + "°C / min " + Math.round(mins[1]) + "°C)" : ""));
-    if (rain.length && rain[0] >= 50) lines.push("Kudayak aran yanna, Madusara.");
+    if (rain.length && rain[0] >= 50) lines.push(IS_STARK ? "Kudayak aran yanna." : "Kudayak aran yanna, Madusara."); /* RS_STARK_CRAWL1 */
     return lines.join("\n");
   }
 
