@@ -3280,15 +3280,21 @@ function ttLankaTab(){
     <div>⛽ Petrol 92<b style="display:block;font-size:15px">${esc(MARKET.petrol92)}</b></div>
     <div>🛢 Diesel<b style="display:block;font-size:15px">${esc(MARKET.diesel)}</b></div>
   </div>
-  <div id="lk-news" class="mu" style="font-size:13px;margin-top:8px">ප්‍රධාන පුවත් load වෙමින්…</div></div>` + ttFamousHtml();
+  <div class="mu" style="font-size:11px;margin-top:6px">⛽ ඉන්ධන මිල වෙනස් වෙන්න පුළුවන් — ගමනට කලින් live මිල බලන්න. 🥇 රත්තරන් මිල live link එකෙන්.</div>
+  <div id="lk-news" class="mu" style="font-size:13px;margin-top:8px">ප්‍රධාන පුවත් load වෙමින්…</div></div>` + ttFamousHtml(); /* RS_TRAVEL_FRESH11 */
 }
+let ttLkNewsAt=0,ttLkNewsTriedAt=0; /* RS_TRAVEL_FRESH11: LK news stamped + hourly auto-refresh, old headlines kept on failure */
 async function ttLoadLkNews(){
   const el=document.getElementById("lk-news");if(!el)return;
+  if(Date.now()-ttLkNewsTriedAt<60000)return;
+  ttLkNewsTriedAt=Date.now();
   try{
     const d=await gj("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(NS[0][1]));
     const items=(d.items||[]).slice(0,3);
-    el.innerHTML=items.length?`<b>ප්‍රධාන පුවත්</b>`+items.map(i=>`<div style="margin:4px 0"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a></div>`).join(""):`<span class="mu">පුවත් දැනට නැහැ.</span>`;
-  }catch(e){el.textContent="පුවත් load වුණේ නැහැ.";}
+    if(items.length){ttLkNewsAt=Date.now();
+      el.innerHTML=`<b>ප්‍රධාන පුවත්</b> <span style="font-size:11px">· update වුණා ${esc(ttClock(ttLkNewsAt))} · පැයකට වරක් auto-refresh</span>`+items.map(i=>`<div style="margin:4px 0"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.title)}</a></div>`).join("");
+    }else if(!ttLkNewsAt){el.innerHTML=`<span class="mu">පුවත් දැනට නැහැ.</span>`;}
+  }catch(e){if(!ttLkNewsAt)el.textContent="පුවත් load වුණේ නැහැ.";}
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-lkq]");if(!b)return;
@@ -8946,9 +8952,10 @@ async function ttWeather7(c,out,head,force){const show=!!out;
 }
 function ttAutoFresh(){
   if(typeof document==="undefined"||document.hidden)return;
-  if(!document.querySelector("[data-tt-fresh]")&&!document.querySelector("[data-tt-famous]"))return; /* RS_TRAVEL_FRESH10 */
+  if(!document.querySelector("[data-tt-fresh]")&&!document.querySelector("[data-tt-famous]")&&!document.getElementById("lk-news"))return; /* RS_TRAVEL_FRESH11 */
   const fx=ttFxCache();if(!fx||ttIsStale(fx.at))ttLoadFx(false);
   if(typeof ttPhotoAutoRefresh==="function")ttPhotoAutoRefresh(); /* RS_TRAVEL_FRESH10 stale famous photos refresh hourly */
+  if(document.getElementById("lk-news")&&typeof ttLoadLkNews==="function"&&ttIsStale(ttLkNewsAt||null))ttLoadLkNews(); /* RS_TRAVEL_FRESH11 LK news hourly */
   const wx=ttWxCache();
   if(wx&&ttIsStale(wx.at)&&Date.now()-ttWxTriedAt>=300000){
     const c=ttPlaceCoord(wx.place);
