@@ -4946,6 +4946,154 @@
       }
     });
   }
+
+  /* javesdev13: GitHub branch / PR / merge — Madusara 2026-12-21 18:32
+     "mage github account eka ha anith account walain karana wada saha
+     obage siyalu hakiyawan javesta labadenna". Read wada token nathuwa;
+     write wada (branch/PR/merge) token eka phone eke witharai save wenne,
+     hamawelawema Madusara confirm kalama witharai yanne. STARK ta na. */
+  function ghValidBranch(name){
+    return /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(name || "") &&
+      name.indexOf("..") === -1 && name.indexOf("//") === -1 &&
+      !/\.lock$/.test(name) && name.charAt(name.length - 1) !== "/";
+  }
+  function ghRepoBase(owner, repo){
+    return "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
+  }
+  function ghProposeBranch(owner, repo, branch, fromBranch, opts){
+    if (!ghConnected()) { ghNeedConnect(opts, null, branch); return; }
+    ghSetLastRepo(owner, repo);
+    var steps = accWriteSteps("🐙 " + owner + "/" + repo + " eke branch ekak hadanna hadanawa...");
+    ghConfirmCard({
+      onDone:function(){ if (steps) steps.done(); },
+      onCancel:function(){ if (steps) steps.cancel(); },
+      title: "🐙 Branch ekak hadanna da?",
+      sub: "Aluth branch eka GitHub ekata danawa. Hari nam witharak confirm karanna.",
+      rows: [["Repo", owner + "/" + repo]],
+      inputs: [
+        { id:"branch", label:"Branch nama", value:branch || "",
+          placeholder:"feat/mage-wada" },
+        { id:"from", label:"Koi branch eken da? (his nam default branch)",
+          value:fromBranch || "", placeholder:"main" }
+      ],
+      confirmLabel: "Ow, branch eka hadanna",
+      validate:function(v){
+        if (!ghValidBranch(v.branch)) return "Branch nama hari na, Madusara — akuru, ankha, - _ / . witharai, space ba.";
+        if (v.from && !ghValidBranch(v.from)) return "From branch nama hari na, Madusara.";
+        return "";
+      },
+      onConfirm:function(v){
+        var base = ghRepoBase(owner, repo);
+        var fromP = v.from ? Promise.resolve(v.from)
+          : ghFetch(base).then(function(r){ return r.default_branch || "main"; });
+        return fromP.then(function(from){
+          return ghFetch(base + "/git/ref/heads/" +
+            from.split("/").map(encodeURIComponent).join("/")).then(function(ref){
+            var sha = ref && ref.object && ref.object.sha;
+            if (!sha) throw new Error("no-sha");
+            return ghFetch(base + "/git/refs", { method:"POST",
+              body:{ ref:"refs/heads/" + v.branch, sha:sha } }).then(function(){
+              var url = "https://github.com/" + owner + "/" + repo + "/tree/" + v.branch;
+              ghPost("✅ **Branch eka haduwa, Madusara:** `" + v.branch + "` (" +
+                owner + "/" + repo + ", " + from + " eken)\n\n" + url);
+              afterReply("Branch eka haduwa, Madusara: " + v.branch, opts);
+              return "Branch eka haduwa ✅";
+            });
+          });
+        });
+      }
+    });
+  }
+  function ghProposePr(owner, repo, head, baseBranch, title, opts){
+    if (!ghConnected()) { ghNeedConnect(opts, null, title || head); return; }
+    ghSetLastRepo(owner, repo);
+    var steps = accWriteSteps("🐙 " + owner + "/" + repo + " ekata PR ekak danna hadanawa...");
+    ghConfirmCard({
+      onDone:function(){ if (steps) steps.done(); },
+      onCancel:function(){ if (steps) steps.cancel(); },
+      title: "🐙 Pull request ekak danna da?",
+      sub: "PR eka GitHub ekata yawanawa. Merge karanne na — eka wenama confirm karanna ona.",
+      rows: [["Repo", owner + "/" + repo]],
+      inputs: [
+        { id:"head", label:"Head branch eka (wada thiyena branch eka)",
+          value:head || "", placeholder:"feat/mage-wada" },
+        { id:"base", label:"Base branch eka (his nam default branch)",
+          value:baseBranch || "", placeholder:"main" },
+        { id:"title", label:"PR title eka", value:title || "",
+          placeholder:"Mage wada eka" }
+      ],
+      confirmLabel: "Ow, PR eka danna",
+      validate:function(v){
+        if (!ghValidBranch(v.head)) return "Head branch nama hari na, Madusara.";
+        if (v.base && !ghValidBranch(v.base)) return "Base branch nama hari na, Madusara.";
+        if (!v.title || v.title.length < 3) return "PR title ekak ona, Madusara.";
+        return "";
+      },
+      onConfirm:function(v){
+        var base = ghRepoBase(owner, repo);
+        var baseP = v.base ? Promise.resolve(v.base)
+          : ghFetch(base).then(function(r){ return r.default_branch || "main"; });
+        return baseP.then(function(baseName){
+          return ghFetch(base + "/pulls", { method:"POST",
+            body:{ title:v.title.slice(0, 200), head:v.head, base:baseName,
+                   body:"JAVES haraha damma pull request ekak. Merge karanna kalin Madusara confirm karanna ona." }
+          }).then(function(pr){
+            var url = ghSafeUrl(pr.html_url);
+            ghPost("✅ **PR eka damma, Madusara:** #" + pr.number + " " + v.title +
+              " (" + v.head + " → " + baseName + ")" + (url ? "\n\n" + url : "") +
+              "\n\nMerge karanna ona nam: **“PR " + pr.number + " merge karanna”** kiyanna — mama balala confirm karanna ahanawa.");
+            afterReply("PR eka damma, Madusara. Number eka " + pr.number + ".", opts);
+            return "PR eka damma ✅ (#" + pr.number + ")";
+          });
+        });
+      }
+    });
+  }
+  function ghProposeMerge(owner, repo, number, opts){
+    if (!ghConnected()) { ghNeedConnect(opts, null, "PR " + number); return; }
+    ghSetLastRepo(owner, repo);
+    var base = ghRepoBase(owner, repo);
+    setBusy(true, "🐙 PR #" + number + " balanawa...");
+    ghFetch(base + "/pulls/" + number).then(function(pr){
+      if (!agentRunning) setBusy(false);
+      if (!pr || pr.merged) {
+        localReply("", "PR #" + number + " danatamath merge wela thiyenawa, Madusara ✅", opts);
+        return;
+      }
+      if (pr.state !== "open") {
+        localReply("", "PR #" + number + " open na, Madusara (state: " + (pr.state || "?") +
+          ") — merge karanna ba.", opts);
+        return;
+      }
+      var steps = accWriteSteps("🐙 PR #" + number + " merge karanna hadanawa...");
+      ghConfirmCard({
+        onDone:function(){ if (steps) steps.done(); },
+        onCancel:function(){ if (steps) steps.cancel(); },
+        title: "🐙 PR #" + number + " merge karanna da?",
+        sub: "Me PR eka base branch ekata merge wenawa. Hari nam witharak confirm karanna — merge eka aye harawanna ba.",
+        rows: [["Repo", owner + "/" + repo],
+               ["PR", "#" + pr.number + " " + (pr.title || "")],
+               ["Branch", ((pr.head && pr.head.ref) || "?") + " → " + ((pr.base && pr.base.ref) || "?")],
+               ["Mergeable", pr.mergeable === false ? "⚠️ conflict thiyenawa wage" :
+                 (pr.mergeable === true ? "✅ puluwan" : "check karamin")]],
+        confirmLabel: "Ow, merge karanna",
+        onConfirm:function(){
+          return ghFetch(base + "/pulls/" + number + "/merge", { method:"PUT",
+            body:{ merge_method:"merge" } }).then(function(res){
+            var url = ghSafeUrl(pr.html_url);
+            ghPost("✅ **PR #" + number + " merge kala, Madusara:** " + (pr.title || "") +
+              (res && res.sha ? "\n- Merge commit: `" + String(res.sha).slice(0, 7) + "`" : "") +
+              (url ? "\n\n" + url : ""));
+            afterReply("PR " + number + " merge kala, Madusara.", opts);
+            return "Merge kala ✅";
+          });
+        }
+      });
+    }).catch(function(err){
+      if (!agentRunning) setBusy(false);
+      ghFail(err, opts);
+    });
+  }
   function ghB64Encode(text){
     var bytes = new TextEncoder().encode(text);
     var bin = "";
@@ -5995,6 +6143,9 @@
     if (/file/.test(t) && /(hadanna|create|update|liyanne)/.test(t) &&
         !/(balanna|kiyawanna|pennanna|files)/.test(t)) return null;
     if (/(disconnect|ain karanna|makanna|log ?out)/.test(t)) return null;
+    /* javesdev13: branch/PR/merge write — planner nemei, confirm card */
+    if (/\b(branch|pull request|pr)\b/.test(t) &&
+        /(hadanna|create|danna|merge)/.test(t)) return null;
     function step(action, params){ return [{ action:action, params:params || {} }]; }
     var target, m;
 
@@ -6142,6 +6293,8 @@
       "- “RESearch wada da balanna” / “RESearch search test karanna”\n" +
       "- “GitHub test karanna” / “Cloudflare test karanna” / “Google test karanna”\n" +
       "- “issue ekak danna: …” (confirm kalama witharai danne)\n" +
+      "- \u201cbranch ekak hadanna feat/mage-wada\u201d / \u201cPR ekak danna head=feat/mage-wada title: Mage wada\u201d / \u201cPR 405 merge karanna\u201d (confirm + GitHub connect ona)\n" +
+      "- \u201cmuse hakiyawan pennanna\u201d \u2014 mata puluwan serama aththa list eka\n" +
       "- “YouTube open karanna” / “Gmail open karanna” / “WhatsApp open karanna”\n" +
       "- “Kandy weather eka balanna”, “vinadi 10n mathak karanna …”, “photo ekak hadanna: …”\n" +
       "- “mage accounts pennanna” — accounts balanna (✅ token ona na)\n" +
@@ -6194,6 +6347,26 @@
       setAgentOn(/agent mode\s+on/.test(t));
       localReply(text, "🤖 Agent mode **" + (agentOn ? "ON" : "OFF") + "** kala, Madusara." +
         (agentOn ? " Dan command denna, mama ethanata gihin wada karannam." : " Dan normal chat widiyata uththara dennam."), opts);
+      return true;
+    }
+
+    /* javesdev13: Muse hakiyawan parity — aththa list eka, boru na */
+    if (/(muse|obage|oyage|javes ge)\s+(siyalu\s+)?(hakiyawan|abilities|puluwan dewal)/.test(t) ||
+        /(siyalu hakiyawan|serama hakiyawan|hakiyawan serama)/.test(t)) {
+      claim();
+      localReply(text, "**🧠 Mage hakiyawan, Madusara — aththa widiyata:**\n" +
+        "✅ **Dan wada karanawa:**\n" +
+        "- 🌐 Internet search/crawl + page kiyawala sources ekka uththara (ada news headlines athulu)\n" +
+        "- 🐙 GitHub: repos/commits/issues/PRs/files/code search balanna; issue/file danna confirm ekka (connect kaloth)\n" +
+        "- 🐙 GitHub branch hadanna, PR danna, PR merge karanna — confirm card ekka, token eka phone eke witharai\n" +
+        "- ☁️ Cloudflare workers/zones/status balanna (connect kaloth wadi wisthara)\n" +
+        "- 🤖 RESearch robots command karanna (confirm ekka queue), crawl/robots report\n" +
+        "- 🧠 Memory/knowledge (Tony), reminders/scheduled, goals, wada plan, file/website hadanna\n" +
+        "- ✨ Summarize/translate/math/code/study/CV/essay, photo balanna, image hadanna, voice\n" +
+        "⏳ **Connect karanna ona:** GitHub/Cloudflare write wada walata token eka phone eken connect karanna (“GitHub connect karanna” kiyanna)\n" +
+        "🔗 **Quick-open witharai:** Gmail/Drive/Calendar — athulata gihin wada karanna Google OAuth app ekak ona, danata “Gmail open karanna” wage open karanna puluwan\n" +
+        "🤖 **Robots haraha:** loku code wada (RESearch hadanna wage) robot queue ekata dala, robotsla test karala ship karanawa — “robotsla wadada” kiyala balanna\n" +
+        "🔐 Me serama JAVES ta witharai — STARK ta account/personal access na.", opts);
       return true;
     }
     /* Cloudflare connect / disconnect */
@@ -7485,6 +7658,7 @@
       "- “RESearch issues pennanna” / “commits pennanna”\n" +
       "- “me repo eka gana kiyanna” — repo eka kiyawala explain karanawa\n" +
       "- “issue ekak danna: title eka” — confirm kalama issue eka danawa (connect ona)\n" +
+      "- \u201cbranch ekak hadanna feat/mage-wada\u201d / \u201cPR ekak danna head=feat/mage-wada title: Mage wada\u201d / \u201cPR 405 merge karanna\u201d \u2014 confirm kalama witharai (connect ona)\n" +
       "- Code block ekaka **🐙 GitHub ekata danna** button eken file ekak hadanna/update karanna (connect ona)\n" +
       "- “github connect karanna” — account eka connect karanna\n\n" +
       (ghConnected()
@@ -7547,6 +7721,46 @@
       }
       if (!body) body = "JAVES haraha damma issue ekak.";
       ghProposeIssue(issueTarget.owner, issueTarget.repo, title, body, opts);
+      return true;
+    }
+
+
+    /* javesdev13: branch / PR / merge (write — confirm card + token phone) */
+    if (/\bbranch\b/.test(t) && /(hadanna|create|dannna|danna|open karanna)/.test(t) &&
+        !/(pennanna|balanna|list|monawada|delete|makanna)/.test(t)) {
+      claim();
+      var bTarget = ghResolveRepo(text, ghLastRepo());
+      var bm = text.match(/branch\s+(?:ekak\s+)?(?:hadanna|create karanna|danna)?\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9._\/-]*)/i);
+      var bName = bm && !/^(ekak|eka|hadanna|create|danna)$/i.test(bm[1]) ? bm[1] : "";
+      var bFromM = text.match(/\bfrom\s+([A-Za-z0-9][A-Za-z0-9._\/-]*)/i) ||
+                   text.match(/([A-Za-z0-9][A-Za-z0-9._\/-]*)\s+branch\s+eken/i);
+      ghProposeBranch(bTarget.owner, bTarget.repo, bName,
+        bFromM ? bFromM[1] : "", opts);
+      return true;
+    }
+    if (/(pull request|pr)\b/.test(t) && /(merge karanna|merge danna|merge karala)/.test(t)) {
+      claim();
+      var mTarget = ghResolveRepo(text, ghLastRepo());
+      var numM = text.match(/(?:pr|pull request)\s*#?\s*(\d+)/i) || text.match(/#(\d+)/);
+      if (!numM) {
+        localReply(text, "Koi PR ekada merge karanna ona, Madusara? Udaharana: **“PR 405 merge karanna”** — mama mulin PR eka balala, confirm karanna ahanawa.", opts);
+        return true;
+      }
+      ghProposeMerge(mTarget.owner, mTarget.repo, parseInt(numM[1], 10), opts);
+      return true;
+    }
+    if (/((pull request|pr)\s+(ekak|eka)\s+(danna|create|hadanna|open)|create\s+(an?\s+)?(pull request|pr)\b|pr\s+ekak\s+danna)/.test(t)) {
+      claim();
+      var pTarget = ghResolveRepo(text, ghLastRepo());
+      var headM = text.match(/\bhead\s*[:=]?\s*([A-Za-z0-9][A-Za-z0-9._\/-]*)/i) ||
+                  text.match(/([A-Za-z0-9][A-Za-z0-9._\/-]*)\s+branch\s+eken/i);
+      var baseM = text.match(/\bbase\s*[:=]?\s*([A-Za-z0-9][A-Za-z0-9._\/-]*)/i) ||
+                  text.match(/([A-Za-z0-9][A-Za-z0-9._\/-]*)\s+branch\s+ekata/i);
+      var titleM = text.match(/(?:title|nama)\s*[:\-]\s*([^\n]+)$/i) ||
+                   text.match(/(?:danna|create karanna|hadanna)\s*[:\-]\s*([^\n]+)$/i);
+      ghProposePr(pTarget.owner, pTarget.repo,
+        headM ? headM[1] : "", baseM ? baseM[1] : "",
+        titleM ? titleM[1].trim().slice(0, 200) : "", opts);
       return true;
     }
 
