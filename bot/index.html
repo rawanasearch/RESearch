@@ -5121,6 +5121,137 @@
       ghFail(err, opts);
     });
   }
+
+  /* javesdev14: GitHub PR/issue detail + comment + close/reopen — Madusara
+     2026-12-21 18:32 parity. Detail read token-free (public); comment/close
+     write = read-first + confirm card + token phone-only. JAVES only. */
+  function ghViewItem(owner, repo, kind, number, opts){
+    ghSetLastRepo(owner, repo);
+    var base = ghRepoBase(owner, repo);
+    var path = kind === "pr" ? base + "/pulls/" + number : base + "/issues/" + number;
+    setBusy(true, "🐙 " + (kind === "pr" ? "PR" : "Issue") + " #" + number + " balanawa...");
+    ghFetch(path).then(function(it){
+      if (!agentRunning) setBusy(false);
+      if (!it || !it.number) { localReply("", "Eka hambune na, Madusara.", opts); return; }
+      var lines = ["**" + (kind === "pr" ? "PR" : "Issue") + " #" + it.number + "** — " + (it.title || ""), ""];
+      lines.push("- Repo: " + owner + "/" + repo);
+      lines.push("- State: " + (it.merged ? "merged ✅" : (it.state || "?")) + (it.draft ? " (draft)" : ""));
+      if (it.user && it.user.login) lines.push("- Dammey: @" + it.user.login);
+      if (kind === "pr" && it.head && it.base)
+        lines.push("- Branch: " + (it.head.ref || "?") + " → " + (it.base.ref || "?") +
+          (it.mergeable === false ? " ⚠️ conflict" : it.mergeable === true ? " ✅ merge puluwan" : ""));
+      if (typeof it.comments === "number") lines.push("- Comments: " + it.comments);
+      if (it.created_at) lines.push("- Damme: " + ghWhen(it.created_at));
+      var body = String(it.body || "").replace(/\s+/g, " ").trim();
+      if (body) lines.push("", body.slice(0, 600) + (body.length > 600 ? "…" : ""));
+      var url = ghSafeUrl(it.html_url);
+      if (url) lines.push("", url);
+      ghPost(lines.join("\n"), null,
+        (kind === "pr" ? "PR" : "Issue") + " #" + it.number + " " + (it.title || "") + "\n" + body.slice(0, 3000));
+      afterReply((kind === "pr" ? "PR" : "Issue") + " #" + number + " pennuwa, Madusara.", opts);
+    }).catch(function(err){ if (!agentRunning) setBusy(false); ghFail(err, opts); });
+  }
+  function ghProposeComment(owner, repo, kind, number, comment, opts){
+    if (!ghConnected()) { ghNeedConnect(opts, null, "comment"); return; }
+    ghSetLastRepo(owner, repo);
+    var base = ghRepoBase(owner, repo);
+    setBusy(true, "🐙 #" + number + " balanawa...");
+    ghFetch(base + "/issues/" + number).then(function(it){
+      if (!agentRunning) setBusy(false);
+      var steps = accWriteSteps("🐙 Comment ekak danna hadanawa...");
+      ghConfirmCard({
+        onDone:function(){ if (steps) steps.done(); },
+        onCancel:function(){ if (steps) steps.cancel(); },
+        title: "🐙 Comment eka danna da?",
+        sub: "Confirm kaloth witharai GitHub ekata yanne.",
+        rows: [["Repo", owner + "/" + repo],
+               [(kind === "pr" ? "PR" : "Issue"), "#" + number + " " + ((it && it.title) || "")]],
+        preview: comment,
+        confirmLabel: "Ow, comment danna",
+        onConfirm:function(){
+          return ghFetch(base + "/issues/" + number + "/comments",
+            { method:"POST", body:{ body:comment } }).then(function(res){
+            var url = ghSafeUrl(res && res.html_url);
+            ghPost("✅ **Comment eka damma, Madusara** — #" + number + (url ? "\n\n" + url : ""));
+            afterReply("Comment eka damma, Madusara.", opts);
+            return "Comment damma ✅";
+          });
+        }
+      });
+    }).catch(function(err){ if (!agentRunning) setBusy(false); ghFail(err, opts); });
+  }
+  function ghProposeIssueState(owner, repo, number, state, opts){
+    if (!ghConnected()) { ghNeedConnect(opts, null, "issue " + number); return; }
+    ghSetLastRepo(owner, repo);
+    var base = ghRepoBase(owner, repo);
+    setBusy(true, "🐙 Issue #" + number + " balanawa...");
+    ghFetch(base + "/issues/" + number).then(function(it){
+      if (!agentRunning) setBusy(false);
+      if (it && it.state === state) {
+        localReply("", "Issue #" + number + " danatamath " +
+          (state === "closed" ? "close wela" : "open wela") + " thiyenawa, Madusara.", opts);
+        return;
+      }
+      var steps = accWriteSteps("🐙 Issue #" + number + " " + state + " karanna hadanawa...");
+      ghConfirmCard({
+        onDone:function(){ if (steps) steps.done(); },
+        onCancel:function(){ if (steps) steps.cancel(); },
+        title: "🐙 Issue #" + number + " " + (state === "closed" ? "close" : "reopen") + " karanna da?",
+        sub: "Confirm kaloth witharai wenas wenne. Aye harawannath puluwan.",
+        rows: [["Repo", owner + "/" + repo],
+               ["Issue", "#" + number + " " + ((it && it.title) || "")],
+               ["Dan state", (it && it.state) || "?"]],
+        confirmLabel: state === "closed" ? "Ow, close karanna" : "Ow, reopen karanna",
+        onConfirm:function(){
+          return ghFetch(base + "/issues/" + number,
+            { method:"PATCH", body:{ state:state } }).then(function(res){
+            var url = ghSafeUrl(res && res.html_url);
+            ghPost("✅ **Issue #" + number + " " +
+              (state === "closed" ? "close kala" : "reopen kala") + ", Madusara**" +
+              (url ? "\n\n" + url : ""));
+            afterReply("Issue #" + number + " " + state + " kala, Madusara.", opts);
+            return "Hari ✅";
+          });
+        }
+      });
+    }).catch(function(err){ if (!agentRunning) setBusy(false); ghFail(err, opts); });
+  }
+
+  /* javesdev14b: "accounts serama test karanna" — Madusara 2026-12-21 18:49
+     priority account walata gihin wada karana eka. Ekama command eken
+     GitHub/Cloudflare/RESearch/Google honest state + live check. JAVES only. */
+  function accountsAllTest14(text, opts){
+    var RSW14 = "https://research.amindamadusara93.workers.dev";
+    setBusy(true, "🧰 Accounts serama test karanawa...");
+    Promise.all([
+      ghFetch("/users/rawanasearch").catch(function(){ return null; }),
+      fetch(RSW14 + "/crawl/stats").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+      fetch(RSW14 + "/shorts").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
+    ]).then(function(res14){
+      if (!agentRunning) setBusy(false);
+      var gh14 = res14[0], st14 = res14[1] || {}, sh14 = res14[2];
+      var shCount14 = sh14 ? ((sh14.items || sh14.shorts || sh14 || []).length || 0) : 0;
+      var lines14 = ["🧰 **Accounts serama test eka, Madusara:**", ""];
+      lines14.push("- 🐙 **GitHub**: " + (gh14 && gh14.login
+        ? "wada karanawa ✅ @" + gh14.login + " · public repos " + (gh14.public_repos != null ? gh14.public_repos : "?")
+        : "dan check karanna bari una ⚠️") +
+        (ghConnected() ? " · token connect wela (write puluwan, confirm ekka)" :
+          " · token connect na — balanna puluwan, write walata Mage Accounts walin connect karanna (token phone eke witharai)"));
+      lines14.push("- ☁️ **Cloudflare**: " + (cfConnected()
+        ? "connect wela ✅ “mage workers pennanna” kiyanna"
+        : "connect na — public status witharai; workers balanna Mage Accounts walin token connect karanna (phone eke witharai)"));
+      lines14.push("- 🔎 **RESearch**: " + (st14.backend
+        ? "wada karanawa ✅ backend " + st14.backend + " · index pages " + (st14.pages != null ? st14.pages : "?") +
+          " · Shorts items " + shCount14
+        : "dan check karanna bari una ⚠️"));
+      lines14.push("- 📧 **Gmail / Drive / Calendar**: thama connect na — athulata gihin wada karanna oyage Google OAuth app eka ona. Danata quick-open witharai, boru success pennanne na.");
+      lines14.push("- ✨ **Gemini**: " + (geminiConnected() ? "connect wela ✅" :
+        "connect na — ona na, mage default brain eka free Workers AI"));
+      lines14.push("", "Wada karanna command denna: **“mage repos pennanna”**, **“PR 413 balanna”**, **“mage workers pennanna”**, **“crawl balanna”**.");
+      localReply(text, lines14.join("\n"), opts);
+    }).catch(function(){ if (!agentRunning) setBusy(false);
+      localReply(text, "Accounts test eka karanna bari una, Madusara — aye try karanna.", opts); });
+  }
   function ghB64Encode(text){
     var bytes = new TextEncoder().encode(text);
     var bin = "";
@@ -6173,6 +6304,9 @@
     /* javesdev13: branch/PR/merge write — planner nemei, confirm card */
     if (/\b(branch|pull request|pr)\b/.test(t) &&
         /(hadanna|create|danna|merge)/.test(t)) return null;
+    /* javesdev14: PR/issue comment/close write — planner nemei, confirm card */
+    if (/\b(pr|pull request|issue)\s*#?\s*\d+\b/.test(t) &&
+        /(comment|close|reopen)/.test(t)) return null;
     function step(action, params){ return [{ action:action, params:params || {} }]; }
     var target, m;
 
@@ -6320,6 +6454,7 @@
       "- “RESearch wada da balanna” / “RESearch search test karanna”\n" +
       "- “GitHub test karanna” / “Cloudflare test karanna” / “Google test karanna”\n" +
       "- “issue ekak danna: …” (confirm kalama witharai danne)\n" +
+      "- \u201cPR 413 balanna\u201d / \u201cissue 12 balanna\u201d (\u2705 token ona na) · \u201cPR 413 ekata comment ekak danna: ...\u201d / \u201cissue 12 close karanna\u201d (confirm + connect ona)\n" +
       "- \u201cbranch ekak hadanna feat/mage-wada\u201d / \u201cPR ekak danna head=feat/mage-wada title: Mage wada\u201d / \u201cPR 405 merge karanna\u201d (confirm + GitHub connect ona)\n" +
       "- \u201cmuse hakiyawan pennanna\u201d \u2014 mata puluwan serama aththa list eka\n" +
       "- “YouTube open karanna” / “Gmail open karanna” / “WhatsApp open karanna”\n" +
@@ -7863,6 +7998,43 @@
       ghListCommits(cTarget.owner, cTarget.repo, opts);
       return true;
     }
+
+    /* javesdev14b: accounts serama test karanna (JAVES only) */
+    if (!IS_STARK && /(accounts?|account)\s+(serama|siyalla|okkoma|hamadema)?\s*(test|check|balanna|pennanna|status)/.test(t) &&
+        /(serama|siyalla|okkoma|hamadema|test)/.test(t)) {
+      claim();
+      accountsAllTest14(text, opts);
+      return true;
+    }
+    /* javesdev14: PR/issue detail balanna + comment + close/reopen */
+    var itemM = t.match(/\b(pr|pull request|issue)\s*#?\s*(\d+)\b/);
+    if (itemM && /(comment|close|reopen|balanna|pennanna|kiyawanna|wisthara)/.test(t) &&
+        !/(merge|hadanna|create)/.test(t)) {
+      var kind14 = itemM[1] === "issue" ? "issue" : "pr";
+      var num14 = parseInt(itemM[2], 10);
+      var tgt14 = ghResolveRepo(text, ghLastRepo()) || ghDefaultRepo();
+      if (/comment/.test(t) && /(danna|liyanne|add|post)/.test(t)) {
+        var cm14 = text.match(/comment(?:\s+ekak|\s+eka)?\s+(?:danna|liyanne|add karanna|post karanna)\s*[:\-]?\s*([\s\S]+)$/i);
+        var comment14 = cm14 ? cm14[1].trim() : "";
+        claim();
+        if (!comment14) {
+          localReply(text, "Comment eke mokakda liyanna ona, Madusara? Udaharana: **“PR " + num14 + " ekata comment ekak danna: wada eka hari”**", opts);
+        } else ghProposeComment(tgt14.owner, tgt14.repo, kind14, num14, comment14, opts);
+        return true;
+      }
+      if (kind14 === "issue" && /(close|reopen)/.test(t)) {
+        claim();
+        ghProposeIssueState(tgt14.owner, tgt14.repo, num14,
+          /reopen/.test(t) ? "open" : "closed", opts);
+        return true;
+      }
+      if (/(balanna|pennanna|kiyawanna|wisthara)/.test(t)) {
+        claim();
+        ghViewItem(tgt14.owner, tgt14.repo, kind14, num14, opts);
+        return true;
+      }
+    }
+
     /* Issues / PRs list */
     if ((/\bissues?\b/.test(t) || /pull requests?|\bprs?\b/.test(t)) &&
         (mentionsGh || /\brepo\b/.test(t) || /(pennanna|balanna|kiyanna|monawada)/.test(t))) {
