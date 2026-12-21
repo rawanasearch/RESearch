@@ -3382,6 +3382,17 @@
   }
   /* Adala nathi results ain karanawa. Ekakwath adala nathnam his list ekak —
      boru sources pennanne na, honest widiyata kiyanawa. */
+  /* javescrawl2: wena rataka puwathak general Sri Lanka news walata epa.
+     LK source ekakin awa kiyala adala wenne na — title/snippet eke
+     Sri Lanka signal ekak nathnam ain karanawa. */
+  function foreignOnlyHeadline(r){
+    var text = (String((r && r.title) || "") + " " +
+                String((r && r.snippet) || "")).toLowerCase();
+    if (!text.trim()) return false;
+    var lkSignal = /\b(sri lanka|lanka|colombo|kandy|galle|jaffna|negombo|kurunegala|anuradhapura|ratnapura|badulla|matara|trincomalee|batticaloa|vavuniya|puttalam|kalutara|gampaha|matale|nuwara eliya|hambantota|polonnaruwa|monaragala|kegalle|ampara|mannar|mullaitivu|kilinochchi|ceylon)\b/.test(text);
+    if (lkSignal) return false;
+    return /\b(myanmar|burma|india|indian|pakistan|bangladesh|nepal|china|chinese|japan|japanese|korea|korean|russia|russian|ukraine|ukrainian|israel|israeli|gaza|palestin\w*|iran|iranian|iraq|afghanistan|taliban|thailand|vietnam|malaysia|indonesia|philippines|australia|australian|britain|british|england|english premier|france|french|germany|german|italy|spain|canada|canadian|mexico|brazil|argentina|nigeria|kenya|ethiopia|sudan|somalia|turkey|turkish|saudi|qatar|dubai|america|american|united states|u\.s\.|usa|washington|new york|london|paris|moscow|beijing|delhi|mumbai|chennai|dhaka|kathmandu|bangkok|jakarta|kuala lumpur|singapore|hong kong|taiwan|tibet|kashmir|manchester|premier league|la liga|bundesliga|serie a)\b/.test(text);
+  }
   function filterRelevantResults(results, text, intent){
     var list = results || [];
     if (!list.length) return list;
@@ -3397,6 +3408,9 @@
     }
     if (!tokens.length) return list;
     var matched = list.filter(function(r){
+      /* javescrawl2: general SL news — wena rata headline ain karanawa,
+         LK source/.lk unath (Myanmar story eka wage) */
+      if (intent && intent.generalSL && foreignOnlyHeadline(r)) return false;
       if (resultMatchesTokens(r, tokens)) return true;
       /* Sri Lanka general news: LK source ekakin awa headline eka adalai,
          title eke "Sri Lanka" nathath (Google News LK headlines wage) */
@@ -3909,7 +3923,7 @@
 
   function extractPlace(text){
     var t = " " + text.toLowerCase() + " ";
-    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now)\b/g, " ");
+    t = t.replace(/\b(weather|wahinawada|wahinawa|wassa|temperature|temp|eka|kohomada|kiyanna|balanna|ada|heta|dan|mage|thana|wala|gana|please|karanna|mokakda|kohoma|da|the|in|at|for|today|tomorrow|now|sources?|ekka|details?|links?)\b/g, " "); /* javescrawl3 */
     t = t.replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ").trim();
     if (!t || t.length < 2) return "";
     return t.split(" ").map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
