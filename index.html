@@ -4772,7 +4772,7 @@ document.addEventListener("click",e=>{
 },true);
 
 
-/* ===== RS_CRICKET_LIVE1: cricket tab — real live world matches inside RESearch =====
+/* ===== RS_CRICKET_LIVE2: cricket tab — real live world matches inside RESearch =====
    Data: ESPN public scoreboard header (same feed ESPNcricinfo uses, CORS-open,
    no key). Sri Lanka matches first in every section; auto-refresh 60s while
    the panel is open; ESPNcricinfo/Cricbuzz links stay as fallback. No score
@@ -4812,7 +4812,11 @@ function rsCricketMatches(data){
         name:String(e.name||teams.map(t=>t.name).join(" v ")),
         desc:String(e.description||""),status:st,
         summary:String(e.summary||""),
-        note:String((e.fullStatus&&e.fullStatus.summary)||""),
+        venue:String(e.location||""),
+        title:String(e.title||e.eventType||""),
+        toss:String(((e.notes||[]).find(n=>n&&n.type==="toss")||{}).text||""),
+        seriesNote:String(((e.notes||[]).find(n=>n&&n.type==="seriesnote")||{}).text||""),
+        note:String((e.fullStatus&&e.fullStatus.longSummary)||(e.fullStatus&&e.fullStatus.summary)||""),
         date:String(e.date||""),
         link:/^https:\/\/(www\.)?(espn|cricinfo)/.test(e.link||"")?e.link:"https://www.espncricinfo.com/live-cricket-score",
         teams,sl:teams.some(t=>t.sl)
@@ -4837,7 +4841,7 @@ function rsCricketCard(m){
     :m.status==="pre"?'<span style="font-weight:700">🕒 '+esc(rsCricketWhen(m.date))+"</span>"
     :'<span class="mu" style="font-weight:700">✅ Result</span>';
   const rows=m.teams.map(t=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${t.winner?"font-weight:800":""}">
-      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="18" height="18" loading="lazy" style="vertical-align:-3px;border-radius:50%"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
+      <span>${t.logo?`<img src="${esc(t.logo)}" alt="" width="28" height="28" loading="lazy" style="vertical-align:-8px;border-radius:50%;object-fit:contain"> `:""}${esc(t.name)}${t.sl?" 🇱🇰":""}${t.winner?" ✓":""}</span>
       <span style="text-align:right;white-space:nowrap">${esc(t.score)}</span></div>`).join("");
   const note=m.note&&m.note!==m.summary?m.note:"";
   return `<a href="${esc(m.link)}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit;border:1px solid ${m.sl?"#f5a623":"var(--bd)"};border-radius:12px;padding:10px 12px;margin:8px 0;${m.sl?"background:rgba(245,166,35,.08)":""}">
@@ -4845,6 +4849,10 @@ function rsCricketCard(m){
     <div style="font-size:14px;margin-top:4px">${rows}</div>
     ${note?`<div style="font-size:13px;font-weight:700;margin-top:2px">${esc(note)}</div>`:""}
     ${m.desc?`<div class="mu" style="font-size:12px">${esc(m.desc)}</div>`:""}
+    ${(m.venue||m.title)?`<div class="mu" style="font-size:12px">📍 ${esc([m.title,m.venue].filter(Boolean).join(" · "))}</div>`:""}
+    ${m.toss?`<div class="mu" style="font-size:12px">🪙 ${esc(m.toss)}</div>`:""}
+    ${m.seriesNote?`<div class="mu" style="font-size:12px">🏆 ${esc(m.seriesNote)}</div>`:""}
+    <div style="font-size:13px;font-weight:800;margin-top:6px;color:var(--ac,#2563eb)">${m.status==="in"?"🔴 Live balanna ↗":m.status==="pre"?"🕒 Match wisthara balanna ↗":"✅ Full scorecard balanna ↗"}</div>
   </a>`;
 }
 function rsCricketRender(){
