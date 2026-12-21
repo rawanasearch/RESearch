@@ -1152,3 +1152,15 @@ await t("lk-institution-seeds-v3 seeds + tamilwin LK-relevant", async () => {
   assert.equal(isLkRelevantUrl("https://www.thinakaran.lk/"), true);
 });
 console.log("lk-seeds-v3 " + n + " passed");
+
+// network-error-host-pause (crawl1): dead host stops eating batch slots
+await t("network-error-host-pause: 2nd connect error pauses host", async () => {
+  assert.equal(hostPauseMs({ retry: true, skipped: "error TypeError" }, 1), 0, "lone network error may be transient");
+  assert.equal(hostPauseMs({ retry: true, skipped: "error TypeError" }, 2), 3600000, "2nd same-host network error pauses host 1h");
+  assert.equal(hostPauseMs({ status: 0, retry: true, skipped: "robots-unavailable" }, 2), 3600000, "robots connect error counts too");
+  assert.equal(hostPauseMs({ skipped: "http 404", remove: true }, 5), 0, "permanent skip never pauses");
+  assert.equal(hostPauseMs({ status: 404 }, 5), 0);
+  const st = await crawlStats({ DB: fakeD1(), POSTS_KV: fakeKV() });
+  assert.ok(st.abilities.includes("network-error-host-pause"));
+});
+console.log("network-error-host-pause " + n + " passed");
