@@ -222,7 +222,11 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
     assert.ok(isTeacherHost("www." + h), h + " teacher host");
     assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
   }
-  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
+  assert.ok(LK_TEACHER_SEEDS.length >= 27, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
+  for (const h of ["mrbs.lk", "epasala.org", "sisunet.lk"]) {
+    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded v4");
+    assert.ok(isTeacherHost("www." + h), h + " teacher host v4");
+  }
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
@@ -949,7 +953,7 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
 
 await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   const w = await import("./worker.js");
-  assert.equal(w.CRAWL_SEED_VERSION, 3);
+  assert.equal(w.CRAWL_SEED_VERSION, 4);
   for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
     assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
   assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
@@ -967,6 +971,6 @@ await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   await runCrawl(env);
   const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
   assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
-  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 3);
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 4);
 });
 console.log(n + " passed");
