@@ -2074,8 +2074,8 @@ export function rankResults(items, query, brandTerms = []) {
       const h = new URL(it.url).hostname;
       if (/\.lk$/i.test(h)) score += 16; // Sri Lankan sites first
       if (/\.(gov|ac)\.lk$/i.test(h)) score += 10;
-      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk)$/i.test(h))
-        score += /physics|chemistry|maths|biology|english|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
+      if (/(^|\.)(rwphysics\.com|echem\.lk|mytutor\.lk|edumix\.lk|vertexaca\.lk|notes\.lk|govdoc\.lk|advancedlevel\.lk|studybank\.lk|pastpaper\.com\.lk|pastpapers\.club|hiroshmendis\.com|academy\.idasara\.org|ap\.lk|rchem\.lk|aimaths\.lk|panthi\.lk|esiphala\.lk|mackenzieenglish\.lk|rainbowenglish\.lk|ictworld\.lk|hitict\.com|ictcampus\.lk|tharindukrishantha\.lk)$/i.test(h))
+        score += /physics|chemistry|maths|biology|english|ict|accounting|tuition|teacher|class|past|guruwaru|a\/l|o\/l/i.test(query) ? 18 : 6;
       if (/wikipedia\.org$/i.test(h)) score += 3;
       if (/(^|\.)srilankacricket\.lk$/i.test(h) && /cricket/i.test(query)) score += 90; // official authority
       if (/(^|\.)doenets\.lk$/i.test(h) && /\bresults?\b|ප්‍රතිඵල|முடிவுகள்|doenets|examinations department/i.test(query)) score += 90; // official results source first (Google navigational intent)

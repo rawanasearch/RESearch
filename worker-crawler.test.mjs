@@ -1,12 +1,12 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
 function fakeKV() {
   const m = new Map(); let writes = 0;
   m.set("crawl:stats", JSON.stringify({ pages: 0, runs: 0,
-    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString(), seedVersion: 2 }));
+    lastSeed: new Date().toISOString(), lastDiscovery: new Date().toISOString(), seedVersion: CRAWL_SEED_VERSION }));
   return { m, get writes() { return writes; },
     async get(k, type) { const v = m.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; },
     async put(k, v) { writes++; m.set(k, v); } };
@@ -214,6 +214,15 @@ await t("LK + teacher sites: seeds, priority, ranking boost", () => {
   assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes("rwphysics.com")), "RWphysics seeded");
   assert.ok(isLkHost("adaderana.lk") && !isLkHost("rwphysics.com"));
   assert.ok(isTeacherHost("www.rwphysics.com"));
+  // teacher-seeds-v3: curated subject-teacher sites are crawler seeds too
+  for (const h of ["rchem.lk", "aimaths.lk", "panthi.lk", "esiphala.lk",
+    "mackenzieenglish.lk", "rainbowenglish.lk", "ictworld.lk", "hitict.com",
+    "ictcampus.lk", "tharindukrishantha.lk"]) {
+    assert.ok(LK_TEACHER_SEEDS.some((u) => u.includes(h)), h + " seeded");
+    assert.ok(isTeacherHost("www." + h), h + " teacher host");
+    assert.ok(isLkRelevantUrl(h), h + " LK-relevant");
+  }
+  assert.ok(LK_TEACHER_SEEDS.length >= 24, "teacher seeds grew: " + LK_TEACHER_SEEDS.length);
   assert.ok(crawlPriority("https://news.lk/a", 1, "link") > crawlPriority("https://example.com/a", 1, "link"));
   assert.ok(crawlPriority("https://rwphysics.com/", 0, "teacher") > crawlPriority("https://example.com/", 0, "link"));
   const r = rankResults([
@@ -911,7 +920,7 @@ await t("budget governor: 60/70 share, pacing, pause, auto-resume at reset", asy
 
 await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   const w = await import("./worker.js");
-  assert.equal(w.CRAWL_SEED_VERSION, 2);
+  assert.equal(w.CRAWL_SEED_VERSION, 3);
   for (const h of ["kapruka.com", "autolanka.com", "xpress.jobs", "www.kapruka.com"])
     assert.ok(w.isLkRelevantUrl(h), h + " LK-relevant");
   assert.ok(!w.isLkRelevantUrl("example.com"), "foreign host stays foreign");
@@ -929,6 +938,6 @@ await t("crawl2: LK institution seeds v2 + seed-version refresh", async () => {
   await runCrawl(env);
   const queue = JSON.parse(kv.m.get("crawl:queue") || "[]");
   assert.ok(queue.some((q) => q.url.includes("cse.lk")), "new LK seed queued on version bump");
-  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 2);
+  assert.equal(JSON.parse(kv.m.get("crawl:stats")).seedVersion, 3);
 });
 console.log(n + " passed");
