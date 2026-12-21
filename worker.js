@@ -831,7 +831,17 @@ async function handleMy(request, env, url) {
    earlier write), and the old 5,000 cap no longer truncates the count. */
 const FOLLOWS_MAX = 500;
 const FOLLOWERS_MAX = 100000;
-const followCleanOwner = (raw) => String(raw || "").trim().replace(/^[@\s]+/, "").replace(/\s+/g, " ").trim(); // ACC10: "@@name"/"@ name" = same creator, not Invalid owner
+const followCleanOwner = (raw) => {
+  const s = String(raw || "").trim().replace(/^[@\s]+/, "").replace(/\s+/g, " ").trim(); // ACC10: "@@name"/"@ name" = same creator
+  /* RS_BANK_FOLLOWERS_ACC11: a handle/uid copied with sentence or share
+     dots ("amindamadusara93.", "@name..", "u_<hex>.") read count 0 live
+     while the bare form read 2, so BANK/profile asking that way showed
+     0 followers / Rs.0. Usernames/uids never contain dots, so strip
+     leading/trailing dots only when the bare form is a username/uid;
+     display names with real dots stay untouched. */
+  const bare = s.replace(/^\.+|\.+$/g, "");
+  return /^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bare) ? bare : s;
+};
 const followOwnerValid = (owner) => /^[\p{L}\p{N} _.\-]{1,80}$/u.test(owner);
 async function followResolveOwner(kv, raw) {
   const owner = followCleanOwner(raw);
@@ -892,7 +902,9 @@ async function followReadFollowers(kv, resolved) {
   const out = [];
   const cache = new Map();
   const canon = async (raw) => {
-    const id = raw.trim().replace(/^[@\s]+/, "").trim(); // ACC10: "@@bob" = bob
+    let id = raw.trim().replace(/^[@\s]+/, "").trim(); // ACC10: "@@bob" = bob
+    const bareId = id.replace(/^\.+|\.+$/g, ""); // ACC11: "bob."/"u_<hex>." = same follower, not a second person
+    if (/^(u_[0-9a-f]+|[a-z0-9_]{3,20})$/i.test(bareId)) id = bareId;
     if (!id) return "";
     if (/^u_[0-9a-f]+$/i.test(id)) return id.toLowerCase();
     const lower = id.toLowerCase();

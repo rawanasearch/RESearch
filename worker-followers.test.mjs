@@ -118,3 +118,16 @@ test("ACC10 @@handle is same creator; BANK entitlement unions uid+username lists
   await follow("rs1.bobtok", "@@alice", false); // unfollow via @@handle
   assert.equal(await count("alice"), 1);
 });
+
+test("ACC11 dotted handle/uid owner and follower forms are one person", async () => {
+  await seed();
+  store.set("followers:u_alice", JSON.stringify(["bob.", "@eve..", "u_bob", "alice."]));
+  assert.equal(await count("alice"), 2);
+  assert.equal(await count("alice."), 2); // was 0 live
+  assert.equal(await count("@alice.."), 2);
+  assert.equal(await count(".alice"), 2);
+  assert.equal(await count("u_alice."), 2);
+  assert.equal((await follow("rs1.alicetok", "alice.", true)).status, 400); // self via dotted handle
+  await follow("rs1.bobtok", "alice.", false); // unfollow via dotted handle
+  assert.equal(await count("alice"), 1);
+});
