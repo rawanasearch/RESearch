@@ -1,5 +1,5 @@
 import assert from "node:assert";
-const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS, parseCcCollections, ccIndexUrl, nextCcCursor, CC_FALLBACK_INDEXES, conditionalHeaders } = await import("./worker.js");
+const { parseRobots, robotsAllowed, normalizeCrawlUrl, crawlableUrl, indexPage, indexPages, enqueueUrls, runCrawl, crawlStats, crawlPriority, LK_TEACHER_SEEDS, isLkHost, isTeacherHost, parseCommonCrawl, selectBatch, fileKind, parseSitemap, crawlOne, extractStructured, detectLang, parseFeed, parseRobotsDirectives, removeFromIndex, parseRetryAfter, retryDelayMs, hostPauseMs, hostloadPauseMs, hostloadDelaySec, isSoft404, hostKey, isThinPage, queueHostCap, pruneQueueItems, queueCapExempt, QUEUE_STALE_MS, isLkRelevantUrl, sitemapLastmodBoost, sitemapLastmodTrust, d1GuardPerRun, summarizeCrawlRun, pickSitemapUrls, isD1LimitError, d1LimitResetMs, crawlBudgetPlan, estimateCrawlRunCost, D1_FREE, CRAWL_SEED_VERSION, recrawlTier, recrawlHours, sitemapFallbackUrls, feedCandidateUrls, recrawlQuota, queueHostSample, frontierHostCount, FRONTIER_MIN_HOSTS, parseCcCollections, ccIndexUrl, nextCcCursor, CC_FALLBACK_INDEXES, conditionalHeaders, lastmodMs } = await import("./worker.js");
 const { searchEntireWeb, termWeights, rankResults } = await import("./searchEntireWeb.js");
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log("ok", name); };
 
@@ -1284,3 +1284,30 @@ await t("crawl5 2012: locale lang fallback + unchanged lang backfill", async () 
   assert.ok(stats.abilities.includes("lang-backfill-locale"));
 });
 console.log("lang-backfill-locale " + n + " passed");
+
+// sitemap-lastmod-tz-sort: +05:30 stamps must not outrank fresher Z stamps
+{
+  const xml = `<urlset>
+    <url><loc>https://ex.lk/old-lk</loc><lastmod>2026-12-21T20:00:00+05:30</lastmod></url>
+    <url><loc>https://ex.lk/fresh-z</loc><lastmod>2026-12-21T15:00:00Z</lastmod></url>
+    <url><loc>https://ex.lk/nodate</loc></url>
+    <url><loc>https://ex.lk/dateonly</loc><lastmod>2026-12-21</lastmod></url>
+  </urlset>`;
+  const got = parseSitemap(xml).map((e) => e.url);
+  assert.deepEqual(got, ["https://ex.lk/fresh-z", "https://ex.lk/old-lk", "https://ex.lk/dateonly", "https://ex.lk/nodate"],
+    "sitemap newest-first by instant across timezones: " + got.join(","));
+  const kids = pickSitemapUrls([
+    { url: "https://ex.lk/a-sitemap.xml", lastmod: "2026-12-21T20:00:00+05:30" },
+    { url: "https://ex.lk/b-sitemap.xml", lastmod: "2026-12-21T15:00:00Z" },
+  ], 2);
+  assert.equal(kids[0].url, "https://ex.lk/b-sitemap.xml", "child sitemap freshest instant first");
+  assert.equal(lastmodMs("garbage"), 0, "bad lastmod = 0");
+  assert.equal(lastmodMs("2026-12-21T20:00:00+05:30"), Date.parse("2026-12-21T14:30:00Z"), "offset parsed to instant");
+  // build-stamp trust: same instant written in two zones = one UTC day
+  const stamped = Array.from({ length: 10 }, (_, i) => ({
+    url: "https://ex.lk/p" + i,
+    lastmod: i % 2 ? "2026-12-21T05:30:00+05:30" : "2026-12-21T00:00:00Z",
+  }));
+  assert.ok(sitemapLastmodTrust(stamped).every((e) => !e.lastmod), "uniform stamp across zones distrusted");
+  console.log("sitemap-lastmod-tz-sort ok");
+}
