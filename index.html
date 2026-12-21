@@ -2232,7 +2232,7 @@ document.addEventListener("click",e=>{
   const rt=document.querySelector("#res .rtools");if(!rt)return;
   const bar=document.createElement("div");bar.className="fresh";bar.setAttribute("role","group");bar.setAttribute("aria-label","Time filter");
   bar.innerHTML=[["","Any time"],["pd","Past day"],["pw","Past week"],["pm","Past month"],["py","Past year"]].map(([v,l])=>`<button type="button" class="pill-btn${v===""?" on":""}" data-fresh="${v}">${l}</button>`).join("");
-  rt.insertAdjacentElement("afterend",bar);
+  bar.style.cssText="display:inline-flex;flex-wrap:wrap;gap:6px;margin:0 0 0 auto";rt.appendChild(bar); /* rs-freshrow1: time filters New tab/Saved/History row eke dakunu paththe (Madusara 2026-12-21) */
 })();
 /* welcome card on the first visit */
 (function(){
