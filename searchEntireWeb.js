@@ -294,7 +294,7 @@ export function cleanTrackingParams(url) {
 }
 export function isTrackingJunkUrl(url) {
   let u; try { u = new URL(url); } catch { return false; }
-  return /clickTrackInfo|up_id|item_id|spm_id|scm=|pvid=|params=%7B|from=hp_/.test(u.search) && u.search.length > 60; // entity11: daraz hp_categories pvid/params junk
+  return /(from|src)=hp_/.test(u.search) || (/clickTrackInfo|up_id|item_id|spm_id|scm=|pvid=|params=%7B/.test(u.search) && u.search.length > 60); // entity12: hp_categories junk any length (cleaned URL was exactly 60)
 }
 export function deferSiblingResults(ranked, query = "") {
   const ent = entityOfQuery(query);
@@ -2622,7 +2622,7 @@ async function runUpstream(query, env, page = 1) {
 }
 
 function edgeKeyFor(query) {
-  return new Request(`https://search.internal/v41/${encodeURIComponent(query)}`);
+  return new Request(`https://search.internal/v42/${encodeURIComponent(query)}`);
 }
 
 async function edgeGet(query) {
@@ -2645,7 +2645,7 @@ async function edgePut(query, entry, maxAgeS, ctx) {
 }
 
 function kvKey(query) {
-  return `web_search:v50:lk:${query}`;
+  return `web_search:v51:lk:${query}`;
 }
 
 async function fetchFresh(query, env, ctx, page = 1) {

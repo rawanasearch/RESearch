@@ -1691,3 +1691,19 @@ t("lk16b curated hubs survive filetype, official yt/wiki sink",()=>{
   assert.ok(r.findIndex(x=>x.url.includes("youtube"))>r.findIndex(x=>x.url.includes("notes.lk")));
 });
 console.log("lk16b "+n+" passed");
+
+// Entity robot run 12: cleaned hp_categories URL (search len 60) slipped >60 gate
+t("entity12 hp_categories junk at any length",()=>{
+  const cleaned="https://daraz.lk/classical-music?from=hp_categories&version=v2&q=classical&src=hp_categories";
+  assert.ok(isTrackingJunkUrl(cleaned));
+  assert.ok(isTrackingJunkUrl(cleanTrackingParams("https://daraz.lk/classical-music?from=hp_categories&version=v2&q=classical&params=%7B%22pvid%22%3A%225a038486%22%7D&src=hp_categories")));
+  assert.ok(!isTrackingJunkUrl("https://daraz.lk/contact-us/"));
+  assert.ok(!isTrackingJunkUrl("https://cmb.ac.lk/?s=admission"));
+  assert.ok(!isTrackingJunkUrl("https://echem.lk/2026_revision/"));
+  const mk=(u,i)=>({title:"Daraz "+i,url:u,snippet:"daraz",source:"official-page"});
+  const ranked=[{title:"Daraz",url:"https://daraz.lk/",snippet:"daraz",source:"official-site"},mk(cleaned,1),
+    ...Array.from({length:10},(_,i)=>mk("https://daraz.lk/cat"+i,i+2))];
+  const out=deferSiblingResults(ranked,"daraz");
+  assert.ok(!out.slice(0,10).some(x=>/classical/.test(x.url)));
+});
+console.log("entity12 "+n+" passed");
