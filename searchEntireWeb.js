@@ -907,6 +907,12 @@ export function lkTeacherResults(query) {
     : /geography|භූගෝල|புவியியல்/.test(q) ? "geography"
     : /agriculture|කෘෂි|விவசாய/.test(q) ? "agriculture"
     : /history|ඉතිහාස|வரலாறு/.test(q) ? "history"
+    : /buddhis|බෞද්ධ|බුද්ධ/.test(q) ? "buddhism"
+    : /political/.test(q) ? "political"
+    : /\bdancing\b|\bdance\b|නැටුම්/.test(q) ? "dancing"
+    : /\bdrama\b|theatre|නාට්‍ය/.test(q) ? "drama"
+    : /\bmusic\b|සංගීත/.test(q) ? "music"
+    : /\bart\b|චිත්‍ර/.test(q) ? "art"
     : /sinhala|සිංහල/.test(q) ? "sinhala"
     : /tamil|දෙමළ|தமிழ்/.test(q) ? "tamil"
     : /science|විද්‍යා|அறிவியல்/.test(q) ? "science" : ""; /* lk15 restore */
@@ -994,6 +1000,31 @@ export function lkTeacherResults(query) {
         snippet: "A/L Sinhala tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
     tamil: [{ title: "A/L Tamil Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
         snippet: "A/L Tamil tuition classes and teachers in Sri Lanka, Sinhala, Tamil and English medium — Panthi.lk.", source: "curated-lk", date: "" }],
+    // teacher-seeds-v7: arts subjects verified on pixeliskole/advancedlevel
+    buddhism: [{ title: "Advanced Level | A/L Buddhist Culture Classes Sri Lanka", url: "https://www.advancedlevel.lk/",
+        snippet: "A/L Buddhist Culture and Arts stream classes with Sri Lankan teachers, live and recorded lessons - AdvancedLevel.lk.", source: "curated-lk", date: "" },
+      { title: "A/L Buddhism Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Buddhism and Buddhist Civilization tuition classes and teachers in Sri Lanka - Panthi.lk.", source: "curated-lk", date: "" }],
+    political: [{ title: "Advanced Level | A/L Political Science Classes Sri Lanka", url: "https://www.advancedlevel.lk/",
+        snippet: "A/L Political Science Arts stream classes with Sri Lankan teachers, live and recorded lessons - AdvancedLevel.lk.", source: "curated-lk", date: "" },
+      { title: "Pixel Iskole | A/L Online Classes Sri Lanka - Political Science", url: "https://www.pixeliskole.lk/al-classes",
+        snippet: "A/L Political Science online classes with Sri Lankan teachers, live and recorded lessons - Pixel Iskole.", source: "curated-lk", date: "" }],
+    art: [{ title: "Pixel Iskole | A/L Online Classes Sri Lanka - Art", url: "https://www.pixeliskole.lk/al-classes",
+        snippet: "A/L Art online classes with Sri Lankan teachers, live and recorded lessons - Pixel Iskole.", source: "curated-lk", date: "" },
+      { title: "A/L Art Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Art tuition classes and teachers in Sri Lanka - Panthi.lk.", source: "curated-lk", date: "" }],
+    dancing: [{ title: "Pixel Iskole | A/L Online Classes Sri Lanka - Dancing", url: "https://www.pixeliskole.lk/al-classes",
+        snippet: "A/L Dancing online classes with Sri Lankan teachers, live and recorded lessons - Pixel Iskole.", source: "curated-lk", date: "" },
+      { title: "A/L Dancing Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Dancing tuition classes and teachers in Sri Lanka - Panthi.lk.", source: "curated-lk", date: "" }],
+    drama: [{ title: "Pixel Iskole | A/L Online Classes Sri Lanka - Drama and Theatre", url: "https://www.pixeliskole.lk/al-classes",
+        snippet: "A/L Drama and Theatre online classes with Sri Lankan teachers, live and recorded lessons - Pixel Iskole.", source: "curated-lk", date: "" },
+      { title: "A/L Drama Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Drama and Theatre tuition classes and teachers in Sri Lanka - Panthi.lk.", source: "curated-lk", date: "" }],
+    music: [{ title: "Pixel Iskole | A/L Online Classes Sri Lanka - Eastern and Western Music", url: "https://www.pixeliskole.lk/al-classes",
+        snippet: "A/L Eastern Music and Western Music online classes with Sri Lankan teachers - Pixel Iskole.", source: "curated-lk", date: "" },
+      { title: "A/L Music Classes & Teachers in Sri Lanka | Panthi.lk", url: "https://panthi.lk/",
+        snippet: "A/L Music tuition classes and teachers in Sri Lanka - Panthi.lk.", source: "curated-lk", date: "" }],
   };
   return bySubject[subject] || []; /* lk15 restore */
 }

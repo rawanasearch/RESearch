@@ -1628,6 +1628,12 @@ t("lk15 commerce+arts teacher lk sites first, login entities, guards",()=>{
   assert.ok(lkTeacherResults("geography teacher sri lanka")[0].url.includes("pixeliskole.lk"), "pixeliskole geography first v6");
   assert.ok(lkTeacherResults("history teacher sri lanka").some((r) => r.url.includes("pixeliskole.lk")), "pixeliskole history listed v6");
   assert.ok(lkTeacherResults("agriculture teacher sri lanka").some((r) => r.url.includes("pixeliskole.lk")), "pixeliskole agriculture listed v6");
+  assert.ok(lkTeacherResults("buddhism teacher sri lanka")[0].url.includes("advancedlevel.lk"), "advancedlevel buddhism first v7");
+  assert.ok(lkTeacherResults("political science teacher sri lanka")[0].url.includes("advancedlevel.lk"), "advancedlevel political first v7");
+  assert.ok(lkTeacherResults("art teacher sri lanka")[0].url.includes("pixeliskole.lk"), "pixeliskole art first v7");
+  assert.ok(lkTeacherResults("dancing teacher sri lanka")[0].url.includes("pixeliskole.lk"), "pixeliskole dancing first v7");
+  assert.ok(lkTeacherResults("drama teacher sri lanka")[0].url.includes("pixeliskole.lk"), "pixeliskole drama first v7");
+  assert.ok(lkTeacherResults("music teacher sri lanka")[0].url.includes("pixeliskole.lk"), "pixeliskole music first v7");
   assert.ok(lkTeacherResults("business studies teacher sri lanka")[0].url.includes("mrbs.lk"));
   assert.ok(lkTeacherResults("sinhala teacher sri lanka").length>=1);
   assert.ok(lkTeacherResults("geography teacher sri lanka").length>=1);

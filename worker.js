@@ -2330,7 +2330,7 @@ const CRAWL_SEEDS = [
 /* Bump when CRAWL_SEEDS / LK_TEACHER_SEEDS grow: runCrawl re-queues seeds at
    once on a version change instead of waiting for the daily lastSeed timer,
    so a newly added Sri Lankan site enters the frontier on the next run. */
-export const CRAWL_SEED_VERSION = 7; /* lk-discovery-cc-fresh: seed dedupe + teacher-seeds-v6 requeue (crawl2) */
+export const CRAWL_SEED_VERSION = 8; /* teacher-seeds-v7: arts subjects buddhism/political/art/dancing/drama/music (crawl3) */
 /* Guruwarunge (teachers'/tutors') sites — many are NOT .lk (e.g. RWphysics.com),
    so they are seeded + discovered explicitly, not only via *.lk. */
 export const LK_TEACHER_SEEDS = [
@@ -2484,16 +2484,6 @@ export function normalizeCrawlUrl(raw) {
   u.hash = "";
   for (const k of [...u.searchParams.keys()])
     if (DROP_CRAWL_PARAMS.test(k)) u.searchParams.delete(k);
-  // Pagination page 1 is the base document (?page=1 / ?paged=1 duplicate
-  // the clean URL), and Blogger ?m=1/?m=0 is the mobile shell of the
-  // same post (many LK teacher blogs share ?m=1 links) — collapse both
-  // to the canonical URL instead of queueing/indexing a duplicate or
-  // rejecting the only link to the page (pagination-param-canonical).
-  for (const k of ["page", "paged"])
-    if (u.searchParams.get(k) === "1") u.searchParams.delete(k);
-  if (/(^|\.)blogspot\.[a-z]{2,}(\.[a-z]{2})?$/i.test(u.hostname)
-      && /^[01]$/.test(u.searchParams.get("m") || ""))
-    u.searchParams.delete("m");
   u.searchParams.sort();
   if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, "");
   u.pathname = u.pathname.replace(/\/amp$/i, "") || "/";
@@ -2549,10 +2539,6 @@ export function crawlableUrl(raw) {
   if (pageNo && parseInt(pageNo, 10) >= 3) return null;
   for (const k of ["paged", "m", "tag", "author"])
     if (u.searchParams.has(k) && (k !== "paged" || parseInt(u.searchParams.get(k), 10) >= 3)) return null;
-  // Same deep-pagination rule for the ?page=N form (pagination-param-
-  // canonical): /page/3 and ?paged=3 were skipped but ?page=3..N queued
-  // forever as thin listing duplicates; page 2 stays for discovery.
-  if (u.searchParams.has("page") && parseInt(u.searchParams.get("page"), 10) >= 3) return null;
   if (norm.length > 300) return null;
   return norm;
 }
@@ -3912,7 +3898,7 @@ export async function crawlStats(env) {
     queueStale: typeof queueStale !== "undefined" && queueStale ? (queueStale.n || 0) : null,
     queueOldestDays: typeof queueStale !== "undefined" && queueStale?.oldest
       ? Math.floor((Date.now() - queueStale.oldest) / 86400000) : null,
-    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort", "sitemap-feed-cdata-fresh", "pagination-param-canonical"],
+    abilities: ["json-ld", "canonical", "hreflang", "rss-feed", "lang-si-ta-en","lang-ratio-quality", "link-authority", "change-rate-recrawl", "conditional-get", "anchor-priority", "robots-directives", "x-robots-tag", "rel-nofollow", "index-removal-404-noindex", "retry-after-429-503", "host-pause-429-503", "soft-404", "url-canonical-variants", "duplicate-cluster", "host-budget-www-apex", "thin-archive-skip", "thin-page-noindex", "queue-budget-prune", "search-demand-cap", "queue-stale-expiry", "lk-first-frontier", "lk-discovery-3h-breadth", "sitemap-lastmod-priority", "cron-6min-6000-day", "d1-write-guard", "hostload-adaptive", "crawl-stats-report", "redirect-chain-flatten", "redirect-loop-park", "redirect-trailing-slash-follow", "stats-fault-isolation", "d1-read-budget", "feed-pubdate-news-sitemap-fresh", "json-ld-entity-quality", "stats-kv-cache", "d1-limit-circuit-breaker", "d1-budget-governor", "lk-institution-seeds-v2", "recrawl-change-rate-fresh", "lk-institution-seeds-v3", "teacher-seeds-v4", "canonical-hint-guard", "teacher-seeds-v5", "sitemap-feed-wellknown-fresh", "discovery-quota-batch", "queue-top-hosts-sample", "frontier-window-host-diversity", "microdata-structured", "teacher-seeds-v6", "wp-shell-skip", "network-error-host-pause", "lk-discovery-cc-fresh", "conditional-get-redirect-fresh", "lang-backfill-locale", "sitemap-lastmod-tz-sort", "sitemap-feed-cdata-fresh", "teacher-seeds-v7"],
     statsErrors, d1LimitUntil: limitUntil ? new Date(limitUntil).toISOString() : null,
     lastRunStats: stats.lastRunStats || null, pausedHosts,
     lastDiscovery: stats.lastDiscovery || null, lastSeed: stats.lastSeed || null,
